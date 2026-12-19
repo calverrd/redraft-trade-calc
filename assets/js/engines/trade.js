@@ -90,7 +90,7 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
     const d = dyn.get(id), skill = ['QB', 'RB', 'WR', 'TE'].includes(p?.pos || info?.pos);
     const mv = m ? m.value : (skill && d ? d : null);
     // (with no market file at all, e.g. FantasyCalc down, there's nothing to weigh against: points alone, full scale)
-    const value = market.size === 0 ? scaled : mv != null && p ? (1 - wP) * mv + wP * scaled : mv != null ? (m ? m.value : 0) : wP * scaled;
+    const value = market.size === 0 ? (scaled ?? 0) : mv != null && p ? (1 - wP) * mv + wP * scaled : mv != null ? (m ? m.value : 0) : wP * scaled;
     rows.push({
       id, name: info?.name || id, pos: posn, nflTeam: p?.nflTeam || info?.nflTeam || '',
       value: round1(value), market: m?.value ?? null, trend: m?.trend ?? null,
