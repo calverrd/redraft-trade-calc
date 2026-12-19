@@ -20,7 +20,8 @@
                    border-radius: 9999px; color: #5d6672; font-size: 12px; font-weight: 600; text-decoration: none; }
   #bar .bar-item.on { color: #B85636; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .12); }
   #bar .bar-item:focus-visible { outline: 2px solid #D97757; outline-offset: 2px; }
-  body { padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
+  /* html.nl body: newlook.css sets a 60px phone padding under html.nl (Gemini, Dec 19); this sheet comes later, so it wins */
+  html.nl body, body { padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)); }
 </style>
 </head>
 <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col">

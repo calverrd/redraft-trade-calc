@@ -5,7 +5,8 @@
 import { h } from './dom.js';
 import { getModel, myTeam } from '../model.js';
 
-const SLOT = { DST: 'DEF' };   // Sleeper's name for a team defense slot, which the copied page reads
+// Sleeper's roster_positions names, which the copied page reads (Gemini, Dec 19: one entry per starter, as Sleeper lists them)
+const SLOT = { DST: 'DEF', SF: 'SUPER_FLEX', RB_WR_FLEX: 'WRRB_FLEX', WR_TE_FLEX: 'REC_FLEX' };
 
 export function leaguePack(state, table) {
   if (!state) return null;
@@ -19,7 +20,7 @@ export function leaguePack(state, table) {
   for (const id of owner.keys()) { const p = state.players[id]; if (p) add(id, p.name, p.pos, p.nflTeam || '', 0); }
   return {
     type: 'rtc-stats-league', id: state.leagueId, name: 'your league', sc: state.settings.scoring,
-    startSlots: state.settings.starterSlots.filter(s => s.count > 0).map(s => SLOT[s.slot] || s.slot),
+    startSlots: state.settings.starterSlots.flatMap(s => Array(Math.max(0, s.count | 0)).fill(SLOT[s.slot] || s.slot)),
     playoffWeekStart: state.settings.playoffs?.startWeek || 15, playoffTeams: state.settings.playoffs?.teams || 6,
     teams: state.teams.map(t => ({ id: t.teamId, n: t.name, me: t.teamId === mine })), players
   };
@@ -35,6 +36,8 @@ export function render(el) {
       let msg = null;
       try { const m = await getModel(); msg = leaguePack(m.state, m.table); } catch { msg = null; }   // no data: the page stays on standard PPR
       if (msg && frame.contentWindow) frame.contentWindow.postMessage(msg, location.origin);
+      const dark = document.documentElement.classList.contains('dark');   // as the Weekly tab does (Gemini, Dec 19)
+      if (frame.contentWindow) frame.contentWindow.postMessage({ type: 'dtc-theme', theme: dark ? 'dark' : 'light' }, location.origin);
     }
     if (e.data.type === 'dtc-open-player' && typeof e.data.name === 'string') {
       try { sessionStorage.setItem('rtc_chart_q', e.data.name.slice(0, 60)); } catch { /* */ }

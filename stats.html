@@ -157,12 +157,14 @@
     const JAN = { j10: false, j17: false };   // the dynasty site's staged January changes: off there too unless ?jan=1
     let SIGNALS = null;                       // rookie signals (dynasty only)
     let DEPTH = null;                         // data/depth.json (RB depth order + injuries), loaded below
-    const K_KEY = /^(fg|xp)/, DEF_KEY = /^(sack|int|fum_rec|ff|safe|blk_kick|def_|pts_allow|yds_allow|tkl|qb_hit)/;
+    // the hub's own split of a league's scoring (dynasty index.html fetchSleeperLeagueMeta): sc = the offensive keys
+    // (statsScoringOf), defSc / kSc = the D/ST and K keys, with the hub's own patterns
+    const K_KEY = /^(fgm|fgmiss|xpm|xpmiss)/, DEF_KEY = /^(pts_allow|yds_allow|sack$|int$|fum_rec$|ff$|safe$|blk_kick$|def_td$|def_2pt$|def_st_)/;
     function rtcSetLeague(m) {
       if (!m || !Array.isArray(m.teams) || !Array.isArray(m.players)) return;
       const sc = m.sc && typeof m.sc === 'object' ? m.sc : {};
       const pick = re => Object.fromEntries(Object.entries(sc).filter(([k, v]) => re.test(k) && typeof v === 'number'));
-      activeLeague = { id: String(m.id || 'league'), name: String(m.name || 'your league'), sc,
+      activeLeague = { id: String(m.id || 'league'), name: String(m.name || 'your league'), sc: statsScoringOf(sc),
         defSc: pick(DEF_KEY), kSc: pick(K_KEY), startSlots: Array.isArray(m.startSlots) ? m.startSlots.map(String) : [],
         playoffWeekStart: Number(m.playoffWeekStart) || 15, playoffType: 0, playoffTeams: Number(m.playoffTeams) || 6 };
       T = {}; owners = []; ME = '';
@@ -2069,7 +2071,7 @@
           <th class="st-pin px-2 py-2 text-left font-bold cursor-pointer" data-statssort="name">Player</th>
           ${th('g', 'G')}${th('pts', 'Pts', 'Fantasy points with the scoring shown above')}${th('ppg', 'PPG')}
           ${cols.map(c => th(c[0], c[1], c[2])).join('')}
-          ${valCols ? th('val', 'Value', 'Blended redraft value (the Trade Chart\'s); redraft-trade-calc') : ''}
+          ${valCols ? th('val', 'Value', 'Blended redraft value (the Trade Chart\'s)') : ''}
         </tr>`;
       const tagOwn = r => !owners.length || !current || !(r.vp || r.pl.sl) ? '' : r.own === ME ? '<span class="ml-1 px-1 rounded acc text-white text-[9px] font-bold">You</span>' : r.own ? `<span class="ml-1 text-[9px] text-[#5d6672] dark:text-[#98a2ae]">${esc(shortTeam(r.own))}</span>` : '<span class="ml-1 px-1 rounded bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 text-[9px] font-bold">FA</span>';
       const spTag = r => { if (!r.vp) return ''; const sp = mktSpread(r.vp); if (sp == null || Math.abs(sp) < 10) return '<span class="text-[#5d6672] dark:text-[#98a2ae]">—</span>'; const x = Math.round(sp); return `<span class="font-bold ${x > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-sky-700 dark:text-sky-300'}" title="${x > 0 ? 'Crowd (KTC) values him more' : 'Completed trades (FantasyCalc) value him more'}">${x > 0 ? '+' : '−'}${Math.abs(x)}%</span>`; };

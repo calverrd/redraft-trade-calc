@@ -56,3 +56,27 @@ it this visit (sessionStorage), else its first. Same on phones and desktop; the 
 - Break tests: a hub name removed from the shim (ESLint check fails); no league message + no chart jump + an error thrown
   in the Usage Chart (12 browser fails).
 - Screenshots at 1280 and 390 with real Tailwind, all four sub-tabs.
+
+## Gemini review (Dec 19, 2026): confirmed with fixes, all fixed
+
+| Finding | Fix | Test (fails on the old code) |
+| --- | --- | --- |
+| On phones `newlook.css`'s 60px bottom padding (`html.nl body`) beat `index.html`'s 86px, so the bar covered the page's last ~16px | `html.nl body, body` in `index.html` (later sheet, same weight, wins) | Browser: at the end of the page the footer clears the bar (old: 832 vs 824 at 390 px) |
+| `startSlots` listed each slot once and kept this site's names (SF, RB_WR_FLEX, WR_TE_FLEX) | One entry per starter, in Sleeper's names (SUPER_FLEX, WRRB_FLEX, REC_FLEX, DEF), as the hub's `roster_positions` | Stats page tests: one entry per starter; a superflex / partial-flex league comes out `QB,RB,RB,SUPER_FLEX,WRRB_FLEX,REC_FLEX,DEF` (2 fails) |
+| The Stats tab never sent the light / dark theme the page listens for | Sent with the league, as the Weekly tab does | Browser: the page turns dark with the site (2 fails) |
+| A failed `build_proj.py` stopped `build_lines.py` in the same step | Each runs regardless; the step still fails if either did | Stats page tests read the step (1 fail) |
+| "; redraft-trade-calc" in the Value column's tooltip | Removed | Stats page tests: no such note inside a page string (1 fail) |
+
+Found on the real league (Sleeper reachable again here from Dec 19, owner's setting): the Players table's "not counted"
+note listed every K and D/ST scoring key. The dynasty hub passes only the offensive keys as `sc` (`statsScoringOf`) and
+splits D/ST and K keys with its own patterns; the shim now does exactly that. Test: the shim's split on a made-up league
+(offense / D/ST / K) and no "not counted" keys (2 fails on the old shim). Checked in the browser on the real Sleeper
+keeper league at 1280 and 390 px: league scoring with nothing left out, 10 of your players tagged, all four sub-tabs
+drawn, no page errors. With Sleeper reachable, `depth.json`, `depth-chart.json` and `sleeper-names.json` (new formats)
+and `proj.json` (Week 15, 424 of 487 players blended with Sleeper) are now built from live data. Sleeper's current week
+is 15, so the "a week behind" note in the earlier report was wrong.
+
+Gemini's "couldn't check": the copied code reads `P[i].age` only in the Usage Chart's dynasty-value view, which is cut;
+`T[k].div` only in the hub's playoff code, not copied; `p.pick` is never set here, so it is always false as for a player;
+`uvCtxEnsure` turns a missing `player-context.json` into an empty list (no endless "Loading draft rounds"). Checks now:
+Stats page 30, browser 214.

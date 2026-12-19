@@ -76,8 +76,11 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p /tmp/projout && cp data/proj.json /tmp/projout/ 2>/dev/null || true
-          python3 scripts/proj/build_proj.py /tmp/nflverse_raw /tmp/projout/proj.json && cp /tmp/projout/proj.json data/proj.json
-          python3 scripts/proj/build_lines.py /tmp/nflverse_raw /tmp/projout/lines.json && cp /tmp/projout/lines.json data/lines.json
+          # each runs whatever happened to the other (Gemini, Dec 19); the step fails if either did
+          err=0
+          python3 scripts/proj/build_proj.py /tmp/nflverse_raw /tmp/projout/proj.json && cp /tmp/projout/proj.json data/proj.json || err=1
+          python3 scripts/proj/build_lines.py /tmp/nflverse_raw /tmp/projout/lines.json && cp /tmp/projout/lines.json data/lines.json || err=1
+          exit $err
       - name: Commit
         # also after a partial failure: the builder writes each file only if its own download passed, so whatever
         # was rebuilt is good to commit, while the run still shows red for the part that failed

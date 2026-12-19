@@ -25,7 +25,11 @@ const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${e
   ok(m.type === 'rtc-stats-league' && m.teams.length === state.teams.length && m.teams.filter(t => t.me).length === 1, 'pack: every team, exactly one is yours');
   ok(m.sc === state.settings.scoring, "pack: the league's own scoring");
   const slots = state.settings.starterSlots.filter(s => s.count > 0).map(s => s.slot);
-  ok(m.startSlots.length === slots.length && (!slots.includes('DST') || m.startSlots.includes('DEF')) && !m.startSlots.includes('DST'), 'pack: starting slots, D/ST named DEF (Sleeper\'s name, which the page reads)', m.startSlots.join());
+  const nStart = state.settings.starterSlots.reduce((a, x) => a + x.count, 0);
+  ok(m.startSlots.length === nStart && (!slots.includes('DST') || m.startSlots.includes('DEF')) && !m.startSlots.includes('DST'), 'pack: one entry per starter (Sleeper\'s roster_positions), D/ST named DEF', m.startSlots.join());
+  // Sleeper's names for the flex slots, a count of 2 listed twice (Gemini, Dec 19)
+  const st2 = { ...state, settings: { ...state.settings, starterSlots: [{ slot: 'QB', count: 1, eligible: ['QB'] }, { slot: 'RB', count: 2, eligible: ['RB'] }, { slot: 'SF', count: 1, eligible: ['QB', 'RB', 'WR', 'TE'] }, { slot: 'RB_WR_FLEX', count: 1, eligible: ['RB', 'WR'] }, { slot: 'WR_TE_FLEX', count: 1, eligible: ['WR', 'TE'] }, { slot: 'K', count: 0, eligible: ['K'] }, { slot: 'DST', count: 1, eligible: ['DST'] }] } };
+  ok(leaguePack(st2, table).startSlots.join() === 'QB,RB,RB,SUPER_FLEX,WRRB_FLEX,REC_FLEX,DEF', 'pack: superflex and partial flexes in Sleeper\'s names; no K when it starts none', leaguePack(st2, table).startSlots.join());
   const rostered = state.teams.flatMap(t => [...t.roster, ...t.ir]).filter(id => !String(id).startsWith('espn:'));
   const bySl = new Map(m.players.map(p => [p.sl, p]));
   ok(rostered.every(id => bySl.has(id)), 'pack: every rostered and IR player is in it');
@@ -52,8 +56,20 @@ if (compiled) pass++;
     fetch: () => new Promise(() => {}), console, setTimeout, clearTimeout, Map, Set, Date, Math, JSON, Number, String, Object, Array, Promise, RegExp, isFinite, parseInt, parseFloat, Symbol, Proxy, Error, Intl };
   sb.window = Object.assign(sb, { innerWidth: 1280, parent: null, addEventListener() {}, postMessage() {} }); sb.window.parent = sb.window;
   let err = '';
-  try { vm.runInNewContext(js, sb, { timeout: 5000 }); } catch (e) { err = String(e && e.message || e); }
+  const ctx = vm.createContext(sb);
+  try { vm.runInContext(js, ctx, { timeout: 5000 }); } catch (e) { err = String(e && e.message || e); }
   ok(!/is not defined/.test(err), 'page: start-up finds every name it uses (the shim covers the hub)', err);
+  // the shim splits a league's scoring as the dynasty hub did: offensive keys for the Players table (so its "not counted"
+  // note doesn't list K / D/ST keys, found on the real league Dec 19), D/ST and K keys for Schedule Edge
+  try {
+    vm.runInContext(`rtcSetLeague({ id: 'L', teams: [{ id: 't1', n: 'A', me: true }, { id: 't2', n: 'B' }], players: [{ sl: '1', name: 'X', pos: 'WR', team: 'KC', value: 5, owner: 't2' }],
+      sc: { rec: 1, pass_td: 4, bonus_rec_te: 0.5, sack: 1, int: 2, pts_allow_0: 10, def_st_td: 6, fgm_50p: 5, xpm: 1, st_ff: 1, fum_rec_td: 6 }, startSlots: ['QB', 'K', 'DEF'] })`, ctx);
+    const L = JSON.parse(vm.runInContext('JSON.stringify(activeLeague)', ctx));
+    ok(Object.keys(L.sc).sort().join() === 'bonus_rec_te,pass_td,rec' && Object.keys(L.defSc).sort().join() === 'def_st_td,int,pts_allow_0,sack' && Object.keys(L.kSc).sort().join() === 'fgm_50p,xpm',
+      'shim: scoring split as the hub did (offense / D/ST / K)', JSON.stringify(L));
+    ok(vm.runInContext("JSON.stringify([ME, owners, OWN[0], SID_OWNER['1'], V[0], P[0].name])", ctx) === '["t1",["t1","t2"],"t2","t2",5,"X"]', 'shim: teams, you, owners and values from the message');
+    ok(vm.runInContext('statsScoringGaps(statsScoringNow().sc).join()', ctx) === '', 'shim: the Players table lists no "not counted" keys for that league');
+  } catch (e) { ok(false, 'shim: league message', e.message); }
 }
 // every name the copied code uses is defined somewhere on the page (the dynasty hub defined some 50 of them; the shim
 // stands in for those), and nothing is declared twice
@@ -67,6 +83,11 @@ for (const t of ['dynasty buy / sell', 'Dynasty values went', 'Dynasty value vs 
   ok(!visible.includes(t), `page: no "${t}"`);
 ok(/from dynasty-trade-calc index\.html lines 11136-12986/.test(html) && /\(redraft-trade-calc\) shim/.test(html), 'page: says where each copied block came from, and marks the shim');
 ok(/e\.origin !== location\.origin \|\| e\.source !== window\.parent/.test(html), "page: takes the league only from this site's Stats tab");
+ok(!/'[^'\n]*redraft-trade-calc[^'\n]*'/.test(visible.replace(/\/\/[^\n]*/g, '')), 'page: no "redraft-trade-calc" note inside a string a user sees (Gemini, Dec 19: the Value tooltip)');
+// build-data.yml: a failed projections build doesn't stop the betting lines (Gemini, Dec 19)
+{ const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/build-data.yml'), 'utf8');
+  const step = wf.slice(wf.indexOf('build_proj.py /tmp/nflverse_raw') - 200, wf.indexOf('build_lines.py /tmp/nflverse_raw') + 200);
+  ok(/build_proj\.py[^\n]*\|\| err=1/.test(step) && /build_lines\.py[^\n]*\|\| err=1/.test(step) && /exit \$err/.test(step), 'workflow: projections and lines each run whatever the other did; the step still fails on either'); }
 
 console.log(`\n${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('FAIL:', f);

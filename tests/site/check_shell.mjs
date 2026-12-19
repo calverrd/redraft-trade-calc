@@ -82,6 +82,13 @@ for (const width of [1280, 390]) {
     ok(box && box.y + box.height <= 900 && box.x >= 0 && box.x + box.width <= width, `${width}: bottom bar inside the screen`, JSON.stringify(box));
     ok(/blur\(20px\)/.test(await page.evaluate(() => { const c = getComputedStyle(document.getElementById('bar')); return c.backdropFilter || c.webkitBackdropFilter; })), `${width}: bottom bar is frosted glass`);
     ok(await page.evaluate(() => getComputedStyle(document.querySelector('#bar .on')).color) === 'rgb(184, 86, 54)', `${width}: open section in orange`);
+    // nothing ends up under the bar: at the very bottom of a page the footer clears it (Gemini, Dec 19: newlook.css's
+    // phone padding had won over index.html's)
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(200);
+    const clear = await page.evaluate(() => { const f = document.querySelector('footer').getBoundingClientRect(), b = document.getElementById('bar').getBoundingClientRect(); return [Math.round(f.bottom), Math.round(b.top)]; });
+    ok(clear[0] <= clear[1], `${width}: footer clears the bottom bar at the end of the page`, clear.join(' vs '));
+    await page.evaluate(() => window.scrollTo(0, 0));
   }
   // Glass (always on here, Dec 19): html.glass + glass.css, the selected tab in Claude orange (#B85636), header frosted once
   // scrolled; ?glass=0 turns it off for the visit
@@ -213,6 +220,14 @@ for (const width of [1280, 390]) {
       const orange = await sf.locator(`[data-statssub="${sub}"]`).evaluate(el => [el.className, getComputedStyle(el).backgroundColor].join(' / ')).catch(e => 'err ' + e.message);
       ok(!!drawn && !/^err/.test(drawn) && !/^Loading/.test(drawn) && /\bacc\b/.test(orange) && /rgb\((184, 86, 54|160, 70, 40)\)$/.test(orange), `${width}: Stats ${sub} draws, its button orange`, `${drawn} | ${orange}`);
     }
+    // the Stats page follows the site's light / dark setting (Gemini, Dec 19: the theme message was missing)
+    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    await page.goto(`${BASE}#league`); await page.goto(`${BASE}#stats`);
+    await page.evaluate(() => document.documentElement.classList.add('dark'));   // a fresh page load clears it; set before the frame asks
+    await page.frameLocator('#stats-frame').locator('#statsScoring').filter({ hasText: 'your league' }).waitFor({ timeout: 15000 }).catch(() => {});
+    const darkOk = await page.waitForFunction(() => document.querySelector('#stats-frame')?.contentDocument?.documentElement.classList.contains('dark'), null, { timeout: 8000 }).then(() => true, () => false);
+    ok(darkOk, `${width}: Stats page gets the dark theme from the site`, await page.evaluate(() => [document.documentElement.className, location.hash, document.querySelector('#stats-frame')?.contentDocument?.documentElement.className].join(' | ')));
+    await page.evaluate(() => document.documentElement.classList.remove('dark'));
     ok(errors.length === before, `${width}: no page errors on the Stats tab`, errors.slice(before).join(' | '));
     await sf.locator('[data-statssub="players"]').click();
     const btn = sf.locator('[data-statsopen], [data-stcard]').first();
