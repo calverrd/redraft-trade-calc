@@ -39,7 +39,8 @@ export async function render(el) {
   const rowById = new Map(rows.map(r => [r.id, r]));
   const nameOf = id => rowById.get(id)?.name || state.players[id]?.name || id;
   const posOf = id => rowById.get(id)?.pos || state.players[id]?.pos || '';
-  const S = { view: state.draft.status === 'complete' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, spread: 'top', q: '' };
+  // opens on the next-draft plan once a keeper league's draft is done; a redraft league has no plan, so it stays on the board
+  const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, spread: 'top', q: '' };
 
   // the next draft's keepers, from the Keepers tab (its rules and locks); keeper leagues only
   function plan() {
@@ -189,9 +190,11 @@ export async function render(el) {
   }
 
   // live polling while the draft is on (and while waiting for it to start), only while this tab is open
+  let polling = false;   // one poll at a time: a slow read (ESPN re-reads the whole league) never overlaps the next
   async function poll() {
     if (!el.isConnected) { clearInterval(timer); return; }
-    if (S.view !== 'live') return;
+    if (S.view !== 'live' || polling) return;
+    polling = true;
     try {
       let added = [];
       if (state.platform === 'sleeper') {
@@ -207,7 +210,7 @@ export async function render(el) {
     } catch {
       // a missed poll: say so (a private ESPN league always misses), and the next one tries again
       if (!pollFailed) { pollFailed = true; draw(); }
-    }
+    } finally { polling = false; }
   }
   draw();
   if (state.draft.draftId && state.draft.status !== 'complete') timer = setInterval(poll, POLL_MS[state.platform] || POLL_MS.espn);

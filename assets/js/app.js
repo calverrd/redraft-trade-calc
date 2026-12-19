@@ -6,10 +6,10 @@ import * as keepers from './views/keepers.js';
 import * as weekly from './views/weekly.js';
 import * as stats from './views/stats.js';
 import * as draft from './views/draft.js';
+import * as preseason from './views/preseason.js';
 import { ACC } from './views/dom.js';
 import * as buysell from './views/buysell.js';
 import * as waivers from './views/waivers.js';
-import { placeholder } from './views/placeholder.js';
 
 const TABS = {
   league: el => league.render(el),
@@ -21,7 +21,7 @@ const TABS = {
   buysell: el => buysell.render(el),
   waivers: el => waivers.render(el),
   draft: el => draft.render(el),
-  preseason: el => placeholder(el, 'Pre-Season', 'Phase 4', 'Waiting on the draft guides you\'re sending: league-custom draft rankings, sleepers, breakouts and busts, modelled on them.')
+  preseason: el => preseason.render(el)
 };
 
 // Bottom-bar groups (owner, Dec 19): the header lists only the open group's tabs. Each group's bar link goes to the

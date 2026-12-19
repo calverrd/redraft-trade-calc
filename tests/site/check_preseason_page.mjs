@@ -1,0 +1,92 @@
+// Pre-Season tab in a browser: node tests/site/check_preseason_page.mjs
+// Without a league (default 12-team lineup) and with a synced keeper league (one of its 2026 keepers swapped for a
+// real board player, so "kept" and "Hide kept players" can be checked). Both widths; no page errors.
+import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path';
+import { chromium } from 'playwright';
+import * as F from '../state/fixtures.mjs';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
+const server = http.createServer((req, res) => {
+  const u = decodeURIComponent(new URL(req.url, 'http://x').pathname), f = path.join(ROOT, u === '/' ? 'index.html' : u);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const BASE = `http://127.0.0.1:${server.address().port}/`;
+let pass = 0; const fails = [];
+const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
+const TW_STUB = "window.tailwind = {}; (function () { var s = document.createElement('style'); s.textContent = '.overflow-x-auto{overflow-x:auto}.hidden{display:none}@media (min-width:640px){.sm\\\\:table-cell{display:table-cell}}'; document.head.appendChild(s); })();";
+const B26 = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/2026.json'), 'utf8'));
+const IDX = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/index.json'), 'utf8'));
+const first = IDX.boards.find(b => b.status === 'ready' && b.players > 0).season;
+const sleeper = F.sleeperBodies();
+
+const browser = await chromium.launch();
+for (const width of [1280, 390]) {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+  const errors = [];
+  await ctx.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.hostname === '127.0.0.1') return route.continue();
+    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: TW_STUB });
+    if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''); return sleeper[p] !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(sleeper[p]) }) : route.fulfill({ status: 404, body: '' }); }
+    return route.abort();
+  });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  const rows = () => page.locator('tr[data-player]').count();
+
+  // ---- no league: the default lineup ----
+  await page.goto(`${BASE}#preseason`);
+  await page.waitForSelector('[data-board]');
+  ok(await page.getAttribute(`[data-season="${first}"]`, 'aria-pressed') === 'true', `${width}: opens on the newest board (${first})`);
+  ok(await rows() > 100 && await rows() <= 250, `${width}: overall board, up to 250 rows`, String(await rows()));
+  ok(await page.locator('[data-tier-row]').count() >= 3, `${width}: tiers shown`);
+  await page.click('[data-season="2026"]'); await page.waitForSelector('[data-lookback]');
+  ok((await page.textContent('#view')).includes('default; sync a league') || (await page.textContent('#view')).includes('What this board said'), `${width}: 2026 look-back explains itself`);
+  ok(await page.locator('[data-resid]').count() > 100, `${width}: look-back shows each player's result vs. price`);
+  ok(/moved up half a round or more \(\d+\): [+-]\d/.test(await page.textContent('[data-lookback]')), `${width}: how the nudge did`);
+  await page.click('[data-view="RB"]');
+  const pos = await page.$$eval('tr[data-player]', trs => trs.map(t => t.querySelector('td:nth-child(3) span.text-xs')?.textContent || ''));
+  ok(pos.length > 30 && pos.every(p => p.startsWith('RB')), `${width}: RB view lists only RBs`, pos.slice(0, 3).join());
+  const nudges = await page.$$eval('[data-nudge]', ns => ns.map(n => Number(n.dataset.nudge)));
+  ok(nudges.every(n => Math.abs(n) <= 12), `${width}: no nudge over a round (12 picks)`);
+  await page.click('[data-view="K"]');
+  ok(await page.locator('[data-board="K"] tbody tr').count() >= 10 && (await page.textContent('[data-board="K"]')).length > 0, `${width}: kickers by ADP`);
+  await page.click('[data-view="Overall"]');
+  await page.check('[data-late]');
+  const adps = await page.$$eval('tr[data-player] td:nth-child(4)', tds => tds.map(t => parseFloat(t.textContent)));
+  ok(adps.length > 0 && adps.every(a => a > 120), `${width}: late rounds only = ADP after pick 120`, String(Math.min(...adps)));
+  await page.uncheck('[data-late]');
+  await page.fill('input[type=search]', 'gibbs');
+  ok(await rows() === 1, `${width}: search finds one player`);
+  await page.fill('input[type=search]', '');
+  await page.click('[data-pbr] summary');
+  ok(await page.locator('[data-pbr] tbody tr').count() === 15, `${width}: position by round, 15 rounds`);
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${width}: no sideways page scroll`);
+
+  // ---- a synced keeper league: one of its 2026 keepers swapped for a real board player ----
+  await page.goto(`${BASE}#league`); await page.fill('#f-league', F.SLEEPER_LEAGUE); await page.click('form button[type=submit]');
+  await page.waitForSelector('#view h3:text-is("League synced")');
+  const real = B26.players.find(p => p.adp > 15 && p.adp < 40);
+  await page.evaluate(real => {
+    const s = JSON.parse(localStorage.getItem('rtc_league_state')); const st = s.state || s;
+    const k = st.draft.picks.find(p => p.isKeeper); k.playerId = real.id; st.players[real.id] = { name: real.name, pos: real.pos, nflTeam: real.team, ids: { sleeper: real.id, espn: null, fantasycalc: null, gsis: null } };
+    localStorage.setItem('rtc_league_state', JSON.stringify(s));
+  }, real);
+  await page.goto(`${BASE}#preseason`); await page.waitForSelector('[data-board]');
+  await page.click('[data-season="2026"]'); await page.waitForSelector('[data-lookback]');
+  ok((await page.textContent('#view')).includes('10-team'), `${width}: the league's own lineup (10-team)`);
+  ok(await page.locator(`tr[data-player="${real.id}"] [data-kept]`).count() === 1, `${width}: the league's keeper marked kept`);
+  ok(/1 kept off the board/.test(await page.textContent('[data-kept-summary]')), `${width}: kept count before Round 1`, await page.textContent('[data-kept-summary]'));
+  await page.check('[data-hide-kept]');
+  ok(await page.locator(`tr[data-player="${real.id}"]`).count() === 0, `${width}: hide kept players`);
+  ok(errors.length === 0, `${width}: no page errors`, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+await browser.close(); server.close();
+console.log(`\n${pass} passed, ${fails.length} failed`);
+for (const f of fails) console.log('FAIL:', f);
+process.exit(fails.length ? 1 : 0);

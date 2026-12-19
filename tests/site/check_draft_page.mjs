@@ -22,7 +22,7 @@ const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x}
 const body = F.sleeperBodies(), L = F.SLEEPER_LEAGUE;
 const dPath = Object.keys(body).find(k => /^\/draft\/[^/]+$/.test(k)), pPath = `${dPath}/picks`;
 const allPicks = body[pPath];
-let shown = 4, status = 'drafting', pickReads = 0, failNext = false;
+let shown = 4, status = 'drafting', pickReads = 0, failNext = false, slowMs = 0, inFlight = 0, maxInFlight = 0;
 body[`/league/${L}/drafts`] = [{ ...body[`/league/${L}/drafts`][0], status: 'drafting' }];
 const draftBody = () => ({ ...body[dPath], status });
 const picksBody = () => { pickReads++; return allPicks.slice(0, shown); };
@@ -42,6 +42,10 @@ for (const width of [1280, 390]) {
     if (u.hostname === 'api.sleeper.app') {
       const p = u.pathname.replace(/^\/v1/, '');
       if (p === pPath && failNext) { failNext = false; return route.fulfill({ status: 503, body: '' }); }
+      if (p === pPath && slowMs) {
+        inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
+        return new Promise(res => setTimeout(res, slowMs)).then(() => { inFlight--; return route.fulfill({ contentType: 'application/json', body: JSON.stringify(picksBody()) }); });
+      }
       const b = p === dPath ? draftBody() : p === pPath ? picksBody() : body[p];
       return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' });
     }
@@ -73,6 +77,15 @@ for (const width of [1280, 390]) {
   ok(await page.evaluate(() => window.__marker === 1), `${width}: no page reload`);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state')).draft);
   ok(saved.lastPickSeen === 6 && saved.picks.length === 6 && new Set(saved.picks.map(p => p.pickNo)).size === 6, `${width}: saved state: lastPickSeen 6, no pick twice`, `${saved.lastPickSeen}/${saved.picks.length}`);
+
+  // a slow read: the next poll comes due while it's still out, and is skipped (one poll at a time)
+  slowMs = 1500; maxInFlight = 0;
+  await page.clock.runFor(10500); await page.waitForTimeout(100);
+  await page.clock.runFor(10500); await page.waitForTimeout(100);
+  await page.clock.runFor(10500); await page.waitForTimeout(2500);
+  ok(maxInFlight === 1, `${width}: a slow poll isn't overlapped by the next one`, String(maxInFlight));
+  slowMs = 0;
+  ok(await filled() === 6, `${width}: still six picks after the slow polls (none twice)`, String(await filled()));
 
   // Sleeper down for one poll: a note shows, and goes once a poll works again
   failNext = true;
@@ -119,6 +132,27 @@ for (const width of [1280, 390]) {
   const reads = pickReads;
   await page.clock.runFor(10500); await page.clock.runFor(10500); await page.waitForTimeout(200);
   ok(pickReads <= reads + 1, 'leaving the Draft tab stops polling (at most the one already due)', `${reads} -> ${pickReads}`);
+  await ctx.close();
+}
+
+// a redraft league whose draft is done opens on its board (there's no next-draft plan)
+{
+  const rb = F.sleeperBodies({ type: 0 });
+  rb[`/league/${L}`] = { ...rb[`/league/${L}`], settings: { ...rb[`/league/${L}`].settings, max_keepers: 0 } };   // a plain redraft league
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
+    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: TW_STUB });
+    if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''); return rb[p] !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(rb[p]) }) : route.fulfill({ status: 404, body: '' }); }
+    return route.abort();
+  });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}#league`); await page.fill('#f-league', L); await page.click('form button[type=submit]');
+  await page.waitForSelector('#view h3:text-is("League synced")');
+  await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-draft-status]');
+  ok(await page.getAttribute('[data-dview="live"]', 'aria-pressed') === 'true' && await page.locator('[data-dview="plan"]').count() === 0 && await page.locator('[data-pick] [data-player]').count() > 0,
+    'redraft league, draft done: opens on its board, no next-draft tab');
   await ctx.close();
 }
 

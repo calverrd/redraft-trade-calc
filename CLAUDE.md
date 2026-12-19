@@ -39,14 +39,14 @@ Build a **100% redraft- and keeper-focused** fantasy football web app on GitHub 
 │   │   └── views/                      # One module per tab
 │   └── css/
 ├── data/
-│   ├── guides/                         # Raw pre-season draft guides (PDF/CSV/MD) for local ingestion
-│   ├── guide_signals.json              # Generated consensus sleepers/breakouts/busts
+│   ├── preseason_model.json            # Pre-Season model: per-season ridge fits, ADP curves, history (fit_model.py)
+│   ├── preseason/                      # Pre-Season boards: {season}.json + index.json (build_preseason.py)
 │   ├── projections_weekly.json         # Weekly & ROS projections + Role Forecaster metrics
 │   ├── players.json                    # Player ID crosswalk (sleeper / espn / fantasycalc / gsis)
 │   └── values_redraft.json             # Cached FantasyCalc redraft values + ADP
 ├── scripts/
 │   ├── build_redraft_data.py           # Fetches/caches FantasyCalc + merges projections & nflverse IDs
-│   └── ingest_guides.py                # Parses /data/guides/ -> guide_signals.json
+│   └── preseason/                      # preseason.py (shared), fit_model.py (offline), build_preseason.py (daily)
 ├── worker/
 │   └── espn-proxy.js                   # ~30-line stateless Cloudflare Worker for private ESPN cookies
 └── tests/                              # Node/Playwright smoke & math verification scripts
@@ -256,7 +256,7 @@ Canonical example lives in `assets/js/state/leagueState.example.json`; `schema.j
 | **`#buysell` (Buy & Sell)** | Ranked Buy Low / Sell High cards driven by the Redraft Mispricing Score, with expandable Role Forecaster & xFP breakdown. |
 | **`#waivers` (Waiver Wire)** | Filters synced league free agents into **Role Forecaster Stashes**, **Weekly Streamers** (QB/TE/K/DST), and suggested **FAAB %** of the team's `faabRemaining` (relative to its `faabBudget`), scaled to positional need. Rolling/reverse-standings leagues show priority instead of FAAB. |
 | **`#draft` (Live Draft Board)** | Polls Sleeper or ESPN live picks. **Snake mode:** dynamic VORP best-available board adjusting for positional scarcity and roster need. **Auction mode:** 3-column pricing (Base / Inflated / Max Bid), Opponent Buying Power tracker, and Budget-Drain nomination suggestions. Built Dec 19 (owner: sync with the real draft, show keepers on it): two views, *this season's draft* (the synced board, keepers marked, polled every 10 s Sleeper / 20 s ESPN while under way, public ESPN leagues only) and *Next draft* (keeper leagues: the Keepers tab's picks, its rules and locks, placed in the round or at the price they cost). Until the Pre-Season tab's guides exist, draft value = market value (FantasyCalc redraft before the season, the next-year blend after), and draft VORP is that value above the replacement-level value (`engines/auction.js`). |
-| **`#preseason` (Pre-Season Hub)** | League-custom VORP draft rankings + evolving **Sleepers, Breakouts, Busts, and League Winners** from `guide_signals.json` combined with live redraft ADP (`maybeAdp`). |
+| **`#preseason` (Pre-Season Hub)** | Built Dec 19 (owner + Gemini spec; `docs/reports/preseason.md`), replacing the guide-signals plan after a backtest showed the guides' rules don't beat ADP: rankings overall and by position with tiers, Sleeper PPR ADP as the backbone, value over a replacement starter in the synced league's lineup, a backtested nudge (five feature groups, ridge per position, fit only on earlier seasons) capped at one round with its reasons, descriptive flags, keepers marked / hideable with a count by position, a late-rounds filter, and a position-by-round guide for the lineup. Boards: next season (once Sleeper has ADP; `scripts/preseason/build_preseason.py`, daily) and the 2026 look-back with results. Model: `scripts/preseason/fit_model.py` (offline, after each season) -> `data/preseason_model.json`. The owner's paid guides stay out of the repo. |
 
 ---
 
@@ -277,7 +277,7 @@ Build and commit one phase at a time. Do not advance until the phase's gate pass
   * *Gate:* Free-agent filter excludes every rostered (and IR) player in synced Sleeper/ESPN leagues; Buy/Sell scores sort cleanly with zero `NaN` values.
 
 * **Phase 4 — Draft Season (`#preseason`, `#draft`, Auction Inflation)**
-  * Build `auction.js` (VORP-to-dollars + Layer 1 & Layer 2 inflation), `ingest_guides.py`, the Pre-Season Hub, and the Live Draft Board (Snake + Auction).
+  * Build `auction.js` (VORP-to-dollars + Layer 1 & Layer 2 inflation), the Pre-Season Hub, and the Live Draft Board (Snake + Auction). (`ingest_guides.py` was replaced, Dec 19, by the backtested model in `scripts/preseason/`: the guides' rules didn't beat ADP, and the paid guides can't go in a public repo.)
   * *Gate:* Budget conservation passes — `sum(BaseValues)` over the top `N = numTeams × totalRosterSpots` players equals `sum(teams[].auctionBudget)` within $1, and no more than `N` players have positive VORP. Keeper inflation math verified on mock keeper rosters (including uneven per-team budgets). Live polling updates remaining cash and inflation without a page reload, processing only picks after `lastPickSeen`.
 
 ---

@@ -1,0 +1,106 @@
+// Pre-Season board math (docs/reports/preseason.md). Sleeper's preseason PPR ADP is the backbone: a player's expected
+// points per week is what his position at his ADP scored in past seasons (an ADP curve per position, fit on earlier
+// seasons only). The nudge (points per week, from the backtested model) moves him along that curve, capped at one
+// round either way, and the board ranks by value over a replacement starter in the synced league's lineup, so a
+// superflex, 3-WR or TE-flex league reorders positions. Tiers split the ranked list where the value drops most.
+import { replacementBaselines } from './vorp.js';
+
+export const QB_TE = ['QB', 'RB', 'WR', 'TE'];
+export const SEASON_WEEKS = 17;   // points per week -> a season, only to make the value column readable
+
+/** Expected points per week at an ADP (the curve is per position, ADP 1..300, never rising). */
+export function expectedPpw(curve, adp) {
+  if (!curve?.length) return 0;
+  const a = Math.max(1, Math.min(curve.length, adp)), lo = Math.floor(a), hi = Math.min(curve.length, lo + 1), t = a - lo;
+  return curve[lo - 1] * (1 - t) + curve[hi - 1] * t;
+}
+
+/** The ADP the nudge moves a player to: where the curve gives his expected points plus the nudge, at most `cap` picks
+ *  away. A positive nudge moves him earlier. */
+export function adjustedAdp(curve, adp, nudge, cap) {
+  if (!curve?.length || !nudge) return adp;
+  const target = expectedPpw(curve, adp) + nudge;
+  const lo = Math.max(1, adp - cap), hi = Math.min(curve.length, adp + cap);
+  if (nudge > 0) { for (let a = adp; a >= lo; a -= 0.25) if (expectedPpw(curve, a) >= target) return a; return lo; }
+  for (let a = adp; a <= hi; a += 0.25) if (expectedPpw(curve, a) <= target) return a;
+  return hi;
+}
+
+/** The ranked board for a league: [{...entry, adjAdp, spots, ppw, value, vorp, posRank, posAdpRank, rank}]. */
+export function rankBoard(players, curves, settings, { cap = settings.numTeams } = {}) {
+  const rows = players.filter(p => QB_TE.includes(p.pos)).map(p => {
+    const curve = curves[p.pos]; const adjAdp = adjustedAdp(curve, p.adp, p.nudge || 0, cap);
+    const ppw = expectedPpw(curve, adjAdp);
+    return { ...p, adjAdp, spots: Math.round(p.adp - adjAdp), ppw, value: ppw * SEASON_WEEKS };
+  });
+  const base = replacementBaselines(rows.map(r => ({ id: r.id, pos: r.pos, pts: r.value })), settings.starterSlots, settings.numTeams).baseline;
+  for (const r of rows) r.vorp = r.value - (base[r.pos] ?? 0);
+  rows.sort((a, b) => b.vorp - a.vorp || a.adp - b.adp || String(a.id).localeCompare(String(b.id)));
+  rows.forEach((r, i) => { r.rank = i + 1; });
+  for (const pos of QB_TE) {
+    rows.filter(r => r.pos === pos).forEach((r, i) => { r.posRank = i + 1; });
+    rows.filter(r => r.pos === pos).sort((a, b) => a.adp - b.adp).forEach((r, i) => { r.posAdpRank = i + 1; });
+  }
+  return rows;
+}
+
+/** Tiers for a ranked list (best first): a new tier starts after the gaps in value that stand out from the rest,
+ *  more than TIER_SD standard deviations above the list's average gap; at most MAX_TIERS. Only the top `depth`
+ *  players are tiered (deeper the gaps are noise); the rest share the last tier. */
+export const TIER_SD = 1.5;      // judgement: 1.0 hit the tier cap; 1.5 gives about 7 tiers over the 2026 top 150 and 7 in the top 40 RBs
+export const MAX_TIERS = 14;
+export function tiers(list, key = 'vorp', depth = list.length) {
+  const n = Math.min(list.length, depth);
+  const gaps = [];
+  for (let i = 0; i < n - 1; i++) gaps.push(list[i][key] - list[i + 1][key]);
+  const mean = gaps.reduce((a, b) => a + b, 0) / (gaps.length || 1);
+  const sd = Math.sqrt(gaps.reduce((a, g) => a + (g - mean) ** 2, 0) / (gaps.length || 1));
+  const cut = gaps.map((g, i) => ({ g, i })).filter(x => x.g > mean + TIER_SD * sd).sort((a, b) => b.g - a.g).slice(0, MAX_TIERS - 1).map(x => x.i).sort((a, b) => a - b);
+  const out = new Map(); let t = 1, c = 0;
+  list.forEach((r, i) => { out.set(r.id, t); if (c < cut.length && i === cut[c] && i < n - 1) { t++; c++; } });
+  return out;
+}
+
+/** Position by round for a league, from past seasons: each position's average points per week over a replacement
+ *  starter in this league's lineup, by draft round (rounds of numTeams picks), and in how many seasons it beat the
+ *  round's other positions. history: [[season, pos, adp, ppw]...]. Set-and-forget value: a player who isn't
+ *  started or is cut still counts for his whole season, so late QBs (usually streamed) look worse than they play. */
+export function positionByRound(history, settings, { seasons, rounds = 15 } = {}) {
+  const N = settings.numTeams;
+  const bySeason = new Map();
+  for (const [s, pos, adp, ppw] of history) if (!seasons || seasons.includes(s)) (bySeason.get(s) || bySeason.set(s, []).get(s)).push({ id: `${s}-${pos}-${adp}`, pos, adp, pts: ppw });
+  const cell = new Map(), beat = new Map(), seen = new Map();
+  for (const [s, rows] of bySeason) {
+    const base = replacementBaselines(rows, settings.starterSlots, N).baseline;
+    const per = new Map();
+    for (const r of rows) {
+      const rd = Math.ceil(r.adp / N); if (rd > rounds) continue;
+      const k = `${rd}|${r.pos}`; const v = r.pts - (base[r.pos] ?? 0);
+      (cell.get(k) || cell.set(k, []).get(k)).push(v);
+      (per.get(k) || per.set(k, []).get(k)).push(v);
+    }
+    for (let rd = 1; rd <= rounds; rd++) {
+      const m = QB_TE.map(p => [p, per.get(`${rd}|${p}`)]).filter(([, v]) => v && v.length >= 2).map(([p, v]) => [p, v.reduce((a, b) => a + b, 0) / v.length]);
+      if (m.length < 2) continue;
+      const avg = m.reduce((a, [, v]) => a + v, 0) / m.length;
+      for (const [p, v] of m) { const k = `${rd}|${p}`; seen.set(k, (seen.get(k) || 0) + 1); if (v > avg) beat.set(k, (beat.get(k) || 0) + 1); }
+    }
+  }
+  const table = [];
+  for (let rd = 1; rd <= rounds; rd++) {
+    const row = { round: rd };
+    for (const p of QB_TE) {
+      const v = cell.get(`${rd}|${p}`) || [];
+      row[p] = v.length ? { mean: v.reduce((a, b) => a + b, 0) / v.length, n: v.length, beat: beat.get(`${rd}|${p}`) || 0, of: seen.get(`${rd}|${p}`) || 0 } : null;
+    }
+    table.push(row);
+  }
+  return { table, seasons: [...bySeason.keys()].sort() };
+}
+
+/** How the nudge did (look-back boards): mean result vs price of players it moved up / down at least `minSpots`. */
+export function nudgeReport(rows, minSpots) {
+  const up = rows.filter(r => r.spots >= minSpots && r.resid != null), down = rows.filter(r => r.spots <= -minSpots && r.resid != null);
+  const mean = a => a.length ? a.reduce((s, r) => s + r.resid, 0) / a.length : null;
+  return { up: { n: up.length, mean: mean(up) }, down: { n: down.length, mean: mean(down) } };
+}

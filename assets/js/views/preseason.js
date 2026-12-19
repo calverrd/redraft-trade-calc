@@ -1,0 +1,181 @@
+// Pre-Season tab (Phase 4): draft rankings for the synced league's format (default 12-team PPR without one), overall
+// and by position, with tiers. Sleeper's preseason PPR ADP is the backbone; a small backtested nudge moves a player at
+// most a round, with its reasons shown; descriptive profile flags; keepers marked (and hideable); a late-rounds
+// filter; and a position-by-round guide for this lineup from past seasons. The 2026 board is a look-back: what the
+// board would have said before the season (fit only on 2020-2025), next to how each player actually did.
+import { h, ACC } from './dom.js';
+import { getModel, fmt } from '../model.js';
+import { marketFormat } from '../engines/trade.js';
+import { buildKeeperCtx, solve } from '../engines/keeper.js';
+import { rankBoard, tiers, positionByRound, nudgeReport, QB_TE } from '../engines/preseason.js';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js';
+
+const MODEL_URL = './data/preseason_model.json';
+const INDEX_URL = './data/preseason/index.json';
+const boardUrl = s => `./data/preseason/${s}.json`;
+const VIEWS = ['Overall', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
+const OVERALL_ROWS = 250;
+const POS_MAX_ADP = 250;     // display: position lists stop at ADP 250 (players past it are rarely drafted)     // display: the top 250 overall (about 20 rounds of a 12-team draft)
+const TIER_DEPTH = { Overall: 150, QB: 30, RB: 40, WR: 50, TE: 25 };   // tiers past these depths are noise (judgement)
+const POS_CLS = { QB: 'text-rose-700 dark:text-rose-300', RB: 'text-emerald-700 dark:text-emerald-300', WR: 'text-sky-700 dark:text-sky-300', TE: 'text-amber-700 dark:text-amber-300', K: 'text-violet-700 dark:text-violet-300', DST: 'text-slate-600 dark:text-slate-300' };
+const FLAG_NOTE = 'Describes the player (ideas from preseason guides). None of these showed an edge over ADP when backtested, so they don\'t move the ranking.';
+
+const getJson = async url => { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };
+
+export async function render(el) {
+  el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Pre-Season'));
+  const status = h('p', { class: 'text-sm text-slate-500 dark:text-slate-400', role: 'status' }, 'Loading…');
+  el.append(status);
+  let m, model, index;
+  try { [m, model, index] = await Promise.all([getModel(), getJson(MODEL_URL), getJson(INDEX_URL)]); }
+  catch (e) { status.textContent = `Couldn't load the pre-season data (${e.message}). Try again in a moment.`; status.className = 'text-sm text-red-600'; return; }
+  const { state, settings, values, index: pidx } = m;
+  const boards = (index.boards || []).filter(b => b.status === 'ready' && b.players > 0);
+  if (!boards.length) { status.textContent = 'No pre-season board yet.'; return; }
+  status.remove();
+
+  const S = { season: boards[0].season, view: 'Overall', hideKept: false, late: false, q: '' };
+  const cache = new Map();
+  const body = h('div', { class: 'space-y-4' });
+  el.append(body);
+
+  // keepers: the 2026 look-back marks this league's actual 2026 keepers; next season's board marks the Keepers tab's
+  // picks (its rules and locks), for keeper leagues
+  function keptFor(board) {
+    if (!state || state.mode !== 'keeper') return new Map();
+    const out = new Map();
+    if (board.kind === 'lookback') {
+      if (state.season === board.season) for (const p of state.draft.picks) if (p.isKeeper) out.set(p.playerId, p.teamId);
+      return out;
+    }
+    try {
+      const ctx = buildKeeperCtx({ state, values, format: marketFormat(state.settings), names: id => pidx.player(id), rules: savedKeeperRules(state.leagueId), locks: savedKeeperLocks(state.leagueId) });
+      const res = solve(ctx);
+      for (const pid of res.kept) out.set(pid, res.keeperTeam.get(pid));
+    } catch { /* no keeper plan: nothing marked */ }
+    return out;
+  }
+
+  async function load(season) {
+    if (!cache.has(season)) cache.set(season, await getJson(boardUrl(season)));
+    return cache.get(season);
+  }
+
+  async function draw() {
+    let board;
+    try { board = await load(S.season); } catch (e) { body.replaceChildren(h('p', { class: 'text-sm text-red-600' }, `Couldn't load the ${S.season} board (${e.message}).`)); return; }
+    const look = board.kind === 'lookback';
+    const curves = model.curves[String(board.season)] || model.curves[Object.keys(model.curves).sort().pop()];
+    const fit = model.fit_seasons[String(board.season)] || [];
+    const ranked = rankBoard(board.players, curves, settings);
+    const kept = keptFor(board);
+    const N = settings.numTeams, lateFrom = 10 * N;
+    const kids = [];
+
+    // season and view controls
+    const seasonBtns = h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'Season' },
+      ...boards.map(b => h('button', { type: 'button', 'data-season': String(b.season), 'aria-pressed': String(S.season === b.season), class: `px-3 py-1 ${S.season === b.season ? ACC : 'bg-white dark:bg-slate-900'}`, onclick: () => { S.season = b.season; draw(); } },
+        b.kind === 'lookback' ? `${b.season} look-back` : `${b.season}`)));
+    const fmtLine = `${N}-team, ${settings.starterSlots.filter(s => s.count > 0).map(s => `${s.count > 1 ? s.count : ''}${s.slot}`).join(' ')}${state ? '' : ' (default; sync a league to use yours)'}`;
+    kids.push(h('div', { class: 'flex flex-wrap items-center gap-3' }, seasonBtns,
+      h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, look
+        ? `What this board said before the ${board.season} season (model fit on ${fit[0]}-${fit[1]} only), next to how each player did through Week ${board.weeks}.`
+        : `Your ${board.season} draft board · ${fmtLine}`)));
+    for (const n of board.notes || []) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-note': '1' }, n));
+
+    const viewBtns = h('div', { class: 'flex flex-wrap gap-1', role: 'group', 'aria-label': 'Position' },
+      ...VIEWS.map(v => h('button', { type: 'button', 'data-view': v, 'aria-pressed': String(S.view === v), class: `px-2.5 py-1 rounded text-sm ${S.view === v ? ACC : 'bg-slate-100 dark:bg-slate-800'}`, onclick: () => { S.view = v; draw(); } }, v)));
+    const search = h('input', { type: 'search', placeholder: 'Find a player', value: S.q, 'aria-label': 'Find a player', class: 'px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm w-40',
+      oninput: e => { S.q = e.target.value; drawTable(); } });
+    const toggles = [];
+    if (kept.size) toggles.push(h('label', { class: 'flex items-center gap-1 text-sm' }, h('input', { type: 'checkbox', 'data-hide-kept': '1', checked: S.hideKept, onchange: e => { S.hideKept = e.target.checked; drawTable(); } }), 'Hide kept players'));
+    toggles.push(h('label', { class: 'flex items-center gap-1 text-sm', title: `ADP after pick ${lateFrom} (round 11 on)` }, h('input', { type: 'checkbox', 'data-late': '1', checked: S.late, onchange: e => { S.late = e.target.checked; drawTable(); } }), 'Late rounds only'));
+    kids.push(h('div', { class: 'flex flex-wrap items-center gap-3' }, viewBtns, search, ...toggles));
+
+    if (kept.size) {
+      const byPos = {}; for (const id of kept.keys()) { const p = board.players.find(x => x.id === id); if (p) byPos[p.pos] = (byPos[p.pos] || 0) + 1; }
+      kids.push(h('p', { class: 'text-sm', 'data-kept-summary': '1' }, `${kept.size} ${look ? 'kept' : 'planned keepers'} off the board before Round 1: `,
+        ...QB_TE.filter(p => byPos[p]).map((p, i) => h('span', { class: POS_CLS[p] }, `${i ? ', ' : ''}${byPos[p]} ${p}${byPos[p] > 1 ? 's' : ''}`)), '.'));
+    }
+
+    const tableBox = h('div', {});
+    kids.push(h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2', 'aria-label': 'Rankings' }, tableBox));
+
+    function drawTable() {
+      const v = S.view, q = S.q.trim().toLowerCase();
+      if (v === 'K' || v === 'DST') {
+        const list = (board.kdst || []).filter(p => p.pos === v && (!q || p.name.toLowerCase().includes(q)));
+        tableBox.replaceChildren(
+          h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, `By ADP. Not ranked by value: draft ${v === 'K' ? 'a kicker' : 'a defense'} in your last two rounds (or stream).`),
+          h('table', { class: 'w-full text-sm', 'data-board': v }, h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, h('th', {}, '#'), h('th', {}, 'Name'), h('th', {}, 'ADP'))),
+            h('tbody', {}, ...list.map((p, i) => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, h('td', { class: 'py-1 pr-2' }, String(i + 1)), h('td', {}, p.name), h('td', { class: 'tabular-nums' }, fmt(p.adp, 1)))))));
+        return;
+      }
+      // position lists stop where drafts do (ADP 250), keepers always shown
+      let list = v === 'Overall' ? ranked.slice(0, OVERALL_ROWS) : ranked.filter(r => r.pos === v && (r.adp <= POS_MAX_ADP || kept.has(r.id)));
+      const T = tiers(list, 'vorp', TIER_DEPTH[v]);
+      list = list.filter(r => (!S.hideKept || !kept.has(r.id)) && (!S.late || r.adp > lateFrom) && (!q || r.name.toLowerCase().includes(q)));
+      const head = h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' },
+        h('th', { class: 'py-1 pr-2' }, '#'), h('th', { class: 'pr-2 hidden sm:table-cell', title: 'Tiers break where the value drops the most' }, 'Tier'), h('th', {}, 'Player'),
+        h('th', { class: 'pr-2', title: 'Sleeper PPR ADP (and position rank by ADP)' }, 'ADP'),
+        h('th', { class: 'pr-2', title: 'How far the backtested nudge moves him, in picks (capped at a round)' }, 'Nudge'),
+        h('th', { class: 'pr-2 hidden sm:table-cell', title: `Value over a replacement starter in this lineup (expected points over ${17} weeks)` }, 'Value'),
+        ...(look ? [h('th', { class: 'pr-2', title: `Points per week, Weeks 1-${board.weeks} (a missed week counts 0), and vs. what his ADP implied` }, 'Result')] : []));
+      let lastTier = null;
+      const rows = [];
+      for (const r of list) {
+        const t = T.get(r.id);
+        if (t !== lastTier) { rows.push(h('tr', { 'data-tier-row': String(t) }, h('td', { colspan: look ? 7 : 6, class: 'pt-3 pb-1 text-xs font-semibold text-[#B85636] dark:text-[#E08A6A]' }, `Tier ${t}`))); lastTier = t; }
+        const nudge = r.spots === 0 ? h('span', { class: 'text-slate-400' }, '—') : h('span', { class: r.spots > 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300' }, `${r.spots > 0 ? '▲' : '▼'}${Math.abs(r.spots)}`);
+        const sub = [];
+        // the two biggest reasons (they come biggest first); all of them on hover
+        if (r.reasons?.length) sub.push(h('div', { class: 'text-[11px] text-slate-500 dark:text-slate-400', 'data-reasons': '1', title: r.reasons.join(' · ') }, r.reasons.slice(0, 2).join(' · ') + (r.reasons.length > 2 ? ' …' : '')));
+        if (r.flags?.length) sub.push(h('div', { class: 'flex flex-wrap gap-1 mt-0.5' }, ...r.flags.map(f => h('span', { class: 'text-[10px] px-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300', title: FLAG_NOTE, 'data-flag': f }, f))));
+        rows.push(h('tr', { class: `border-t border-slate-100 dark:border-slate-800 align-top ${kept.has(r.id) ? 'opacity-60' : ''}`, 'data-player': r.id },
+          h('td', { class: 'py-1 pr-2 tabular-nums' }, String(v === 'Overall' ? r.rank : r.posRank)),
+          h('td', { class: 'pr-2 tabular-nums text-slate-500 hidden sm:table-cell', 'data-tier': String(t) }, String(t)),
+          h('td', { class: 'pr-2' }, h('div', {}, h('span', { class: 'font-medium' }, r.name), ' ', h('span', { class: `text-xs ${POS_CLS[r.pos]}` }, `${r.pos}${v === 'Overall' ? r.posRank : ''}`), h('span', { class: 'text-xs text-slate-500' }, ` ${r.team || 'FA'}${r.age ? ` · ${r.age}` : ''}`),
+            ...(kept.has(r.id) ? [h('span', { class: 'ml-1 text-[10px] px-1.5 rounded bg-[#D97757]/15 text-[#B85636] dark:text-[#E08A6A]', 'data-kept': '1' }, look ? 'kept' : 'keeper')] : [])), ...sub),
+          h('td', { class: 'pr-2 tabular-nums whitespace-nowrap' }, fmt(r.adp, 1), h('span', { class: 'text-xs text-slate-500' }, ` ${r.pos}${r.posAdpRank}`)),
+          h('td', { class: 'pr-2 tabular-nums', 'data-nudge': String(r.spots) }, nudge),
+          h('td', { class: 'pr-2 tabular-nums hidden sm:table-cell' }, fmt(r.vorp, 0)),
+          ...(look ? [h('td', { class: 'pr-2 tabular-nums whitespace-nowrap' }, fmt(r.ppw, 1), ' ', h('span', { class: `text-xs ${r.resid >= 3 ? 'text-emerald-700 dark:text-emerald-300' : r.resid <= -3 ? 'text-rose-700 dark:text-rose-300' : 'text-slate-500'}`, 'data-resid': String(r.resid) }, `${r.resid >= 0 ? '+' : ''}${fmt(r.resid, 1)}`))] : [])));
+      }
+      tableBox.replaceChildren(
+        h('div', { class: 'overflow-x-auto' }, h('table', { class: 'w-full text-sm', 'data-board': v }, h('thead', {}, head), h('tbody', {}, ...rows))),
+        ...(list.length ? [] : [h('p', { class: 'text-sm text-slate-500 p-2' }, 'No players match.')]));
+    }
+
+    // look-back: how the nudge did
+    if (look) {
+      const rep = nudgeReport(ranked.filter(r => r.adp <= model.max_adp), Math.ceil(N / 2));
+      kids.push(h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 text-sm', 'data-lookback': '1' },
+        h('h3', { class: 'font-semibold mb-1' }, `How the nudge did in ${board.season}`),
+        h('p', {}, `Players it moved up half a round or more (${rep.up.n}): ${rep.up.mean == null ? '—' : `${rep.up.mean >= 0 ? '+' : ''}${fmt(rep.up.mean, 2)}`} points a week vs. their ADP. Moved down half a round or more (${rep.down.n}): ${rep.down.mean == null ? '—' : `${rep.down.mean >= 0 ? '+' : ''}${fmt(rep.down.mean, 2)}`}.`),
+        h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mt-1' }, `In the ${fit[0]}-${fit[1]} backtest (each season predicted by a model that hadn't seen it), the nudge's correlation with results was ${fmt(model.loso_2020_2025, 2)}: a small, steady edge, not a reason to ignore ADP.`)));
+    }
+
+    // position by round, for this lineup
+    const pbr = positionByRound(model.history, settings, { seasons: fit.length ? Array.from({ length: fit[1] - fit[0] + 1 }, (_, i) => fit[0] + i) : undefined });
+    const cellOf = c => !c ? h('td', { class: 'px-2 text-slate-400' }, '') : h('td', { class: `px-2 tabular-nums ${c.of >= 3 && c.beat / c.of >= 2 / 3 ? 'font-semibold text-emerald-700 dark:text-emerald-300' : c.of >= 3 && c.beat / c.of <= 1 / 3 ? 'text-rose-700 dark:text-rose-300' : ''}`, title: `${c.n} players; beat this round's other positions in ${c.beat} of ${c.of} seasons` }, `${c.mean >= 0 ? '+' : ''}${fmt(c.mean, 1)}`, h('span', { class: 'text-[10px] text-slate-500' }, ` ${c.beat}/${c.of}`));
+    kids.push(h('details', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 text-sm', 'data-pbr': '1' },
+      h('summary', { class: 'font-semibold cursor-pointer' }, 'Position by round, for this lineup'),
+      h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 my-2' }, `Points a week over a replacement starter in ${fmtLine}, by round of ${N} picks, ${pbr.seasons[0]}-${pbr.seasons[pbr.seasons.length - 1]}. Small number: seasons the position beat the round's others. Green = most seasons, red = few. Set-and-forget value: a player who's benched or cut still counts all season, so late QBs (usually streamed) look worse than they play. Leanings, not rules: most cells are under 15 players.`),
+      h('div', { class: 'overflow-x-auto' }, h('table', { class: 'text-sm' },
+        h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, h('th', { class: 'pr-2' }, 'Round'), ...QB_TE.map(p => h('th', { class: `px-2 ${POS_CLS[p]}` }, p)))),
+        h('tbody', {}, ...pbr.table.map(r => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, h('td', { class: 'pr-2' }, String(r.round)), ...QB_TE.map(p => cellOf(r[p])))))))));
+
+    kids.push(h('details', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 text-sm' },
+      h('summary', { class: 'font-semibold cursor-pointer' }, 'How this board works'),
+      h('ul', { class: 'list-disc ml-5 mt-2 space-y-1' },
+        h('li', {}, 'ADP is the backbone: Sleeper PPR ADP, which is hard to beat. Each player is worth what his position at his ADP has scored in past seasons.'),
+        h('li', {}, 'The nudge: a small model, backtested on 2020-2025 with each season held out, from five things that held up: teammates at his position drafted ahead, rookie, last season\'s scoring vs. his price, efficiency per route / carry, and a new team or vacated targets. It moves a player at most one round; the reasons say which way each pushed (▲ up, ▼ down).'),
+        h('li', {}, 'Rankings are by value over a replacement starter in this lineup, so superflex, 3-WR or TE-premium-style lineups reorder the positions (scoring is PPR, as the ADP is).'),
+        h('li', {}, 'Flags describe a player (rushing QB, TD-heavy year, crowded room, older workhorse RB, vacated targets, rookie). In the backtest none beat ADP, so they inform, they don\'t rank.'),
+        h('li', {}, 'Late rounds: picks after round 10 have rarely busted (you drop them for free). The model didn\'t pick late players better than chance, so take upside there.'))));
+
+    body.replaceChildren(...kids);
+    drawTable();
+  }
+  await draw();
+}
