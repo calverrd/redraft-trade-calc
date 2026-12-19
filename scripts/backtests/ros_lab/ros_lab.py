@@ -33,8 +33,8 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 warnings.filterwarnings("ignore")
-DATA, SLDIR, DPCSV, OUT = sys.argv[1:5]
-os.makedirs(OUT, exist_ok=True)
+# set from the command line when run as a script; importers (holdout_2026.py, scripts/proj/build_ros.py) set them
+DATA = SLDIR = DPCSV = OUT = None
 POS = ["QB", "RB", "WR", "TE"]
 SEASONS = list(range(2015, 2026))        # 2015 only as the prior season for 2016
 TEST = list(range(2018, 2026))           # each needs at least two earlier training seasons (2016 is the first with a prior)
@@ -447,4 +447,6 @@ def evaluate(base):
 
 
 if __name__ == "__main__":
+    DATA, SLDIR, DPCSV, OUT = sys.argv[1:5]
+    os.makedirs(OUT, exist_ok=True)
     main()

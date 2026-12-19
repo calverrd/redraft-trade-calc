@@ -1,5 +1,18 @@
 # ROS lab
 
+## Run 3 (Dec 19, 2026): per-stat combining passes everywhere; ranges calibrated; model in production
+
+`run3.py`, `RESULTS_run3.md`. Run 2 combined fantasy points per scoring format; the site needs stat lines it can score
+with any league's settings, so each stat is now combined on its own (capped model stat + season-to-date stat, weights
+fit only on earlier seasons). With the ridge model alone (no boosting needed) it passes the rule at every position in
+PPR, half PPR and TEP6 (PPR error vs season-to-date: QB -1.19, RB -0.40, WR -0.36, TE -0.39 pts/game; ranking +0.08 to
++0.15; all intervals exclude zero). Ranges (10th-90th percentile factors by position and cutoff, from earlier seasons):
+80.6% / 80.0% / 80.8% of later outcomes land inside at QB / RB / WR (target 80%), 88.5% at TE (a little wide).
+
+**Production:** `scripts/proj/build_ros.py` runs this exact model (it imports `ros_lab.py`) in the daily data build and
+writes `data/projections_ros.json`; the fixed weights it uses are `scripts/proj/ros_coefficients.json` (written by
+`run3.py` from all 2018-2025 rows; refit each offseason). `tests/proj/check_ros_output.py` guards each build.
+
 ## Run 2 (Dec 19, 2026): passes at every position on 2018-2025; holdout confirms QB, RB, WR
 
 Code: `run2.py` (applies the fixes to run 1's saved predictions), `holdout_2026.py`. Tables: `RESULTS_run2.md`, `HOLDOUT_2026.md`.

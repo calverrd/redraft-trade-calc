@@ -19,6 +19,7 @@ sys.argv = ["x", DATA, "unused", "unused", OUT]
 spec = importlib.util.spec_from_file_location("lab", __file__.replace("holdout_2026.py", "ros_lab.py"))
 L = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(L)
+L.DATA, L.OUT = DATA, OUT
 L.SEASONS = list(range(2015, 2027))
 L.LAST_WEEK = LAST
 CUTS = [int(x) for x in ARGV[5].split(",")] if len(ARGV) > 5 else [4, 6, 8, 10]
