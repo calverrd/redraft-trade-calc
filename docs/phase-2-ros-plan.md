@@ -1,6 +1,6 @@
 # Phase 2 plan: rest-of-season projections
 
-Status: draft, Dec 18, 2026. Plan and pass rule written before any model is fit or graded (same rule as the dynasty
+Status: draft, Dec 18, 2026 (influences section updated the same night). Plan and pass rule written before any model is fit or graded (same rule as the dynasty
 repo's labs). Nothing is built yet.
 
 ## What it has to produce
@@ -39,6 +39,22 @@ numbers or derived data go in this public repo; only general principles that are
 - A projection is the middle of a range; upside cases (a backup whose starter gets hurt) matter for value.
 - Team environment (how much a whole offense scores) shapes every player in it.
 
+**Scott Barrett** (Fantasy Points; subscriber article, so principles only, no rankings or player names here):
+- **"Exodia" = upside relative to cost.** A must-get player is one whose league-winning ceiling is mispriced by
+  multiple rounds; the same player taken rounds earlier is only "a slight value." So the signal is our ceiling vs the
+  market's price, not our median alone, and it should be read against the league's own platform price (he finds
+  ESPN, Sleeper and Yahoo! prices differ enough to change the targets).
+- **Late weeks count more.** The first weeks matter, the final weeks decide titles, and the share of teams that make
+  the playoffs changes how much upside is worth (half the league making it: lean upside and second-half points).
+- **Timing.** Some players are better trade-for targets than draft picks: workloads that ramp up, a hard early
+  schedule, a return from injury. The reverse is the sell-high (older or injury-prone players once the season is late).
+- **Replacement level is the waiver wire.** Streaming QB, K and D/ST from free agents gives a real floor, so a
+  position's value over replacement should be measured against what is actually available.
+- **Handcuffs.** A backup's value is contingent (his starter getting hurt); his own starter's manager gains floor but
+  loses ceiling, so a handcuff is worth more to anyone else.
+- **League scoring changes everything.** A single unusual scoring rule (points per carry, 6-point passing TDs, TE
+  premium) can make a different player the best value.
+
 ## Design
 
 1. **Stat-level weekly model.** Change the copied weekly model (`scripts/proj/build_proj.py`, which today predicts
@@ -57,7 +73,17 @@ numbers or derived data go in this public repo; only general principles that are
    every league.
 6. **Ranges.** Simulate each remaining week from the model's own historical misses (by position and role) to get the
    10 / 50 / 90 percentiles of the ROS total.
-7. **Blend.** Mix with Sleeper's weekly projections for the remaining weeks (re-scored per league), with weights fit in
+7. **Use what Barrett's ideas need** (Phase 2 for the projection pieces, Phases 3-4 for the boards):
+   - a **playoff-weighted value** next to plain ROS points: the league's playoff weeks count extra, and how much
+     depends on the share of teams that make the playoffs (`settings.playoffs.teams` / `numTeams`);
+   - **replacement level from the league's real free agents** once a league is synced (the best available player at
+     each position), falling back to the `numTeams x starters` rule before a sync;
+   - **a weekly curve, not just a total**, so the site can see a player whose projected weeks rise (a buy window)
+     or fall (a sell window);
+   - **a ceiling-vs-price signal** (90th percentile against FantasyCalc value, or ADP on the league's own platform
+     in draft season) for "Exodia"-style targets;
+   - **contingent value for backups**: the projection if the starter misses time, weighted by that chance.
+8. **Blend.** Mix with Sleeper's weekly projections for the remaining weeks (re-scored per league), with weights fit in
    the backtest, as the weekly model already does.
 
 ## Grading (pass rule set before results)
