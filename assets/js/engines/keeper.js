@@ -149,7 +149,12 @@ export function solve(ctx) {
  */
 export function buildKeeperCtx({ state, values, format, names = () => null, rules: ruleIn = {}, locks = {} }) {
   const rules = { ...DEFAULT_RULES, ...ruleIn };
+  // every number within its range, whatever was typed (Gemini, Dec 19): a bad value falls back to the default
+  const clamp = (k, lo, hi) => { const v = Math.round(Number(rules[k])); rules[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : DEFAULT_RULES[k]; };
   rules.maxKeepYears = Math.min(2, Math.max(1, Number(rules.maxKeepYears) || 2));   // values only reach two years out
+  clamp('waiverRound', 1, 30); clamp('minRoundCost', 1, 30); clamp('dollarIncrease', 0, 50);
+  if (rules.K != null) { const k = Math.round(Number(rules.K)); rules.K = Number.isFinite(k) && k >= 1 ? Math.min(10, k) : null; }
+  if (!['A', 'B'].includes(rules.firstRoundRule)) rules.firstRoundRule = DEFAULT_RULES.firstRoundRule;
   const N = state.settings.numTeams || state.teams.length;
   const T = state.draft?.rounds || 15;
   const auction = state.draftType === 'auction';

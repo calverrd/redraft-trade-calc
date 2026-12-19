@@ -253,12 +253,14 @@ export async function sleeperKeeperHistory({ league, draft, picks, fetchJson, ro
   if (!d0) return { draftSeason: null, players: {} };
   const byPid = list => new Map((list || []).filter(p => p.player_id).map(p => [String(p.player_id), p]));
   const m0 = byPid(d0.picks), m1 = byPid(d1?.picks);
-  // resets: waiver / free-agent adds after the latest completed draft (only this league's own transactions)
+  // resets: waiver / free-agent adds after the latest completed draft, from that draft's own league (after the league
+  // renews for next season, that's last season's league: all 18 weeks; Gemini, Dec 19)
   const reset = new Set();
-  if (d0.league.league_id === league.league_id) {
+  {
     const start = num(d0.draft.start_time) || num(d0.draft.last_picked) || 0;
-    const weeks = Math.min(18, Math.max(1, currentWeek || 1));
-    const tx = await Promise.all(Array.from({ length: weeks }, (_, i) => fetchJson(`/league/${league.league_id}/transactions/${i + 1}`).catch(() => [])));
+    const same = d0.league.league_id === league.league_id;
+    const weeks = same ? Math.min(18, Math.max(1, currentWeek || 1)) : 18;
+    const tx = await Promise.all(Array.from({ length: weeks }, (_, i) => fetchJson(`/league/${d0.league.league_id}/transactions/${i + 1}`).catch(() => [])));
     for (const list of tx) for (const t of list || []) {
       if (t.status !== 'complete' || !t.adds) continue;
       if ((t.status_updated || t.created || 0) <= start) continue;

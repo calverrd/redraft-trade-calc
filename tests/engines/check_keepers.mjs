@@ -100,6 +100,10 @@ ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 
   const ares = solve(actx);
   ok(actx.auction && actx.vpd > 0 && actx.seqOf(first).join() === '45,50', 'auction league: costs in dollars (price + $5), value per dollar from the pool');
   ok([...ares.values.values()].every(v => Number.isFinite(v.score)) && actx.teams.every(t => t.players.filter(id => ares.kept.has(id)).length <= actx.K), 'auction league: scores are numbers, no team over K');
+  const odd = buildKeeperCtx({ state, values, format, names: id => index.player(id), rules: { K: 0, dollarIncrease: -50, waiverRound: 99, minRoundCost: 'x', firstRoundRule: 'Z' } });
+  ok(odd.K === 1 && odd.rules.dollarIncrease === 0 && odd.rules.waiverRound === 30 && odd.rules.minRoundCost === DEFAULT_RULES.minRoundCost && odd.rules.firstRoundRule === 'B', 'typed rules are clamped (K 0 -> the league\'s 1, $-50 -> $0, Rd 99 -> 30, junk -> default)', JSON.stringify([odd.K, odd.rules]));
+  const oddA = buildKeeperCtx({ state: auc, values, format, names: id => index.player(id), rules: { dollarIncrease: -50 } });
+  ok(oddA.seqOf(first).every(c => c >= 40), 'auction: a negative increase can\'t make keepers cheaper than their price');
   const noVals = buildKeeperCtx({ state, values: null, format, names: id => index.player(id) });
   ok([...solve(noVals).values.values()].every(v => v.score === 0), 'no values file: every score 0, no NaN');
 }

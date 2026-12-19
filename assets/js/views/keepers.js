@@ -85,9 +85,9 @@ export async function render(el) {
         })));
     })));
 
-    // pick ownership grid, next season
+    // pick ownership grid, next season (snake drafts only: an auction has no rounds to trade)
     const rounds = Array.from({ length: ctx.T }, (_, i) => i + 1);
-    kids.push(h('section', { class: 'mt-6 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': 'Pick ownership' },
+    if (!ctx.auction) kids.push(h('section', { class: 'mt-6 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': 'Pick ownership' },
       h('h3', { class: 'font-semibold' }, `Pick ownership · ${ctx.nextSeason} rounds 1–${ctx.T}`),
       h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, 'Green = holding extra picks in that round, red = traded it away.'),
       h('div', { style: 'overflow-x:auto;max-width:100%', class: 'overflow-x-auto' }, h('table', { class: 'text-sm' },
@@ -98,8 +98,12 @@ export async function render(el) {
 
     // league rules (saved on this device, per league)
     const num = (k, label, min, max) => {
-      const i = h('input', { type: 'number', min, max, value: ctx.rules[k] ?? '', class: 'border rounded px-2 py-1 w-20 bg-white dark:bg-slate-900', 'aria-label': label });
-      i.addEventListener('change', () => { if (i.value === '') delete rules[k]; else rules[k] = Number(i.value); setLS(LS_RULES, L, rules); draw(); });
+      const i = h('input', { type: 'number', min, max, value: k === 'K' ? ctx.K : (ctx.rules[k] ?? ''), class: 'border rounded px-2 py-1 w-20 bg-white dark:bg-slate-900', 'aria-label': label });
+      i.addEventListener('change', () => {
+        const v = Number(i.value);
+        if (i.value === '' || !Number.isFinite(v)) delete rules[k]; else rules[k] = Math.min(max, Math.max(min, Math.round(v)));
+        setLS(LS_RULES, L, rules); draw();
+      });
       return h('label', { class: 'flex items-center justify-between gap-3' }, label, i);
     };
     const fr = h('select', { class: 'border rounded px-2 py-1 bg-white dark:bg-slate-900', 'aria-label': 'First-round rule' },

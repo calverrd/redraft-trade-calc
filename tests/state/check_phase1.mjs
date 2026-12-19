@@ -105,6 +105,17 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     ok(Object.keys(kh.players).every(id => rostered.has(id)) && !kh.players['8888'], 'keeper history: rostered players only');
     const plain = await syncSleeper(L, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: NOW });
     ok(plain.state.keeperHistory.players[keeperPid].kept === 1, 'keeper history: kept this season only = kept once');
+    // renewed for next season: this league's draft hasn't happened; the completed one (and its transactions) is last season's
+    const nb = F.sleeperBodies();
+    const prevL = '700000000000000005', prevD = '700000000000000006';
+    nb[`/league/${L}`] = { ...nb[`/league/${L}`], season: '2027', previous_league_id: prevL };
+    nb[`/draft/${D}`] = { ...nb[`/draft/${D}`], status: 'pre_draft' };
+    nb[`/league/${prevL}`] = { league_id: prevL, season: '2026', draft_id: prevD, previous_league_id: null };
+    nb[`/draft/${prevD}`] = { draft_id: prevD, status: 'complete', start_time: 1000 };
+    nb[`/draft/${prevD}/picks`] = nb[`/draft/${D}/picks`];
+    nb[`/league/${prevL}/transactions/12`] = [{ status: 'complete', type: 'waiver', adds: { [resetPid]: 2 }, status_updated: 5000 }];
+    const rn = await syncSleeper(L, { fetchJson: F.stubFetchJson(nb), index, now: NOW });
+    ok(rn.state.keeperHistory.draftSeason === 2026 && rn.state.keeperHistory.players[resetPid]?.reset === true, 'keeper history after renewal: last season\'s draft and its transactions (a reset there counts)');
     const red = await syncSleeper(L, { fetchJson: F.stubFetchJson(Object.assign(F.sleeperBodies(), { [`/league/${L}`]: { ...F.sleeperBodies()[`/league/${L}`], settings: { ...F.sleeperBodies()[`/league/${L}`].settings, type: 0, max_keepers: 0 } } })), index, now: NOW });
     ok(red.state.mode === 'redraft' && !('keeperHistory' in red.state), 'redraft league: no keeper history');
   }

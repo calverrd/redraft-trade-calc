@@ -206,6 +206,12 @@ for (const width of [1280, 390]) {
   await page.click('form button[type=submit]');
   await page.waitForFunction(() => document.getElementById('league-pill').textContent.startsWith('ESPN'), null, { timeout: 10000 });
   ok(JSON.parse(await page.evaluate(() => localStorage.getItem('rtc_league_state'))).platform === 'espn', `${width}: public ESPN league saved`);
+  await page.goto(`${BASE}#keepers`);
+  await page.waitForSelector('section[aria-label="Keeper crunch"]');
+  ok(await page.locator('section[aria-label="Pick ownership"]').count() === 0 && (await page.textContent('#view')).includes('price plus $'), `${width}: auction keeper league: dollar costs, no snake pick grid`);
+  await noNaN('keepers espn');
+  await page.goto(`${BASE}#league`);
+  await page.waitForSelector('#f-platform');
 
   // private ESPN: no proxy deployed yet, so it must say so, and the cookies must be gone from the page and storage
   await page.check('#f-private');

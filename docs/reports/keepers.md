@@ -33,6 +33,14 @@ example), value per dollar = the draftable pool's next-year value / every team's
 - Live gate: keeper checks on keeper leagues (scores are numbers, no team over K, next season's picks add up); dry
   run passes.
 
+## Gemini review (Dec 19, 2026): confirmed with fixes, all fixed
+
+| Finding | Fix | Test (fails on the old code) |
+| --- | --- | --- |
+| After the league renews for next season, resets were skipped (transactions read only from the current league) | Transactions come from the latest completed draft's own league (all 18 weeks when that's last season's) | Phase 1: a renewed league finds last season's reset |
+| Typed rule values weren't clamped (K 0 fell back to 3 while the box said 0; a negative $ increase) | Clamped in the engine (every path) and in the inputs; the K box shows the K in use | `check_keepers.mjs` (K 0, $-50, Rd 99, junk) |
+| Auction keeper leagues showed a snake pick grid | Hidden for auction leagues | browser: the ESPN auction league has dollar costs and no grid |
+
 ## Known limits
 - ESPN: years already kept count from this season only; drops / re-adds unknown.
 - The prototype's per-player cost overrides and its trade-value "modes" (in-season / deadline / offseason weights)
