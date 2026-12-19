@@ -89,8 +89,8 @@ These come from community API clients, not official docs; nothing here could rea
 
 - ESPN field names and slot / position / stat id codes (from the open-source espn-api client).
 - ~~ESPN team-defense id rule and pro team table~~: confirmed live (20 defenses, no mismatch).
-- Whether ESPN allows a browser to call it directly (CORS). If not, public leagues also go through the Worker, which
-  then has to be deployed before any ESPN league works on the site.
+- ~~Whether ESPN allows a browser to call it directly (CORS)~~: yes. The owner synced the public ESPN league on the
+  live site (Dec 18, 2026) without the proxy being asked for, so public leagues don't need the Worker.
 - ~~FantasyCalc redraft response fields and list size~~: confirmed (190 rows, above the 150 floor; field names logged).
 - ~~Size of `players.json`~~: 247 KB.
 - ~~Sleeper `waiver_type` 2 = FAAB~~: confirmed live. Codes 0 and 1 still unconfirmed.
