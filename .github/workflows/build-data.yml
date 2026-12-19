@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: { group: build-data, cancel-in-progress: false }
+concurrency: { group: data-commit, cancel-in-progress: false }
 jobs:
   build:
     runs-on: ubuntu-latest

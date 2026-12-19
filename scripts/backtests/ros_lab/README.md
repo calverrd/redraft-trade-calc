@@ -1,4 +1,42 @@
-# ROS lab, run 1 (Dec 18, 2026)
+# ROS lab
+
+## Run 2 (Dec 19, 2026): passes at every position on 2018-2025; holdout confirms QB, RB, WR
+
+Code: `run2.py` (applies the fixes to run 1's saved predictions), `holdout_2026.py`. Tables: `RESULTS_run2.md`, `HOLDOUT_2026.md`.
+
+Diagnosis of run 1: (a) the straight-line (ridge) model extrapolated wildly for odd stat lines, worst for a TE who throws passes
+(projected at up to 127 PPR points a game); (b) at QB the model's per-game skill estimate ranked QBs worse than plain
+season-to-date PPG (0.37 vs 0.45), and its availability estimate was worse than the share of games played so far.
+
+Fixes, each measured on its own (PPR; all three formats in `RESULTS_run2.md`):
+
+| Step | What | QB | RB | WR | TE |
+|---|---|---|---|---|---|
+| run 1 | as before | fail (ranking) | pass | pass | fail (error) |
+| cap | each projected stat <= 2 x the player's best rate so far + the position average | fail | pass | pass | pass |
+| ens | 50/50 ridge + boosting | fail | pass | pass | pass |
+| stack | per position: final = a x model + b x season-to-date PPG (+ availability the same way), fit only on earlier seasons' out-of-sample rows | **pass** | **pass** | **pass** | **pass** |
+
+Final model vs season-to-date PPG, PPR, 2018-2025 (season-resampled 95% intervals, all exclude zero): QB error -1.21 pts/game,
+ranking +0.074; RB -0.40, +0.082; WR -0.40, +0.119; TE -0.46, +0.142. Same verdict in half PPR and 1.5 TEP / 6-pt passing TD.
+
+**Caveat:** the fixes were chosen after seeing run 1 on the same seasons. So a season no choice was made on was graded:
+**2026** (trained on 2016-2025; cutoffs 4-10, graded through Week 15, the last week played). QB, RB and WR beat
+season-to-date PPG on both measures (QB ranking 0.67 vs 0.56). **TE did not:** better ranking (0.53 vs 0.51) but worse
+error (2.72 vs 2.31), from projecting TEs about 1.9 pts/game too high; the biggest misses are TEs who then played few of
+their remaining games (availability, in an injury-heavy TE season). One season can't separate bad luck from a flaw:
+TE stays provisional, and the holdout is rerun after Week 17.
+
+**Sleeper, fairly:** one week ahead (its projection for Week k+1 vs ours at the cutoff, players who played), Sleeper is
+slightly better at every position (e.g. RB error 5.50 vs 5.74), as expected for a model built for the rest of the season
+rather than next week's matchup; a blend mostly follows Sleeper. A fair rest-of-season comparison needs Sleeper's
+future-week projections as they stood at each cutoff: `scripts/snapshot_sleeper_future.py` now saves them every Tuesday
+(workflow `snapshot-sleeper.yml`), so 2027 can be graded against them.
+
+Not done yet: the first-downs input was included but not tested on its own (needs a full refit); ranges and tiers;
+playoff-weighted value.
+
+# Run 1 (Dec 18, 2026)
 
 Plan and pass rule: `docs/phase-2-ros-plan.md`, written before this ran. Code: `ros_lab.py`. Full tables: `RESULTS.md`.
 Data: nflverse weekly stats and ffopportunity expected stats 2015-2025 (public), Sleeper's archived weekly projections

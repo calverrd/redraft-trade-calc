@@ -1,6 +1,8 @@
 # Phase 2 plan: rest-of-season projections
 
-Status: draft, Dec 18, 2026 (influences section updated the same night). Plan and pass rule written before any model is fit or graded (same rule as the dynasty
+Status: Dec 19, 2026. ROS lab run 2 passes the rule below at every position on 2018-2025; a 2026 holdout confirms QB, RB
+and WR, with TE provisional (see `scripts/backtests/ros_lab/README.md`). The Sleeper part of the rule can't be tested
+fairly until next season (snapshots started). Plan and pass rule written before any model is fit or graded (same rule as the dynasty
 repo's labs). Nothing is built yet.
 
 ## What it has to produce

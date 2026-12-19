@@ -1,0 +1,27 @@
+# Weekly snapshot of Sleeper's projections for every remaining week (scripts/snapshot_sleeper_future.py), so the
+# rest-of-season model can be graded fairly against Sleeper next season. Tuesdays 19:23 UTC (1:23 pm Central in
+# winter): after Monday night's game, once Sleeper has rolled its projections to the new week. Off the top of the
+# hour, outside the busy US-morning window. Does nothing in the offseason and postseason.
+name: Snapshot Sleeper projections
+on:
+  schedule:
+    - cron: '23 19 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: data-commit, cancel-in-progress: false }
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/snapshot_sleeper_future.py data/snapshots/sleeper
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/snapshots/sleeper
+          git diff --cached --quiet || git commit -m "Data: Sleeper future-week projection snapshot"
+          git pull --rebase -q origin main
+          git push
