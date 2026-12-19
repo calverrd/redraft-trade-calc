@@ -17,6 +17,11 @@ WEEKS = 15            # results window: Weeks 1-15 (the regular season most leag
 MAXADP = 200          # the model is fit and applied to players drafted inside the top 200
 RIDGE_ALPHA = 50.0    # ridge strength: chosen by leave-one-season-out over 2020-2025 (10 / 50 / 200 / 800 tried; 10-50 best)
 GROUPS = ('competition', 'rookie', 'price_gap', 'efficiency', 'team_change')   # chosen by forward selection, LOSO 2020-2025
+# The Avoids model (Dec 19): the five plus two FantasyPros consensus signals. Backtest (docs/reports/preseason.md, round 3):
+# LOSO 0.118 -> 0.169, nested selection about 0.06 -> 0.096 (both picked in all six folds), lowest-12 lists rounds 1-5
+# -0.72 a week vs. ADP (2026 -1.57), rounds 6-10 -0.96 (-2.96); but its top lists are weaker targets, so the rankings,
+# Targets and Dart throws stay on the five.
+AVOID_GROUPS = GROUPS + ('summer_move', 'expert_split')
 
 norm = lambda n: re.sub(r'[^a-z]', '', re.sub(r'\b(jr|sr|ii|iii|iv|v)\b\.?', '', (n or '').lower()))
 
@@ -105,7 +110,7 @@ def f(r, k, default=0.0):
     return default if v is None else v
 
 def features(r):
-    """The five feature groups (names: group.feature)."""
+    """Every feature (names: group.feature); a model uses the groups it was fit on. None = unknown, read as the average."""
     has = r.get('pg', 0) >= 4
     return {
         'competition.mates_ahead': r['mates_ahead'], 'competition.mates_pc60': r['mates_pc60'],
@@ -119,6 +124,9 @@ def features(r):
         'efficiency.yprr': None if r.get('routes_unpublished') else f(r, 'pyprr'),
         'efficiency.1drr': None if r.get('routes_unpublished') else f(r, 'p1drr'), 'efficiency.ypc': f(r, 'prush_ypc'),
         'team_change.moved': f(r, 'moved'), 'team_change.vac_tgt': f(r, 'vac_tgt'), 'team_change.vac_car': f(r, 'vac_car'),
+        # FantasyPros PPR consensus (fp_signals): log rank in mid-July minus log rank now (> 0 = rose), and the experts'
+        # spread for his rank, log(1 + sd) - log(rank). None when there's no snapshot to read (before the window opens).
+        'summer_move.rank_change': r.get('fp_move'), 'expert_split.rel_sd': r.get('fp_split'),
     }
 
 def residuals(rows):
@@ -130,13 +138,15 @@ def residuals(rows):
             if r['pos'] == pos: r['exp_same'] = float(np.polyval(cf, math.log(r['adp']))); r['resid'] = r['ppw'] - r['exp_same']
     return rows
 
-def fit(rows):
-    """Per-position ridge (intercept not penalised): {pos: {keys, mu, sd, w, b}}."""
+def fit(rows, groups=GROUPS):
+    """Per-position ridge (intercept not penalised) on the given feature groups: {pos: {keys, mu, sd, w, b}}.
+    An unknown (None) training value takes the column's average."""
     model = {}
     for pos in POS:
         rs = [r for r in rows if r['pos'] == pos and r['adp'] <= MAXADP]
-        keys = sorted(features(rs[0]))
-        X = np.array([[features(r)[k] or 0.0 for k in keys] for r in rs]); y = np.array([r['resid'] for r in rs])
+        keys = sorted(k for k in features(rs[0]) if k.split('.')[0] in groups)
+        X = np.array([[np.nan if features(r)[k] is None else features(r)[k] for k in keys] for r in rs], dtype=float)
+        X = np.where(np.isnan(X), np.nanmean(X, axis=0), X); y = np.array([r['resid'] for r in rs])
         mu, sd = X.mean(0), X.std(0)
         sd = np.where(sd < 1e-6, 1.0, sd)   # a feature that never varies at this position (its weight comes out 0)
         Z = (X - mu) / sd; ym = y.mean()
@@ -185,6 +195,14 @@ def trait(g, r, model):
         m = model[r['pos']]; x = features(r)
         z = [(x[k] - mu) / sd for k, mu, sd in zip(m['keys'], m['mu'], m['sd']) if k.startswith('efficiency.') and sd != 1.0 and x[k] is not None]
         return 'efficient last year' if (sum(z) / len(z) if z else 0) >= 0 else 'inefficient last year'
+    if g == 'summer_move':
+        if r.get('fp_move') is None: return 'no summer expert ranks yet'
+        return 'rising in expert ranks' if r['fp_move'] > 0 else 'falling in expert ranks'
+    if g == 'expert_split':
+        if r.get('fp_split') is None: return 'no expert ranks yet'
+        m = model[r['pos']]; i = m['keys'].index('expert_split.rel_sd')
+        # the spread is read against his rank (a 2-spot spread is wide at rank 3, narrow at 80): say so
+        return 'experts split, for his rank' if r['fp_split'] > m['mu'][i] else 'experts agree, for his rank'
     if g == 'team_change':
         if f(r, 'moved'): return 'new team'
         if r['pos'] in ('WR', 'TE', 'QB') and r.get('vac_tgt', 0) >= 0.30: return 'targets vacated on his team'
@@ -207,10 +225,37 @@ def flags(r):
     if r['rookie']: out.append('Rookie')
     return out
 
-def board_entry(r, model, results=False):
+FP_GROUPS = ('summer_move', 'expert_split')
+
+def board_entry(r, model, results=False, avoid_model=None):
     nudge, parts = predict(r, model) if r['adp'] <= MAXADP else (0.0, {})
     e = dict(id=r['id'], name=r['name'], pos=r['pos'], team=r['team'], adp=r['adp'], age=r.get('age'),
              nudge=round(nudge, 3), reasons=reasons(r, parts, model), flags=flags(r))
+    if avoid_model and r['adp'] <= MAXADP:
+        an, ap = predict(r, avoid_model)
+        # the Avoids model's own score, and the reasons from its two expert signals (its other groups echo the main nudge)
+        e.update(avoid=round(an, 3), avoid_reasons=reasons(r, {g: v for g, v in ap.items() if g in FP_GROUPS}, avoid_model))
     if results:
         e.update(ppw=round(r['ppw'], 2), gp=r['gp'], resid=round(r.get('resid', 0.0), 2))
     return e
+
+# ---------- FantasyPros signals (the Avoids model) ----------
+FP_SPLIT_FROM = (6, 1)    # month, day: disagreement is used from June on (backtest: mid-June, mid-July and kickoff snapshots all held up)
+FP_MOVE_BASE = ((7, 1), (7, 20))   # the mid-July snapshot the move is measured from (backtest: Jul 14-19 to kickoff)
+FP_MOVE_FROM = (7, 15)    # and the move is used from mid-July on (Gemini, Dec 19: no spring pushes from a missing base)
+
+def fp_signals(target, snaps):
+    """snaps: [{date: 'YYYY-MM-DD' (FantasyPros' scrape), p: {sleeper id: [ecr, sd]}}], oldest first, PPR redraft ranks.
+    Returns ({id: {'fp_split', 'fp_move'}}, status) for the target season's board: split from the newest snapshot dated
+    June 1 of the target year or later; move from the newest mid-July snapshot to the newest one, once it's mid-July."""
+    cur = [s for s in snaps if s['date'] >= '%d-%02d-%02d' % ((target,) + FP_SPLIT_FROM)]
+    if not cur: return {}, 'off'
+    now = cur[-1]; lo, hi = ['%d-%02d-%02d' % ((target,) + md) for md in FP_MOVE_BASE]
+    base = [s for s in snaps if lo <= s['date'] <= hi]
+    use_move = bool(base) and now['date'] >= '%d-%02d-%02d' % ((target,) + FP_MOVE_FROM) and base[-1]['date'] < now['date']
+    out = {}
+    for sid, (ecr, sd) in now['p'].items():
+        d = {'fp_split': (math.log(1 + sd) - math.log(ecr)) if sd is not None and ecr else None, 'fp_move': None}
+        if use_move and sid in base[-1]['p'] and ecr: d['fp_move'] = math.log(base[-1]['p'][sid][0]) - math.log(ecr)
+        out[sid] = d
+    return out, ('split+move' if use_move else 'split')

@@ -108,6 +108,40 @@ for i in range(40): h = bp.add_snapshot(h, f'2027-{1 + i // 4:02d}-{1 + (i % 4) 
 ok(len(h) == bp.HISTORY_WEEKS and h[-1]['p']['1'][0] == 39, f'at most {bp.HISTORY_WEEKS} weeks kept, newest last')
 ok(bp.add_snapshot(h3, '2027-03-09', E(99))[-1]['p']['1'][0] == 99 and len(bp.add_snapshot(h3, '2027-03-09', E(99))) == 2, 'a rerun the same day replaces that day')
 
+# FantasyPros signals for the Avoids model
+import preseason as ps
+ROOT = os.path.join(os.path.dirname(__file__), '..', '..')
+S = lambda d, p: dict(date=d, p=p)
+snaps = [S('2027-03-01', {'a': [10, 2]}), S('2027-06-05', {'a': [12, 3], 'b': [40, 6]}), S('2027-07-17', {'a': [12, 3], 'b': [40, 6]}),
+         S('2027-08-20', {'a': [6, 2], 'b': [50, 9]})]
+sig, st = ps.fp_signals(2027, snaps[:1])
+ok(st == 'off' and sig == {}, 'before June: no FantasyPros signals')
+sig, st = ps.fp_signals(2027, snaps[:2])
+ok(st == 'split' and sig['a']['fp_move'] is None and abs(sig['a']['fp_split'] - (math.log(4) - math.log(12))) < 1e-9, 'June: disagreement only, no summer move')
+sig, st = ps.fp_signals(2027, snaps[:3])
+ok(st == 'split' and sig['a']['fp_move'] is None, 'the mid-July snapshot itself: nothing to compare yet')
+sig, st = ps.fp_signals(2027, snaps)
+ok(st == 'split+move' and abs(sig['a']['fp_move'] - (math.log(12) - math.log(6))) < 1e-9 and sig['b']['fp_move'] < 0, 'August: moved from mid-July (rose > 0, fell < 0)')
+ok(ps.fp_signals(2028, snaps)[1] == 'off', "last year's snapshots don't feed next year's board")
+lat = 'fp_page,ecr_type,id,pos,ecr,sd,scrape_date\nppr-cheatsheets,ro,11,WR1,3,1.5,2027-06-05\nppr-cheatsheets,ro,12,K1,20,2,2027-06-05\n/nfl/rankings/ros-ppr-overall.php,ro,13,RB1,1,1,2027-06-05\n'
+ids = 'fantasypros_id,sleeper_id\n11,4046\n12,999\n13,555\n'
+snap = bp.parse_fp(lat, ids)
+ok(snap == {'date': '2027-06-05', 'p': {'4046': [3.0, 1.5]}}, 'draft-rank page only, QB-TE only, joined to Sleeper ids')
+ok(bp.parse_fp(lat.replace('ppr-cheatsheets', 'other'), ids) is None, 'in season (no draft-rank page): nothing')
+h = bp.add_fp([S('2027-06-05', {})], snap)
+ok(len(h) == 1 and h[0]['p'] == snap['p'] and len(bp.add_fp(h, S('2027-06-12', {}))) == 2, 'one FantasyPros snapshot per scrape date')
+# board entry with the Avoids model: its score and only the expert reasons
+prow = row(fp_split=0.5, fp_move=-0.4)
+mdl = json.load(open(os.path.join(ROOT, 'data/preseason_model.json')))
+e = ps.board_entry(prow, mdl['models']['2027'], avoid_model=mdl['avoid_models']['2027'])
+ok(isinstance(e['avoid'], float) and all(('expert' in x) for x in e['avoid_reasons']), 'board entry: Avoids score and expert reasons only')
+ok('avoid' not in ps.board_entry(prow, mdl['models']['2027']), 'no Avoids model: no Avoids score')
+
+ma = fit([dict(r, fp_split=(None if i % 3 == 0 else random.gauss(-2, 1)), fp_move=random.gauss(0, 0.2)) for i, r in enumerate(train)], ps.AVOID_GROUPS)
+ok(all(any(k.startswith('expert_split.') for k in ma[p]['keys']) and any(k.startswith('competition.') for k in ma[p]['keys']) for p in POS)
+   and all(math.isfinite(w) for p in POS for w in ma[p]['w']), 'Avoids fit: the five plus the two expert groups, unknowns filled, finite weights')
+ok(not any(k.startswith(('summer_move.', 'expert_split.')) for k in fit(train)[POS[0]]['keys']), 'the main model leaves the expert groups out')
+
 print(f'{passed} passed, {len(failed)} failed')
 for f in failed: print('FAIL:', f)
 sys.exit(1 if failed else 0)

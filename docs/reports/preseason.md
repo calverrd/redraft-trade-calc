@@ -265,3 +265,61 @@ one snapshot per ISO week, latest wins, 26 kept.
 * The Targets / Avoids / Dart throws switch is hidden on the K and DST views (plain ADP lists).
 * Also: the dart note uses `DARTS_PER_TEAM`, and the look-back splits targets into rounds 1-5 and 6-10, as the note does.
 Tests: +1 engine (sub-pick moves), +1 a width (no lists on the kicker view).
+
+## Round 3 (Dec 19): the Avoids model (FantasyPros summer move + expert disagreement)
+
+**Owner + Gemini OK** to build it, with two guards: no player on both Targets and Avoids, the expert reasons shown on
+Avoid rows; and no spring pushes from a summer move that can't be measured yet.
+
+**Backtest** (private `summer_idea.py`, `nested2.py`, `final_cfg.py`, `split2.py`), FantasyPros PPR draft ranks from
+DynastyProcess's weekly scrape (`db_fpecr`), joined to Sleeper ids by `db_playerids`:
+
+| Model | LOSO 2020-2025 | 2026 |
+|---|---|---|
+| The five (rankings, Targets, Dart throws; unchanged) | 0.118 | 0.039 |
+| + summer move (log rank mid-July minus log rank at kickoff) | 0.136 | 0.089 |
+| + expert disagreement (log(1 + sd) minus log rank) | 0.142 | 0.153 |
+| **+ both = the Avoids model** | **0.169** (refit here: 0.167) | 0.194 |
+
+Nested selection with every idea in the pool: about 0.06 -> 0.096, and both were picked in all six folds. 2026 has
+been looked at for several ideas this round, so treat its numbers as directional. Disagreement from mid-June and
+mid-July snapshots held up as well as at kickoff (0.134 / 0.136 LOSO), so it's used from June 1. A version measured
+against the usual spread at that rank scored a little higher on correlation (0.177) but made weaker Avoid lists
+(rounds 1-5 -0.46 vs. -0.72), so the backtested form stays and the reason says "for his rank".
+
+Lists, final rules (12 per pool, a player on both lists on neither; 2 a season in the backtest):
+
+| | 2020-2025 | 2026 | On the 2026 look-back (12 teams) |
+|---|---|---|---|
+| Avoids, rounds 1-5 | -0.72 | -1.57 | -1.81 (11 players) |
+| Avoids, rounds 6-10 | -0.96 | -2.96 | -2.81 |
+| Targets, rounds 6-10 (main nudge) | +0.71 | +1.08 | +1.08 |
+
+**When it's on** (`fp_signals` in `preseason.py`, `fp_status` on each board):
+* `off`: no FantasyPros draft ranks for the season yet (FantasyPros shows rest-of-season ranks in season; the board's
+  season's ranks dated June 1 or later count). Boards carry no Avoids score; Avoids fall back to the main nudge, rounds 6-10.
+  The tab says so.
+* `split` (June 1 to mid-July): disagreement only; the move is unknown (None = the average, no push). The tab says the
+  move joins in mid-July.
+* `split+move` (from July 15, once a July 1-20 snapshot exists and a later one is out): both.
+
+**Code:** `preseason.py` `AVOID_GROUPS`, the two features (None when unknown), `fit(rows, groups)` filling unknown
+training values with the column average (the five are unaffected: same weights, 0.118), traits "rising / falling in
+expert ranks", "experts split / agree, for his rank", `board_entry(..., avoid_model)` adds `avoid` and `avoid_reasons`
+(expert groups only). `fit_model.py` takes `--fp-ecr` / `--fp-ids` (offline, pandas), writes `avoid_models` and
+`avoid_loso_2020_2025`, and keeps the look-back's K / DST. `build_preseason.py` fetches `db_fpecr_latest.csv` +
+`db_playerids.csv` daily into `data/preseason/fp_history.json` (one snapshot per scrape date, 60 kept; a failed fetch
+keeps the old ones), and uses the Avoids model only when `fp_status` isn't `off`. `engines/preseason.js`
+`avoidScore` / `draftLists`; the view shows the expert reasons in red on Avoid rows and the status note.
+
+**Hand-set:** June 1 (disagreement from; tested back to mid-June), July 1-20 base and July 15 start (the backtest's
+mid-July snapshots were July 14-19), 60 snapshots (over a year of weekly scrapes, so last July's base survives).
+
+**Data and terms:** FantasyPros' ranks come through DynastyProcess's public scrape (GPL-3 repo). The site shows no
+FantasyPros rank, only the two derived signals; the reuse question is the same kind as FantasyCalc's (§2).
+
+**Tests:** `test_preseason.py` +12 (status off / split / split+move, July base, next year's board ignores this year,
+parsing keeps the draft-rank page and QB-TE only, one snapshot per date, board entry carries the Avoids score and only
+expert reasons, unknowns filled, main model leaves the expert groups out); `check_preseason.mjs` +5 (avoids rounds 1-10
+with the score, none on two lists, fallback without it, the both-lists rule); `check_preseason_page.mjs` +4 a width
+(the "until June" note, expert reasons and note on look-back avoids, early-round avoids).

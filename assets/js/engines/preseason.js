@@ -118,14 +118,24 @@ export function nudgeReport(rows, minSpots) {
 export const LIST_SHARE = 0.2;
 export const TARGET_ROUNDS = 10, AVOID_FROM_ROUND = 6, DART_FROM_ROUND = 11;
 export const DARTS_PER_TEAM = 1.25;   // 15 dart throws in a 12-team league, as backtested
+/** Avoids model (round 3, Dec 19): when the board carries `avoid` scores (the five groups + FantasyPros' summer move
+ *  and expert disagreement, from June on), Avoids are the lowest of those in rounds 1-10. Backtest, same 12-of-a-pool
+ *  lists, 2020-2025 then 2026: rounds 1-5 -0.72 a week vs. ADP (-1.57), rounds 6-10 -0.96 (-2.96). Without the scores
+ *  (before June, or the look-back of an older model), the main nudge in rounds 6-10 as above.
+ *  A player on both Targets and Avoids (2 a season in the backtest) goes on neither. */
+export function avoidScore(r) { return typeof r.avoid === 'number' ? r.avoid : r.nudge; }
 export function draftLists(ranked, numTeams) {
   const N = numTeams, rd = r => Math.ceil(r.adp / N), out = new Map();
   const pool = (lo, hi) => ranked.filter(r => rd(r) >= lo && rd(r) <= hi);
   const take = (list, n) => list.slice(0, Math.max(1, Math.round(n)));
+  const expert = ranked.some(r => typeof r.avoid === 'number');
   for (const [lo, hi] of [[1, 5], [6, TARGET_ROUNDS]]) {
-    const p = pool(lo, hi);
-    for (const r of take([...p].filter(r => r.nudge > 0).sort((a, b) => b.nudge - a.nudge), p.length * LIST_SHARE)) out.set(r.id, 'target');
-    if (lo >= AVOID_FROM_ROUND) for (const r of take([...p].filter(r => r.nudge < 0).sort((a, b) => a.nudge - b.nudge), p.length * LIST_SHARE)) out.set(r.id, 'avoid');
+    const p = pool(lo, hi), n = p.length * LIST_SHARE;
+    const t = take([...p].filter(r => r.nudge > 0).sort((a, b) => b.nudge - a.nudge), n);
+    const a = expert || lo >= AVOID_FROM_ROUND ? take([...p].filter(r => avoidScore(r) < 0).sort((x, y) => avoidScore(x) - avoidScore(y)), n) : [];
+    const both = new Set(t.map(r => r.id).filter(id => a.some(r => r.id === id)));
+    for (const r of t) if (!both.has(r.id)) out.set(r.id, 'target');
+    for (const r of a) if (!both.has(r.id)) out.set(r.id, 'avoid');
   }
   // the board's order (value over replacement) among late players; ranked is already in that order
   for (const r of take(ranked.filter(r => rd(r) >= DART_FROM_ROUND), N * DARTS_PER_TEAM)) out.set(r.id, 'dart');

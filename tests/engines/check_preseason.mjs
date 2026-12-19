@@ -82,14 +82,24 @@ for (const N of [10, 12]) {
   const SN = { ...S, numTeams: N }, RN = rankBoard(B26.players, C, SN), L = draftLists(RN, N);
   const by = k => RN.filter(r => L.get(r.id) === k), rd = r => Math.ceil(r.adp / N);
   ok(by('target').length > 0 && by('target').every(r => r.nudge > 0 && rd(r) <= TARGET_ROUNDS), `${N} teams: targets are pushed up, rounds 1-${TARGET_ROUNDS}`);
-  ok(by('avoid').length > 0 && by('avoid').every(r => r.nudge < 0 && rd(r) >= AVOID_FROM_ROUND && rd(r) <= TARGET_ROUNDS), `${N} teams: avoids are pushed down, rounds ${AVOID_FROM_ROUND}-${TARGET_ROUNDS} only`);
+  ok(by('avoid').length > 0 && by('avoid').every(r => r.avoid < 0 && rd(r) <= TARGET_ROUNDS) && by('avoid').some(r => rd(r) <= 5), `${N} teams: with expert signals, avoids have a low Avoids score, rounds 1-${TARGET_ROUNDS} (early ones too)`);
+  ok(![...L.keys()].some(id => by('target').some(r => r.id === id) && by('avoid').some(r => r.id === id)), `${N} teams: no player on two lists`);
+  // without the Avoids score (before June): the main nudge, rounds 6-10 only
+  const L0 = draftLists(RN.map(r => { const { avoid, ...x } = r; return x; }), N), a0 = RN.filter(r => L0.get(r.id) === 'avoid');
+  ok(a0.length > 0 && a0.every(r => r.nudge < 0 && rd(r) >= AVOID_FROM_ROUND && rd(r) <= TARGET_ROUNDS), `${N} teams: without expert signals, avoids are pushed down, rounds ${AVOID_FROM_ROUND}-${TARGET_ROUNDS} only`);
   ok(by('dart').length === Math.round(N * 1.25) && by('dart').every(r => rd(r) >= DART_FROM_ROUND), `${N} teams: ${Math.round(N * 1.25)} dart throws, round ${DART_FROM_ROUND} on`);
   const lateBest = RN.filter(r => rd(r) >= DART_FROM_ROUND).slice(0, Math.round(N * 1.25)).map(r => r.id);
   ok(lateBest.every(id => L.get(id) === 'dart'), `${N} teams: darts are the board's best late players`);
   const midT = by('target').filter(r => rd(r) >= 6), mean = a => a.reduce((x, r) => x + r.resid, 0) / a.length;
-  if (N === 12) console.log(`  2026, 12 teams: middle targets ${midT.length} ${mean(midT).toFixed(2)}, early targets ${mean(by('target').filter(r => rd(r) < 6)).toFixed(2)}, avoids ${by('avoid').length} ${mean(by('avoid')).toFixed(2)}, darts ${mean(by('dart')).toFixed(2)}`);
+  if (N === 12) console.log(`  2026, 12 teams: early avoids ${by('avoid').filter(r => rd(r) <= 5).length} ${mean(by('avoid').filter(r => rd(r) <= 5)).toFixed(2)}, middle avoids ${mean(by('avoid').filter(r => rd(r) > 5)).toFixed(2)}, middle targets ${midT.length} ${mean(midT).toFixed(2)}, early targets ${mean(by('target').filter(r => rd(r) < 6)).toFixed(2)}, avoids ${by('avoid').length} ${mean(by('avoid')).toFixed(2)}, darts ${mean(by('dart')).toFixed(2)}`);
 }
 ok(draftLists([], 12).size === 0, 'empty board: no lists');
+{ // one player tops both: he goes on neither list
+  const mk = (id, adp, nudge, avoid) => ({ id, adp, nudge, avoid, pos: 'WR' });
+  const B = [mk('x', 1, 2, -3), ...Array.from({ length: 9 }, (_, i) => mk('p' + i, 2 + i, 0.1, 0.5))];
+  const L = draftLists(B, 2);
+  ok(!L.has('x'), 'top target and top avoid at once: on neither list');
+}
 
 // ---------- weekly changes ----------
 const PL = (id, adp, team = 'KC', name = `P${id}`, pos = 'WR') => ({ id, adp, team, name, pos });

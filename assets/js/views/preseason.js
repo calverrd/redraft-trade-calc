@@ -7,7 +7,7 @@ import { h, ACC } from './dom.js?v=3d269eee';
 import { getModel, fmt } from '../model.js?v=5003ad08';
 import { marketFormat } from '../engines/trade.js?v=e32b4080';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { rankBoard, tiers, positionByRound, nudgeReport, draftLists, weeklyChanges, QB_TE, TARGET_ROUNDS, AVOID_FROM_ROUND, DART_FROM_ROUND, DARTS_PER_TEAM } from '../engines/preseason.js?v=d67c2e65';
+import { rankBoard, tiers, positionByRound, nudgeReport, draftLists, weeklyChanges, QB_TE, TARGET_ROUNDS, AVOID_FROM_ROUND, DART_FROM_ROUND, DARTS_PER_TEAM } from '../engines/preseason.js?v=414cd69e';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=f58727e8';
 
 const MODEL_URL = './data/preseason_model.json';
@@ -92,6 +92,9 @@ export async function render(el) {
       h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, look
         ? `What this board said before the ${board.season} season (model fit on ${fit[0]}-${fit[1]} only), next to how each player did through Week ${board.weeks}.`
         : `Your ${board.season} draft board · ${fmtLine}`)));
+    if (!look && board.fp_status !== 'split+move') kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-fp-note': '1' },
+      board.fp_status === 'split' ? 'Avoids use expert disagreement now; the summer move in expert ranks joins in mid-July.'
+        : 'Avoids use the main nudge (rounds 6-10) until FantasyPros\' draft rankings for the season are out (June); then the expert signals take over and cover rounds 1-10.'));
     for (const n of board.notes || []) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-note': '1' }, n));
 
     const viewBtns = h('div', { class: 'flex flex-wrap gap-1', role: 'group', 'aria-label': 'Position' },
@@ -105,7 +108,8 @@ export async function render(el) {
     const counts = { all: null, target: 0, avoid: 0, dart: 0 };
     for (const v of lists.values()) counts[v]++;
     const listNote = h('p', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-list-note': '1' });
-    const setNote = () => { listNote.textContent = LIST_NOTE[S.list](N, look); };
+    const expert = ranked.some(r => typeof r.avoid === 'number');
+    const setNote = () => { listNote.textContent = LIST_NOTE[S.list](N, look, expert); };
     const listBtns = h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'Draft list' },
       ...LISTS.map(([k, label]) => h('button', { type: 'button', 'data-list': k, 'aria-pressed': String(S.list === k), class: `px-3 py-1 ${S.list === k ? ACC : 'bg-white dark:bg-slate-900'}`,
         onclick: () => { S.list = k; listBtns.querySelectorAll('button').forEach(b => { const on = b.dataset.list === k; b.setAttribute('aria-pressed', String(on)); b.className = `px-3 py-1 ${on ? ACC : 'bg-white dark:bg-slate-900'}`; }); setNote(); drawTable(); } },
@@ -161,6 +165,8 @@ export async function render(el) {
         const nudge = r.spots === 0 ? h('span', { class: 'text-slate-400' }, '—') : h('span', { class: r.spots > 0 ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300' }, `${r.spots > 0 ? '▲' : '▼'}${Math.abs(r.spots)}`);
         const sub = [];
         // the two biggest reasons (they come biggest first); all of them on hover
+        // an Avoid from the expert signals: say why, since his main nudge can be small or even up
+        if (lists.get(r.id) === 'avoid' && r.avoid_reasons?.length) sub.push(h('div', { class: 'text-[11px] text-rose-700 dark:text-rose-300', 'data-avoid-reasons': '1' }, r.avoid_reasons.join(' · ')));
         if (r.reasons?.length) sub.push(h('div', { class: 'text-[11px] text-slate-500 dark:text-slate-400', 'data-reasons': '1', title: r.reasons.join(' · ') }, r.reasons.slice(0, 2).join(' · ') + (r.reasons.length > 2 ? ' …' : '')));
         if (r.flags?.length) sub.push(h('div', { class: 'flex flex-wrap gap-1 mt-0.5' }, ...r.flags.map(f => h('span', { class: 'text-[10px] px-1.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300', title: FLAG_NOTE, 'data-flag': f }, f))));
         rows.push(h('tr', { class: `border-t border-slate-100 dark:border-slate-800 align-top ${kept.has(r.id) ? 'opacity-60' : ''}`, 'data-player': r.id },
@@ -218,7 +224,9 @@ export async function render(el) {
 const LIST_NOTE = {
   all: () => '',
   target: N => `Targets: the biggest upward nudges in rounds 1-${TARGET_ROUNDS} (about a fifth of each pool). Backtest, 2020-2025: rounds 6-${TARGET_ROUNDS} targets beat their ADP by 0.8 points a week (2026: +1.2); rounds 1-5 by 0.4, but lost 1.1 in 2026, so lean on the middle-round ones. Rounds of ${N}.`,
-  avoid: N => `Avoids: the biggest downward nudges in rounds ${AVOID_FROM_ROUND}-${TARGET_ROUNDS}. Backtest: 0.9 points a week below their ADP (2026: 1.6 below). Early-round players are never marked: their lowest nudges did as well as ADP. Rounds of ${N}.`,
+  avoid: (N, look, expert) => expert
+    ? `Avoids: the lowest scores in rounds 1-${TARGET_ROUNDS} from the nudge plus two FantasyPros signals: falling in the expert ranks since mid-July, and experts split on him for his rank. Backtest: rounds 1-5 0.7 points a week below their ADP (2026: 1.6 below), rounds 6-${TARGET_ROUNDS} 1.0 below (2026: 3.0 below). A player on both lists goes on neither. Rounds of ${N}.`
+    : `Avoids: the biggest downward nudges in rounds ${AVOID_FROM_ROUND}-${TARGET_ROUNDS}. Backtest: 0.9 points a week below their ADP (2026: 1.6 below). Early-round players aren't marked until the expert signals are in (June). Rounds of ${N}.`,
   dart: N => `Dart throws: the board's best ${Math.round(N * DARTS_PER_TEAM)} players from round ${DART_FROM_ROUND} on. Backtest: 26% became weekly starters (QB12 / RB24 / WR30 / TE12) vs. 22% for the earliest ${Math.round(N * DARTS_PER_TEAM)} by ADP and 17% for any late pick (2026: 53% / 40% / 23%). Upside picks: most still miss.`,
 };
 

@@ -47,6 +47,7 @@ for (const width of [1280, 390]) {
   ok(await rows() > 100 && await rows() <= 250, `${width}: overall board, up to 250 rows`, String(await rows()));
   ok(await page.locator('[data-tier-row]').count() >= 3, `${width}: tiers shown`);
   ok(await page.locator('[data-changes-empty]').count() === 1, `${width}: changes tracker: says tracking started, before a week of snapshots`);
+  ok((await page.textContent('[data-fp-note]') || '').includes('June'), `${width}: before FantasyPros' draft ranks, the board says Avoids use the main nudge`);
   // a week-old snapshot (served in place of the real one): one player gone, one new, one moved up 10 picks
   {
     const cur = (await (await page.request.get(`${BASE}data/preseason/${first}.json`)).json()).players;
@@ -65,6 +66,11 @@ for (const width of [1280, 390]) {
     const b = await page.$$eval('tr[data-player]', trs => trs.map(t => t.querySelector('[data-list-badge]')?.dataset.listBadge || ''));
     ok(b.length > 0 && b.every(x => x === badge), `${width}: ${k} list shows only ${k}s`, `${b.length} ${b.slice(0, 3)}`);
     ok((await page.textContent('[data-list-note]')).length > 40, `${width}: ${k} list explains its backtest`);
+    if (k === 'avoid') {
+      ok(await page.locator('[data-avoid-reasons]').count() > 0 && (await page.textContent('[data-list-note]')).includes('FantasyPros'), `${width}: look-back avoids: the expert reasons and the FantasyPros note`);
+      const rounds = await page.$$eval('tr[data-player]', trs => trs.map(t => parseFloat(t.querySelector('td:nth-child(4)').textContent)));
+      ok(rounds.some(a => a <= 60), `${width}: look-back avoids include early-round players`, rounds.slice(0, 5).join());
+    }
   }
   { const n = Number((await page.textContent('[data-list="dart"]')).match(/\((\d+)\)/)[1]); const N = Number((await page.textContent('#view')).match(/(\d+)-team/)?.[1] || 12);
     ok(n === Math.round(N * 1.25) && await page.locator('tr[data-player]').count() === n, `${width}: ${n} dart throws in a ${N}-team league`, String(await page.locator('tr[data-player]').count())); }
@@ -110,6 +116,7 @@ for (const width of [1280, 390]) {
   }, [real, kick]);
   await page.goto(`${BASE}#preseason`); await page.waitForSelector('[data-board]');
   ok(await page.locator('[data-changes-empty]').count() === 1, `${width}: changes tracker: says tracking started, before a week of snapshots`);
+  ok((await page.textContent('[data-fp-note]') || '').includes('June'), `${width}: before FantasyPros' draft ranks, the board says Avoids use the main nudge`);
   // a week-old snapshot (served in place of the real one): one player gone, one new, one moved up 10 picks
   {
     const cur = (await (await page.request.get(`${BASE}data/preseason/${first}.json`)).json()).players;
@@ -128,6 +135,11 @@ for (const width of [1280, 390]) {
     const b = await page.$$eval('tr[data-player]', trs => trs.map(t => t.querySelector('[data-list-badge]')?.dataset.listBadge || ''));
     ok(b.length > 0 && b.every(x => x === badge), `${width}: ${k} list shows only ${k}s`, `${b.length} ${b.slice(0, 3)}`);
     ok((await page.textContent('[data-list-note]')).length > 40, `${width}: ${k} list explains its backtest`);
+    if (k === 'avoid') {
+      ok(await page.locator('[data-avoid-reasons]').count() > 0 && (await page.textContent('[data-list-note]')).includes('FantasyPros'), `${width}: look-back avoids: the expert reasons and the FantasyPros note`);
+      const rounds = await page.$$eval('tr[data-player]', trs => trs.map(t => parseFloat(t.querySelector('td:nth-child(4)').textContent)));
+      ok(rounds.some(a => a <= 60), `${width}: look-back avoids include early-round players`, rounds.slice(0, 5).join());
+    }
   }
   { const n = Number((await page.textContent('[data-list="dart"]')).match(/\((\d+)\)/)[1]); const N = Number((await page.textContent('#view')).match(/(\d+)-team/)?.[1] || 12);
     ok(n === Math.round(N * 1.25) && await page.locator('tr[data-player]').count() === n, `${width}: ${n} dart throws in a ${N}-team league`, String(await page.locator('tr[data-player]').count())); }
