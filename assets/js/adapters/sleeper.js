@@ -38,7 +38,10 @@ export function playoffByes(teams) {
 }
 
 async function defaultFetchJson(path) {
-  const r = await fetch(API + path);
+  let r;
+  try { r = await fetch(API + path); }
+  catch { throw new Error("Couldn't reach Sleeper. Check your connection and try again."); }   // the browser's own message is just "Failed to fetch"
+
   if (!r.ok) throw new Error(`Sleeper ${path}: HTTP ${r.status}`);
   return r.json();
 }

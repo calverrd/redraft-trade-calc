@@ -48,7 +48,9 @@ export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetc
   if (!/^\d+$/.test(id)) throw new Error('An ESPN league ID is all digits.');
   const viaWorker = async body => {
     if (!workerUrl) throw new Error('This league needs the ESPN proxy, and none is set up yet.');
-    const r = await fetchFn(workerUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    let r;
+    try { r = await fetchFn(workerUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); }
+    catch { throw new Error("Couldn't reach the ESPN proxy. Check your connection and try again."); }
     if (!r.ok) throw new Error(`ESPN (via proxy): HTTP ${r.status}`);
     return r.json();
   };

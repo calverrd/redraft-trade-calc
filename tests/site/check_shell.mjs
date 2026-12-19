@@ -63,6 +63,16 @@ for (const width of [1280, 390]) {
   ok(/noindex/.test(await page.getAttribute('meta[name="robots"]', 'content') || ''), `${width}: page tells search engines not to list it (robots noindex)`);
   ok((await page.textContent('footer')).includes('FantasyCalc') && await page.getAttribute('footer a', 'href') === 'https://fantasycalc.com', `${width}: FantasyCalc attribution in the footer`);
 
+  // Sleeper unreachable (a dropped connection): a plain-language message, not the browser's "Failed to fetch"
+  await page.goto(`${BASE}#league`);
+  await ctx.route('https://api.sleeper.app/**', r => r.abort('internetdisconnected'));
+  await page.fill('#f-league', F.SLEEPER_LEAGUE);
+  await page.click('form button[type=submit]');
+  await page.waitForSelector("text=Couldn't reach Sleeper", { timeout: 10000 });
+  ok(true, `${width}: unreachable Sleeper gives a plain message`);
+  await ctx.unroute('https://api.sleeper.app/**');
+  await page.reload();   // fresh page, so the next check's player-list load really happens
+
   // Sleeper sync through the form; the player list fails once first, and a second Sync must recover
   await page.goto(`${BASE}#league`);
   failPlayers = 1;
