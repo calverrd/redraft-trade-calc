@@ -94,6 +94,9 @@ const pctRanks = (list, key) => {
  * Returns {buy, sell, scored, excluded: {count, why: {reason: n}}}. Every score is a finite number; a player missing
  * any input is left off and counted.
  */
+/** Usage only counts for its own season: last season's file (August, or an old league) is treated as missing. */
+export const usageFor = (usage, season) => (usage && season != null && usage.season !== season ? null : usage);
+
 export function mispricing({ table, usage, scoring }) {
   const why = {}; const miss = r => { why[r] = (why[r] || 0) + 1; };
   const rows = [];

@@ -1,11 +1,12 @@
 // Phase 3 gate, offline, on made-up data: node tests/engines/check_phase3.mjs
 // Free agents exclude every rostered and IR player; Buy / Sell scores are finite and sort cleanly; the Role Forecast
 // port, league scoring of box totals, expected points and the FAAB rule.
-import { roleForecast, boxPoints, expectedPpg, mispricing, ROLE_W, ROLE_W2, MIN_GAMES, BOARD_CUT, TD_FLAG } from '../../assets/js/engines/mispricing.js';
+import { roleForecast, boxPoints, expectedPpg, mispricing, usageFor, ROLE_W, ROLE_W2, MIN_GAMES, BOARD_CUT, TD_FLAG } from '../../assets/js/engines/mispricing.js';
 import { freeAgents, waiverBoards, FAAB_PCT_PER_POINT } from '../../assets/js/engines/waivers.js';
 import { buildValueTable } from '../../assets/js/engines/trade.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
+import { espnToState } from '../../assets/js/adapters/espn.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
 import * as F from '../state/fixtures.mjs';
 import { rosJson, valuesJson, usageJson, USAGE_BOX } from './fixtures2.mjs';
@@ -67,6 +68,23 @@ const usage = usageJson();
   const br = waiverBoards({ state: rolling, table, usage, teamId: weakest });
   ok(!br.faab && br.bids.length > 0 && br.bids.every((x, i) => x.pct === null && x.priority === i + 1), 'rolling waivers: a claim order instead of FAAB');
   ok(waiverBoards({ state, table, usage: null, teamId: state.teams[0].teamId }).stashes.length === 0, 'no usage file: no stashes, no error');
+  ok(waiverBoards({ state, table, usage: { ...usage, season: 2025 }, teamId: weakest }).stashes.length === 0 && usageFor({ ...usage, season: 2025 }, 2026) === null && usageFor(usage, 2026) === usage, "last season's usage is treated as missing");
+  const broke = { ...state, teams: state.teams.map(t => (t.teamId === weakest ? { ...t, faabRemaining: -10 } : t)) };
+  const bb = waiverBoards({ state: broke, table, usage, teamId: weakest });
+  ok(bb.remaining === 0 && bb.bids.length > 0 && bb.bids.every(x => x.dollars === 0 && x.pct >= 0), 'a team below 0 FAAB gets $0 bids, never negative');
+}
+{
+  // GATE on an ESPN league: espn:<id> players, ESPN defenses (-16xxx -> team) and IR are never free agents
+  const raw = F.espnRaw();
+  const es = espnToState(raw, { index, now: new Date('2026-12-18T12:00:00Z') }).state;
+  const et = buildValueTable({ ros: rosJson(), values: valuesJson(), names: id => index.player(id), settings: es.settings, state: es });
+  const efa = freeAgents(es, et), efaIds = new Set(efa.map(r => r.id));
+  const etaken = es.teams.flatMap(t => [...t.roster, ...t.ir]);
+  ok(etaken.some(id => id.startsWith('espn:')) && etaken.some(id => es.players[id]?.pos === 'DST') && es.teams.some(t => t.ir.length), 'the ESPN fixture has espn:<id> players, defenses and IR');
+  ok(etaken.every(id => !efaIds.has(id)) && efa.length > 0, 'GATE (ESPN): no rostered or IR player is a free agent', etaken.filter(id => efaIds.has(id)).slice(0, 3).join());
+  const eb = waiverBoards({ state: es, table: et, usage, teamId: es.teams.at(-1).teamId });
+  const elisted = [...eb.stashes.map(x => x.r.id), ...Object.values(eb.streamers).flat().map(x => x.r.id), ...eb.bids.map(x => x.r.id)];
+  ok(elisted.length > 0 && elisted.every(id => !etaken.includes(id)), 'GATE (ESPN): Waivers lists free agents only');
 }
 {
   // GATE: Buy / Sell scores sort cleanly with zero NaN

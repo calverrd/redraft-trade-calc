@@ -3,7 +3,7 @@
 import { h } from './dom.js';
 import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js';
 import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js';
-import { ROLE_MOVE } from '../engines/mispricing.js';
+import { ROLE_MOVE, usageFor } from '../engines/mispricing.js';
 
 const tbl = (head, rows) => h('div', { class: 'overflow-x-auto', style: 'overflow-x:auto;max-width:100%' }, h('table', { class: 'w-full text-sm' },
   h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, head.map(([t, c]) => h('th', { class: `py-1 pr-2 font-semibold ${c || ''}` }, t)))),
@@ -56,7 +56,7 @@ export async function render(el) {
         td(`${fmt(x.rf.pred, 1)} (${fmt(x.rf.score)}/100)`, 'text-right tabular-nums'),
         td(`${x.rf.move >= 0 ? '+' : ''}${fmt(x.rf.move)}${x.rf.move >= ROLE_MOVE ? ' ↑' : ''}`, `text-right tabular-nums ${x.rf.move >= ROLE_MOVE ? 'text-emerald-600 font-semibold' : ''}`),
         td(x.r.ppg == null ? '—' : fmt(x.r.ppg, 1), 'text-right tabular-nums hidden sm:table-cell'))))
-      : h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, usage ? 'No free-agent RB, WR or TE with 4+ games.' : "This season's usage data isn't available yet."));
+      : h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, usageFor(usage, state.season) ? 'No free-agent RB, WR or TE with 4+ games.' : "This season's usage data isn't available yet."));
     kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `Role Forecast = next 4 games' PPR points per game from his role (the dynasty calculator's tested model). Rising roles (last 4 games ${ROLE_MOVE}+ points above his season, ↑) first.`));
     body.replaceChildren(...kids);
   }

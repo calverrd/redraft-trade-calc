@@ -3,7 +3,7 @@
 //   Weekly Streamers: QB / TE / K / DST free agents by next week's projection.
 //   Bids: what each free agent adds to your best lineup for the rest of the fantasy season. FAAB leagues get a
 //   suggested bid as a share of your remaining budget; rolling / reverse-standings leagues get a claim order.
-import { roleForecast, ROLE_MOVE } from './mispricing.js';
+import { roleForecast, ROLE_MOVE, usageFor } from './mispricing.js';
 import { rosLineupPoints } from './lineup.js';
 
 // Suggested bid: 4% of your remaining FAAB per point a week your best lineup gains (10 points a week = 40%), capped at
@@ -18,7 +18,8 @@ export function freeAgents(state, table) {
   return table.rows.filter(r => !taken.has(r.id));
 }
 
-export function waiverBoards({ state, table, usage, teamId }) {
+export function waiverBoards({ state, table, usage: usageIn, teamId }) {
+  const usage = usageFor(usageIn, state.season);
   const fa = freeAgents(state, table);
   const proj = table.proj, w = proj.nextWeek;
   const stashes = fa.filter(r => ['RB', 'WR', 'TE'].includes(r.pos)).map(r => ({ r, rf: roleForecast(r.pos, usage?.players?.[r.id]) }))
@@ -43,7 +44,8 @@ export function waiverBoards({ state, table, usage, teamId }) {
     bids.splice(BID_SIZE);
   }
   const faab = state.settings.waivers.type === 'faab';
-  const remaining = team ? team.faabRemaining : 0, budget = team ? team.faabBudget : 0;
+  // a team can be below 0 (spent traded-in FAAB): nothing left to bid
+  const remaining = team ? Math.max(0, team.faabRemaining) : 0, budget = team ? team.faabBudget : 0;
   bids.forEach((b, i) => {
     b.priority = i + 1;
     b.pct = faab ? Math.min(100, Math.round(b.perWeek * FAAB_PCT_PER_POINT)) : null;

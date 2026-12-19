@@ -2,7 +2,7 @@
 // expandable Role Forecast and expected-points breakdown.
 import { h } from './dom.js';
 import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js';
-import { mispricing, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js';
+import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js';
 
 export async function render(el) {
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Buy & Sell'));
@@ -11,8 +11,9 @@ export async function render(el) {
   let m, usage;
   try { [m, usage] = await Promise.all([getModel(), getUsage()]); } catch (e) { status.textContent = `Couldn't load the player data (${e.message}). Try again in a moment.`; status.className = 'text-sm text-red-600'; return; }
   status.remove();
-  if (!usage) { el.append(h('p', { class: 'text-sm' }, "This season's usage data isn't available yet, so the boards can't be built.")); return; }
   const { state, settings, table } = m;
+  usage = usageFor(usage, state?.season ?? m.ros?.season);
+  if (!usage) { el.append(h('p', { class: 'text-sm' }, "This season's usage data isn't available yet, so the boards can't be built.")); return; }
   const res = mispricing({ table, usage, scoring: settings.scoring });
   const mine = myTeam(state);
   let filter = 'all';

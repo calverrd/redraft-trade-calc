@@ -42,6 +42,11 @@ ok(abs(m["ppr"] - (6 + 2 + 1 + 6 / 6)) < 1e-9, "full-PPR PPG on dynasty-trade-ca
 ok(p1["s"]["g"] == 6 and p1["l4"]["g"] == 4 and p1["l4"]["box"][u["box"].index("car")] == 60, "last 4 games = weeks 3-6")
 ok(p1["s"]["td"] == 1 and abs(p1["s"]["x"][u["x"].index("td_x")] - 3.0) < 1e-9, "actual vs expected touchdowns")
 ok(p2["s"]["xg"] == 5 and abs(p2["s"]["x"][0] - 20) < 1e-9, "a game with no expected points is left out of xFP (5 of 6 games)")
+# Back One's only TD is in week 6; make week 6 a game with no expected points yet: his TD must leave the TD count too
+players["g1"]["rows"][-1][COLS.index("xfp")] = None
+players["g1"]["rows"][-1][COLS.index("td_x")] = None
+code3, u3, _ = run(players)
+ok(u3["players"]["1"]["s"]["td"] == 0 and u3["players"]["1"]["s"]["xg"] == 5, "actual TDs count only games with expected points (same window as td_x)")
 ok("" not in u["players"] and not any(v.get("pos") == "WR" and k == "None" for k, v in u["players"].items()) and len(u["players"]) == 322, "players without a Sleeper id are left out")
 ok(u["throughWeek"] == 6 and u["season"] == 2026, "season and week carried over")
 code2, u2, out2 = run({"g1": players["g1"]})

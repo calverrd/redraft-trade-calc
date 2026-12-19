@@ -9,7 +9,7 @@ For every QB / RB / WR / TE with a Sleeper id, over the season and over his last
     target share, air-yard share, and full-PPR points per game on dynasty-trade-calc's STATS_STD_SC;
   - box-score totals, so the page can score them with each league's own rules;
   - expected points (ffopportunity xFP, full PPR) and its components, over the games that have them, and his actual
-    vs expected touchdowns (rush + receiving; QBs add passing).
+    vs expected touchdowns (rush + receiving; QBs add passing), both over the games that have expected points.
 Writes nothing and exits 1 if the result looks wrong (fewer than MIN_PLAYERS players).
 """
 import json
@@ -61,7 +61,8 @@ def main():
         ex = [r for r in rs if r.get("xfp") is not None]
         out["xg"] = len(ex)
         out["x"] = [round(sum(nz(r.get(k)) for r in ex), 3) for k in EXP]
-        out["td"] = sum(r["rtd"] + r["ctd"] + (r["ptd"] if r["pos"] == "QB" else 0) for r in rs)
+        # actual TDs over the same games as expected TDs (ffopportunity can trail the box scores by a day)
+        out["td"] = sum(r["rtd"] + r["ctd"] + (r["ptd"] if r["pos"] == "QB" else 0) for r in ex)
         return out
 
     players = {}

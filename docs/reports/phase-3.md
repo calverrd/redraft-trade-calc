@@ -56,7 +56,7 @@ fc-history.json) and is the obvious next lab.
 | usage.json minimum 300 players | `build_usage.py` | Sanity floor (a week has ~450 with Sleeper ids). |
 
 ## Checks
-- `check_phase3.mjs` 33/33; `test_build_usage.py` 10/10; `check_phase2.mjs` 90/90; `check_phase1.mjs` 129/129;
+- `check_phase3.mjs` 38/38; `test_build_usage.py` 11/11 (after Gemini's fixes); `check_phase2.mjs` 90/90; `check_phase1.mjs` 129/129;
   `check_shell.mjs` 128/128.
 - Break tests (each must fail, each did): IR left out of the free-agent filter (3 fails); Buy board order flipped (1);
   Role Forecast blend weights swapped (1); TE premium dropped from box scoring (1).
@@ -66,6 +66,19 @@ fc-history.json) and is the obvious next lab.
 - Real data (default 12-team PPR): 157 players scored, 33 left off (31 QBs, 1 no usage, 1 under 4 games), no NaN.
 - Live-gate dry run on the made-up league: Phase 3 checks pass.
 - Screenshots at 1280 and 390 (Tailwind built locally): no sideways scroll, no errors.
+
+## Gemini review (Dec 19, 2026): confirmed with fixes, all fixed
+
+| Finding | Fix | Test (fails on the old code) |
+| --- | --- | --- |
+| Actual TDs summed over every game, expected TDs only over games with expected points: on the day ffopportunity trails, a new TD looked like TD luck | Actual TDs now over the same games as expected TDs | `test_build_usage.py` |
+| A team below 0 FAAB (the schema allows it) got negative dollar bids | Remaining FAAB floored at 0 | `check_phase3.mjs` |
+| Last season's usage.json could show for a league in a new season | `usageFor`: usage counts only for its own season (Buy & Sell, Waivers) | `check_phase3.mjs` |
+| No ESPN free-agent test; usage test not run on push | ESPN gate tests added (espn:<id> players, defenses, IR). The usage test already ran on push: checks.yml runs every `tests/proj/test_*.py` (line 25, not in the bundle). | `check_phase3.mjs` |
+
+On what Gemini couldn't check: `build_stats.py` with `STATS_FIRST` = 2026 was run here end to end on the real nflverse
+files (613 players, 5,059 games, Sleeper ids on 606; play-by-play, snap counts and expected points all downloaded),
+and the Role Forecast parity check was run here against the dynasty repo's own page and stats file.
 
 ## Known limits
 - **K / DST streamers** come from the league's own starts, so free-agent kickers and defenses (rarely started) are
