@@ -84,8 +84,8 @@ for (const width of [1280, 390]) {
     ok(await page.evaluate(() => getComputedStyle(document.querySelector('#bar .on')).color) === 'rgb(184, 86, 54)', `${width}: open section in orange`);
     // nothing ends up under the bar: at the very bottom of a page the footer clears it (Gemini, Dec 19: newlook.css's
     // phone padding had won over index.html's)
-    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-    await page.waitForTimeout(200);
+    // (the page may still be growing as a tab draws: scroll until the footer is on screen; CI, Dec 19)
+    await page.evaluate(async () => { for (let i = 0; i < 40; i++) { window.scrollTo(0, document.documentElement.scrollHeight); await new Promise(r => setTimeout(r, 150)); if (document.querySelector('footer').getBoundingClientRect().bottom <= window.innerHeight + 1) break; } });
     const clear = await page.evaluate(() => { const f = document.querySelector('footer').getBoundingClientRect(), b = document.getElementById('bar').getBoundingClientRect(); return [Math.round(f.bottom), Math.round(b.top)]; });
     ok(clear[0] <= clear[1], `${width}: footer clears the bottom bar at the end of the page`, clear.join(' vs '));
     await page.evaluate(() => window.scrollTo(0, 0));
