@@ -350,6 +350,12 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(run() === 1, 'builder: a too-small FantasyCalc list makes the run fail');
   const vj2 = JSON.parse(fs.readFileSync(path.join(out, 'values_redraft.json'), 'utf8'));
   ok(vj2.formats['sf-ppr1'] && vj2.formats['sf-ppr1'].length === 300, 'builder: ...and keeps that format\'s previous rows');
+  // a cut-short Sleeper player list fails the run and leaves players.json, depth.json and depth-chart.json as they were
+  // (Gemini, Dec 19: the depth files were written before the checks)
+  { const keep = f => fs.readFileSync(path.join(out, f), 'utf8'); const before = ['players.json', 'depth.json', 'depth-chart.json'].map(keep);
+    fs.writeFileSync(path.join(dir, 'sleeper.json'), JSON.stringify(Object.fromEntries(Object.entries(sleeper).slice(1500, 2000))));
+    ok(run() === 1, 'builder: a cut-short Sleeper list makes the run fail');
+    ok(['players.json', 'depth.json', 'depth-chart.json'].map(keep).every((t, i) => t === before[i]), 'builder: ...and leaves players.json and both depth files as they were'); }
   fs.rmSync(dir, { recursive: true, force: true });
 }
 

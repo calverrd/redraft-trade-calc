@@ -238,6 +238,15 @@ def main() -> int:
         sleeper = json.loads(read_local_or(SLEEPER_URL, "SLEEPER_PLAYERS_FILE"))
         dp_rows = list(csv.DictReader(io.StringIO(read_local_or(DP_URL, "DP_IDS_FILE").decode("utf-8"))))
         p = build_players(sleeper, dp_rows, fc_ids)
+        if len(p) < MIN_PLAYERS:
+            raise RuntimeError(f"only {len(p)} players")
+        dst = sum(1 for r in p.values() if r[1] == "DST")
+        if dst != 32:
+            raise RuntimeError(f"{dst} team defenses, expected 32")
+        write_json(os.path.join(out_dir, "players.json"), {
+            "updated": now, "sources": ["sleeper players/nfl", "dynastyprocess db_playerids", "fantasycalc ids"],
+            "fields": ["name", "pos", "team", "espn", "fc", "gsis"], "count": len(p), "p": p})
+        # (after the sanity checks above, Gemini Dec 19: a bad Sleeper list must not replace these either)
         # injury list for the Weekly Report (scripts/report/build_report.py reads depth.json's "inj": Sleeper id ->
         # [status, body part, notes]; it leaves long-term statuses, IR / PUP / NFI / Sus, off its mover lists)
         inj = {str(sid): [pl.get("injury_status"), pl.get("injury_body_part") or "", pl.get("injury_notes") or ""]
@@ -253,14 +262,6 @@ def main() -> int:
                                                   pl.get("injury_status") or "", row[5] or ""])
         for rows in dc.values(): rows.sort(key=lambda r: (str(r[2]), r[3]))
         write_json(os.path.join(out_dir, "depth-chart.json"), {"updated": now, "source": "sleeper players/nfl depth fields", "teams": dc})
-        if len(p) < MIN_PLAYERS:
-            raise RuntimeError(f"only {len(p)} players")
-        dst = sum(1 for r in p.values() if r[1] == "DST")
-        if dst != 32:
-            raise RuntimeError(f"{dst} team defenses, expected 32")
-        write_json(os.path.join(out_dir, "players.json"), {
-            "updated": now, "sources": ["sleeper players/nfl", "dynastyprocess db_playerids", "fantasycalc ids"],
-            "fields": ["name", "pos", "team", "espn", "fc", "gsis"], "count": len(p), "p": p})
         print(f"players.json: {len(p)} players ({dst} DST), "
               f"{sum(1 for r in p.values() if r[3])} with ESPN ids, {sum(1 for r in p.values() if r[4])} with FantasyCalc ids")
         espn_seen, dup = {}, []

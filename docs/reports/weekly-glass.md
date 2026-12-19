@@ -50,3 +50,16 @@ All documented in `glass.css`.
 - Phase 1 142 (depth / injury files: 2 new), Phase 2 90, Phase 3 52, Keepers 47, projection tests, syntax.
 - Break tests: glass off + Weekly messages dropped (10 fails); the dynasty-wording stop removed (1); hot back to HOLD (1).
 - Screenshots at 1280 and 390 with real Tailwind (League, Trade Calc, Trade Chart scrolled, Weekly, Keepers).
+
+## Gemini review (Dec 19, 2026): confirmed with fixes, all fixed
+
+| Finding | Fix | Test (fails on the old code) |
+| --- | --- | --- |
+| A riser whose teammate came back still got "too few to say what it does to trade value", which the new dynasty-wording check refuses, so no column that week | The sentence now ends "Plan on a smaller share while both play." Also: `dynasty()` (rookie odds lines) returns nothing here, so a rookie block in an edition can't stop the column either | `test_report_redraft.py` runs the column end to end on a saved edition with the top riser's newest game set to a returning teammate, a fall-off, and both, plus one with rookie odds: each writes a column with no dynasty wording (old sentence: 2 fails; rookie lines on: 1) |
+| `depth.json` and `depth-chart.json` were written before the Sleeper list's sanity checks, so a cut-short list could replace them | Both are written after the checks, next to `players.json` | Phase 1: a cut-short Sleeper list fails the run and leaves `players.json` and both depth files unchanged (old order: 1 fail) |
+| Four dark-mode tints were still the dynasty blue `rgba(96,165,250,…)` | Now `rgba(224,138,106,…)` (`#E08A6A`) | `test_report_redraft.py` scans `report.html`, `newlook.css` and `glass.css` for the dynasty blues (hex and rgb): on the old files 1 and 5 found |
+
+Gemini's "couldn't check" items: `build_report.py` does write `wrote=true` to `GITHUB_OUTPUT` (line 310; now a test, with the
+workflow's `id: report` / `if:` pairing); the other dynasty lines in `write_column.py` are all behind `if V` (always empty)
+or in `dynasty()` (off); team names reach the report page only through `esc(t.n)` (lines 309 and 422). Checks now:
+report tests 23, Phase 1 144, browser 174, the rest unchanged.

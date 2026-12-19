@@ -162,6 +162,7 @@ def borrowed(S, DI, m, W):
 
 
 def dynasty(C, E, name):
+    return None   # (redraft-trade-calc) rookie / Year 2-3 odds lines are dynasty-only; never written here (the code below is the original)
     for r in E.get("rookies") or []:
         if r["n"] == name and r.get("ago4") is not None:
             return f"Dynasty: his rookie hit odds ({C.n(r['mark'], 0)}+ PPG in Year 2 or 3) went from {C.pc(r['ago4'])} to {C.pc(r['now'])} in four games."
@@ -247,7 +248,7 @@ def main():
                        "Expect next already counts that game. Wait a game before you trade for him.")
         if z.get("back") and z["back"] != skip_back:
             out.append(f"{z['back']} played again in Week {C.n(z['w'], 0)}. Risers whose teammate came back like that kept about {C.pc(L['back_kept'])} of their points jump "
-                       f"({C.n(L['back_n'], 0)} risers, {G.get('seasons', '2016-2025')}), too few to say what it does to trade value.")
+                       f"({C.n(L['back_n'], 0)} risers, {G.get('seasons', '2016-2025')}). Plan on a smaller share while both play.")   # (redraft-trade-calc) dynasty: "too few to say what it does to trade value"
         return (" ".join(out) or None), bool(z["off"])
 
     big = lambda m: max(m["xfp_now"] or 0, m["xfp_was"] or 0) >= 8
