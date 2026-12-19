@@ -1,4 +1,4 @@
-import { h } from './dom.js';
+import { h } from './dom.js?v=3d269eee';
 
 export function placeholder(el, title, phase, what) {
   el.append(

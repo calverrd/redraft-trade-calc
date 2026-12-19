@@ -62,7 +62,7 @@
     if (on) h.style.setProperty('--glass-tint', String(tint()));
     else if (h.style.getPropertyValue('--glass-tint')) { h.style.removeProperty('--glass-tint'); if (!h.getAttribute('style')) h.removeAttribute('style'); }
     if (on && !l) {
-      l = document.createElement('link'); l.id = 'glass-css'; l.rel = 'stylesheet'; l.href = './assets/css/glass.css';
+      l = document.createElement('link'); l.id = 'glass-css'; l.rel = 'stylesheet'; l.href = './assets/css/glass.css?v=0b1ff73f';
       (document.head || h).appendChild(l);
     }
     if (!on && l && l.parentNode) l.parentNode.removeChild(l);

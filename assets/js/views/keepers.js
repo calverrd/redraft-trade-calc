@@ -4,10 +4,10 @@
 //   Keeper board: every team's players with next year's keeper cost, years left and keeper score; tick to lock a
 //   keeper in, untick to lock him out, and every team's keepers and pick values recalculate.
 //   Pick ownership: next season's picks by round (extra = green, traded away = red).
-import { h } from './dom.js';
-import { getModel, fmt, myTeam } from '../model.js';
-import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js';
-import { marketFormat } from '../engines/trade.js';
+import { h } from './dom.js?v=3d269eee';
+import { getModel, fmt, myTeam } from '../model.js?v=5003ad08';
+import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=0dded8ed';
+import { marketFormat } from '../engines/trade.js?v=e32b4080';
 
 const LS_RULES = 'rtc_keeper_rules', LS_LOCKS = 'rtc_keeper_locks';
 const getLS = (k, league) => { try { return JSON.parse(localStorage.getItem(k) || '{}')[league] || {}; } catch { return {}; } };

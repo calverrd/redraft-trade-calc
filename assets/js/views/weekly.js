@@ -2,9 +2,9 @@
 // leaders, running hot / cold, role risers and fallers, carries inside the 10, end-zone targets, team trends. The page
 // sends its height and "ready"; this tab answers with the synced league's owners (the report's "dtc-league" message),
 // so it can show YOU / FA / team names and filter to your roster or free agents.
-import { h } from './dom.js';
-import { load } from '../state/leagueState.js';
-import { myTeam } from '../model.js';
+import { h } from './dom.js?v=3d269eee';
+import { load } from '../state/leagueState.js?v=8a835a73';
+import { myTeam } from '../model.js?v=5003ad08';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z]/g, '');
 
@@ -24,7 +24,7 @@ export function leagueMessage(state) {
 
 let listener = null;
 export function render(el) {
-  const frame = h('iframe', { id: 'report-frame', src: './report.html', title: 'Weekly Report', class: 'w-full border-0', style: 'width:100%;min-height:800px;border:0' });
+  const frame = h('iframe', { id: 'report-frame', src: './report.html?v=d3171758', title: 'Weekly Report', class: 'w-full border-0', style: 'width:100%;min-height:800px;border:0' });
   if (listener) window.removeEventListener('message', listener);
   listener = e => {
     if (e.origin !== location.origin || !e.data || e.source !== frame.contentWindow) return;
@@ -42,6 +42,6 @@ export function render(el) {
   };
   window.addEventListener('message', listener);
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Weekly Report'),
-    h('p', { class: 'text-sm text-slate-600 dark:text-slate-300 mb-3' }, 'Usage this week: role risers and fallers, expected points, who ran hot or cold, goal-line work and team trends. From the dynasty calculator, on this season\'s stats. ', h('a', { href: './report.html', class: 'underline', target: '_blank', rel: 'noopener' }, 'Open full page')),
+    h('p', { class: 'text-sm text-slate-600 dark:text-slate-300 mb-3' }, 'Usage this week: role risers and fallers, expected points, who ran hot or cold, goal-line work and team trends. From the dynasty calculator, on this season\'s stats. ', h('a', { href: './report.html?v=d3171758', class: 'underline', target: '_blank', rel: 'noopener' }, 'Open full page')),
     frame);
 }

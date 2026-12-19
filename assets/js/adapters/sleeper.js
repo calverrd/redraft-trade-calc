@@ -1,7 +1,7 @@
 // Sleeper -> LeagueState (CLAUDE.md section 2). Client-side, no sign-in: Sleeper's league endpoints are public.
 // Field meanings below are from Sleeper's API docs (docs.sleeper.com) unless a comment says otherwise.
 
-import { SCHEMA_VERSION } from '../state/leagueState.js';
+import { SCHEMA_VERSION } from '../state/leagueState.js?v=8a835a73';
 
 const API = 'https://api.sleeper.app/v1';
 
@@ -48,7 +48,7 @@ async function defaultFetchJson(path) {
 
 /**
  * @param {string} leagueId
- * @param {{ fetchJson?: (path:string)=>Promise<any>, index: ReturnType<import('./players.js').makeIndex>, now?: Date }} opts
+ * @param {{ fetchJson?: (path:string)=>Promise<any>, index: ReturnType<import('./players.js?v=4a849f44').makeIndex>, now?: Date }} opts
  * @returns {Promise<{ state: object, warnings: string[] }>}
  */
 export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, index, now = new Date() } = {}) {

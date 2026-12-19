@@ -3,8 +3,8 @@
 //   Weekly Streamers: QB / TE / K / DST free agents by next week's projection.
 //   Bids: what each free agent adds to your best lineup for the rest of the fantasy season. FAAB leagues get a
 //   suggested bid as a share of your remaining budget; rolling / reverse-standings leagues get a claim order.
-import { roleForecast, ROLE_MOVE, usageFor } from './mispricing.js';
-import { rosLineupPoints } from './lineup.js';
+import { roleForecast, ROLE_MOVE, usageFor } from './mispricing.js?v=8148a536';
+import { rosLineupPoints } from './lineup.js?v=ccfdee7c';
 
 // Suggested bid: 4% of your remaining FAAB per point a week your best lineup gains (10 points a week = 40%), capped at
 // 100%. A judgement call for a starting point, not fitted: it puts a weekly starter-level upgrade (8-12 points) at

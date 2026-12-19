@@ -1,9 +1,9 @@
 // Waiver Wire: the synced league's free agents as Role Forecaster stashes, weekly streamers (QB / TE / K / DST) and
 // bids for your team (FAAB % of your remaining budget, or a claim order in rolling / reverse-standings leagues).
-import { h } from './dom.js';
-import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js';
-import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js';
-import { ROLE_MOVE, usageFor } from '../engines/mispricing.js';
+import { h } from './dom.js?v=3d269eee';
+import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=5003ad08';
+import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=0460ee04';
+import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=8148a536';
 
 const tbl = (head, rows) => h('div', { class: 'overflow-x-auto', style: 'overflow-x:auto;max-width:100%' }, h('table', { class: 'w-full text-sm' },
   h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, head.map(([t, c]) => h('th', { class: `py-1 pr-2 font-semibold ${c || ''}` }, t)))),

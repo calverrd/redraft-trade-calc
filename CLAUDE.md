@@ -7,6 +7,7 @@
 * **Old repo is read-only.** `calverrd/dynasty-trade-calc` is a source to copy from, never a target. Do not commit, branch, or open PRs there.
 * **No personal info in the repo.** Keep the owner's real name and personal email out of tracked files and commit history; commits land under the GitHub noreply address.
 * **Document every hand-set number.** Every constant (e.g. `alpha = 1.20`, the 15–25% future discount, FAAB scaling) gets a comment or doc entry saying where it came from. Otherwise we are guessing.
+* **Stamp before committing.** Run `node scripts/stamp_versions.mjs` after any change under `assets/` or to a page: it puts `?v=<hash>` on every local .js / .css / .html reference so browsers fetch new code at once (Pages caches files 10 minutes). `checks.yml` fails on a stale stamp.
 * **No credentials in state.** ESPN `espn_s2` / `SWID` cookies are never written to `LeagueState`, `localStorage`, logs, or the repo. They are held in memory for the single Worker request only.
 
 ---

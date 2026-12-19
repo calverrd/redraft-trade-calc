@@ -1,12 +1,12 @@
 // League page, Phase 2: standings with all-play, playoff odds and remaining strength of schedule, and a Weekly / ROS
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
-import { h, ACC } from './dom.js';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js';
-import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../engines/leagueMath.js';
-import { optimalLineup } from '../engines/lineup.js';
-import { fantasyWeeks } from '../engines/vorp.js';
-import { notes } from './chart.js';
+import { h, ACC } from './dom.js?v=3d269eee';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=5003ad08';
+import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../engines/leagueMath.js?v=2e6dc6b3';
+import { optimalLineup } from '../engines/lineup.js?v=ccfdee7c';
+import { fantasyWeeks } from '../engines/vorp.js?v=eac972b8';
+import { notes } from './chart.js?v=2312754b';
 
 const VIEW = 'rtc_league_view';
 const pctTxt = x => (x == null ? '—' : x >= 0.995 && x < 1 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);

@@ -3,16 +3,16 @@
 // auction pricing (Base / Inflated / Max Bid), opponents' buying power and budget-drain nominations.
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
-import { h, ACC } from './dom.js';
-import { getModel, fmt, myTeam, teamName } from '../model.js';
-import { save, load } from '../state/leagueState.js';
-import { marketFormat } from '../engines/trade.js';
-import { buildKeeperCtx, solve } from '../engines/keeper.js';
-import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js';
-import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js';
-import { pollEspnDraft } from '../adapters/espn.js';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js';
+import { h, ACC } from './dom.js?v=3d269eee';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=5003ad08';
+import { save, load } from '../state/leagueState.js?v=8a835a73';
+import { marketFormat } from '../engines/trade.js?v=e32b4080';
+import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
+import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=74cd6cf2';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=f00e7387';
+import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=631f638c';
+import { pollEspnDraft } from '../adapters/espn.js?v=02822161';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=f58727e8';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.

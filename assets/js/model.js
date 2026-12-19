@@ -1,11 +1,11 @@
 // Shared data for the Phase 2 tabs: the player list, rest-of-season projections and market values, loaded once per
 // page and retried after a failure; and the value table for the synced league (or default settings), cached until the
 // league or the data changes. Views read league data only from the saved LeagueState.
-import { loadIndex } from './adapters/players.js';
-import { load } from './state/leagueState.js';
-import { buildValueTable } from './engines/trade.js';
-import { DEFAULT_SETTINGS } from './engines/vorp.js';
-import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL } from './config.js';
+import { loadIndex } from './adapters/players.js?v=4a849f44';
+import { load } from './state/leagueState.js?v=8a835a73';
+import { buildValueTable } from './engines/trade.js?v=e32b4080';
+import { DEFAULT_SETTINGS } from './engines/vorp.js?v=eac972b8';
+import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL } from './config.js?v=33144484';
 
 const cache = {};
 function once(key, f) { return (cache[key] ||= f().catch(e => { delete cache[key]; throw e; })); }
