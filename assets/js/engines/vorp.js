@@ -10,6 +10,10 @@
 // 3. VORP = projected points - baseline. Only players who win a start can be above zero, so the count of positive
 //    VORP is at most numTeams x starters, inside the draftable pool numTeams x (starters + bench).
 
+// nflverse team codes (ROS model, kdst.json) vs this site's (Sleeper DST ids): only the Rams differ
+const SITE_TEAM = { LA: 'LAR' };
+const NFLVERSE_TEAM = { LAR: 'LA' };
+
 export const DEFAULT_SETTINGS = {
   // used when no league is synced: a common 12-team PPR league
   numTeams: 12,
@@ -116,17 +120,19 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail: p.avail, ppg: perGame * p.avail, weekly, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros' };
     }
   }
+  const kdstOk = kdst && kdst.teams && kdst.season === (state?.season ?? ros?.season) && inSeason;
   const kd = kdstStats(state);
-  for (const [id, r] of Object.entries(kd.rates)) {
+  // league-starts rates only without the Schedule Edge file: with it, a kicker who was started and then cut would
+  // linger at his old average (Gemini, Dec 19)
+  if (!kdstOk) for (const [id, r] of Object.entries(kd.rates)) {
     const team = r && state.players[id]?.pos === 'DST' ? id : (state.players[id]?.nflTeam || nflTeamOf(id));
-    const g = teamGames[team];   // a team's remaining games, from any of its players in the ROS model
+    const g = teamGames[team] || teamGames[NFLVERSE_TEAM[team]];   // a team's remaining games, from any of its players in the ROS model
     const weekly = Object.fromEntries(weeks.map(w => [w, !g || g.has(w) ? r.perGame : 0]));
     players[id] = { id, pos: state.players[id].pos, nflTeam: team, perGame: r.perGame, avail: 1, ppg: r.perGame, weekly, ros: sum(Object.values(weekly)), range: null, source: 'starts', starts: r.starts };
   }
   // Schedule Edge K / D/ST projections (data/kdst.json, scripts/build_kdst.py) for every team, when they're for this
   // season: each team's defense (Sleeper id = the team) and its current kicker, week by week (0 on a bye). They replace
   // the league-starts rates above. Standard scoring. A week the file doesn't cover uses the team's average projection.
-  const kdstOk = kdst && kdst.teams && kdst.season === (state?.season ?? ros?.season) && inSeason;
   if (kdstOk) {
     const covered = new Set((kdst.weeks || []).map(Number));
     const put = (id, pos, team, byWeek) => {
@@ -136,7 +142,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       const weekly = Object.fromEntries(weeks.map(w => [w, covered.has(w) ? (Number.isFinite(Number(byWeek[w])) ? Number(byWeek[w]) : 0) : avg]));
       players[id] = { id, pos, nflTeam: team, perGame: avg, avail: 1, ppg: avg, weekly, ros: sum(Object.values(weekly)), range: null, source: 'schedule-edge' };
     };
-    for (const [team, t] of Object.entries(kdst.teams)) { put(team, 'DST', team, t.dst || {}); put(t.kicker, 'K', team, t.k || {}); }
+    for (const [team0, t] of Object.entries(kdst.teams)) { const team = SITE_TEAM[team0] || team0; put(team, 'DST', team, t.dst || {}); put(t.kicker, 'K', team, t.k || {}); }
   }
   // Without them: kickers and defenses are streamed, so a free agent at either is about an average start, and their
   // replacement level is the league's average points per start at the position over the remaining weeks (only players

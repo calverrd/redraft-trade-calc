@@ -114,3 +114,12 @@ free-agent kickers and defenses are rarely started. Now:
   streaming baseline, streamers filled with free agents only, no league); browser 130 (K and DST streamers filled);
   live gate: K / DST streamers listed when the league starts them. Break tests: season check removed (1 fail); the
   file ignored (7 fails).
+
+Gemini review of this addition (Dec 19): not confirmed, four findings, all fixed:
+| Finding | Fix | Test (fails on the old code) |
+| --- | --- | --- |
+| Rams: nflverse "LA" vs this site's "LAR" made a second, unowned Rams defense (a rostered DST could show as a free agent) | build_kdst.py keys the output with the site's ids (LA -> LAR); vorp.js maps too, and finds the Rams' remaining games under either code | test_build_kdst.py; check_phase3 (file written with LA -> one LAR) |
+| With kdst.json, kickers started earlier and since cut kept their league-starts projection | league-starts rates only when kdst.json isn't used | check_phase3 |
+| Kicker name fallback could match a retired kicker | name match only among kickers on that team | test_build_kdst.py (a same-name kicker with no team is never matched) |
+| Live check would fail after the last fantasy week | skipped when no week is left | live-gate dry run |
+Real rebuild: 32 teams, LAR present, all 32 kickers matched; the chart has one Rams defense.

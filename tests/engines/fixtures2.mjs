@@ -59,10 +59,11 @@ export function usageJson({ through = 13 } = {}) {
 
 /** A kdst.json (scripts/build_kdst.py's format) for the made-up league: every team's defense and one kicker (the first
  *  made-up K on that team), weeks asof+1..18 except the BYE_TEAM's week 16. */
-export function kdstJson({ asof = 14, season = 2026 } = {}) {
+export function kdstJson({ asof = 14, season = 2026, lafix = false } = {}) {
   const teams = {};
-  TEAMS.forEach((tm, j) => {
-    const kid = (() => { for (let i = 7; i < 400; i += 8) if (TEAMS[i % 32] === tm) return String(1001 + i); return null; })();
+  TEAMS.forEach((tm0, j) => {
+    const tm = tm0 === 'LAR' && lafix ? 'LA' : tm0;   // lafix: write the Rams the way nflverse does
+    const kid = (() => { for (let i = 7; i < 400; i += 8) if (TEAMS[i % 32] === tm0) return String(1001 + i); return null; })();
     const t = { kicker: kid, kName: `K ${tm}`, k: {}, dst: {}, src: {} };
     for (let w = asof + 1; w <= 18; w++) {
       if (tm === BYE_TEAM && w === 16) continue;

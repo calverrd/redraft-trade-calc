@@ -91,7 +91,7 @@ function report(label, state, warnings, leftOutRaw = []) {
       ['phase 3: no rostered or IR player is a free agent or listed on Waivers', fa.every(r => !taken.has(r.id)) && listed.every(id => !taken.has(id)), ''],
       ['phase 3: Buy / Sell scores are numbers and the boards sort cleanly', !!USAGE && ms.scored.length > 0 && nums.every(Number.isFinite)
         && ms.buy.every((x, i) => i === 0 || ms.buy[i - 1].valueGap >= x.valueGap) && ms.sell.every((x, i) => i === 0 || ms.sell[i - 1].valueGap <= x.valueGap), USAGE ? '' : 'no usage.json'],
-      ['phase 3: K / DST streamers are listed in a league that starts them (Schedule Edge projections)', !t.proj.kdst || !state.settings.starterSlots.some(x => x.count > 0 && (x.eligible.includes('K') || x.eligible.includes('DST')))
+      ['phase 3: K / DST streamers are listed in a league that starts them (Schedule Edge projections)', !t.proj.kdst || !t.proj.nextWeek || !state.settings.starterSlots.some(x => x.count > 0 && (x.eligible.includes('K') || x.eligible.includes('DST')))
         || wb.some(b => b.streamers.K.length + b.streamers.DST.length > 0), t.proj.kdst ? '' : 'no kdst.json for this season'],
       ['phase 3: FAAB bids within 0-100% of the remaining budget', wb.every(b => b.bids.every(x => b.faab ? x.pct >= 0 && x.pct <= 100 && x.dollars <= b.remaining : x.pct === null)), '']);
   } catch (e) { checks.push(['phase 2/3: engines ran', false, e.message]); }

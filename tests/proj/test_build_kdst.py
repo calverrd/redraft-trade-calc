@@ -38,7 +38,8 @@ def build(raw, weeks_played=3, last=5, teams=TEAMS, bye=("KC", 5)):
              "k_cols": ["w", "tm", "opp", "f0", "f20", "f30", "f40", "f50", "f60", "fmiss", "xpm", "xpmiss", "fgyd"], "k": krows,
              "def": {"cols": ["w", "tm", "opp", "pa", "ya", "sack", "int", "fr", "ff", "dtd", "sfty", "blk", "d2pt", "sttd", "stfr", "stff"], "rows": [r[:16] for r in drows]}}
     sp = os.path.join(raw, "stats.json"); json.dump(stats, open(sp, "w"))
-    pl = {"p": {"9001": ["Kicker GB", "K", "GB", None, None, "00-KGB"], "9002": ["Kicker NYG", "K", "NYG", None, None, None]}}   # gsis match; name match
+    pl = {"p": {"9001": ["Kicker GB", "K", "GB", None, None, "00-KGB"], "9002": ["Kicker NYG", "K", "NYG", None, None, None],   # gsis match; name match
+                "9003": ["Kicker NYG", "K", "", None, None, None]}}   # a retired kicker with the same name: no team, never matched
     pp = os.path.join(raw, "players.json"); json.dump(pl, open(pp, "w"))
     return sp, pp
 
@@ -53,6 +54,7 @@ code, log = run(raw, sp, out, pp)
 ok(code == 0 and os.path.exists(out), "builds" + ("" if code == 0 else f": {log[-300:]}"))
 d = json.load(open(out))
 ok(d["weeks"] == [4, 5] and d["season"] == 2026, "projects the weeks left (4 and 5)")
+ok("LAR" in d["teams"] and "LA" not in d["teams"], "the Rams are keyed LAR (this site's id), not nflverse's LA")
 ok(len(d["teams"]) == 32 and all(isinstance(v, float) or isinstance(v, int) for t in d["teams"].values() for v in list(t["k"].values()) + list(t["dst"].values())), "32 teams, numbers only")
 ok("5" not in d["teams"]["KC"]["dst"] and "4" in d["teams"]["KC"]["dst"], "a bye week has no projection")
 ok(d["teams"]["DAL"]["src"]["4"] == "line" and d["teams"]["DAL"]["src"]["5"] == "est", "posted line in week 4, estimated from past lines in week 5")

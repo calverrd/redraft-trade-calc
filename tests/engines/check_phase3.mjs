@@ -119,7 +119,7 @@ const usage = usageJson();
   ok(bye.weekly[16] === 0 && bye.weekly[15] > 0 && Math.abs(bye.ros - bye.weekly[15] - bye.weekly[17]) < 1e-9, 'a bye week projects 0; ROS = the sum of the weeks');
   ok(Object.keys(proj.kdstReplacement).length === 0, 'with every team projected, the usual replacement level applies (no league-average override)');
   const v = computeVorp(proj, state.settings);
-  ok(Object.values(v.vorp).every(Number.isFinite) && v.baseline.DST > 0 && v.baseline.K > 0, 'K / DST baselines, all numbers');
+  ok(Object.values(v.vorp).every(Number.isFinite) && v.baseline.DST > 0 && v.baseline.K >= 0, 'K / DST baselines, all numbers (the made-up data has only 4 kickers, fewer than the 10 K starts)');
   const dd = v.demand.DST, dpool = Object.values(proj.players).filter(p => p.pos === 'DST');
   const stream = proj.weeks.reduce((a, w) => a + dpool.map(p => p.weekly[w] || 0).sort((x, y) => y - x)[dd], 0);
   ok(v.baseline.DST >= stream - 1e-9 && dd === state.settings.numTeams, 'DST replacement = streaming: each week\'s (starts + 1)-th best defense, summed');
@@ -133,6 +133,14 @@ const usage = usageJson();
   ok(b.streamers.K.length > 0 && b.streamers.DST.length > 0, 'K and DST streamers are filled');
   ok([...b.streamers.K, ...b.streamers.DST].every(x => !taken.has(x.r.id) && x.next > 0) && b.streamers.DST.every((x, i) => i === 0 || b.streamers.DST[i - 1].next >= x.next), 'K / DST streamers: free agents only, sorted by next week');
   ok(t2.rows.filter(r => r.pos === 'DST').length === 32 && t2.rows.every(r => Number.isFinite(r.value)), 'all 32 defenses in the value table, no NaN');
+  // the Rams: written "LA" (nflverse) or "LAR" (this site), it's one defense, LAR, owned by whoever rosters LAR
+  const la = buildProjections({ ros: rosJson(), settings: state.settings, state, kdst: kdstJson({ lafix: true }) });
+  ok(la.players.LAR?.source === 'schedule-edge' && !la.players.LA, 'Rams defense keyed LAR even if the file says LA');
+  // a kicker started earlier and since cut: with the Schedule Edge file he's not projected from his old starts
+  const cutK = Object.entries(state.players).find(([id, p]) => p.pos === 'K' && !Object.values(kd.teams).some(t => t.kicker === id));
+  const withFile = buildProjections({ ros: rosJson(), settings: state.settings, state, kdst: kd });
+  const withoutFile = buildProjections({ ros: rosJson(), settings: state.settings, state });
+  ok(cutK && withoutFile.players[cutK[0]]?.source === 'starts' && !withFile.players[cutK[0]], 'with kdst.json, a kicker who is no team\'s current kicker gets no projection from old starts');
   const noLeague = buildValueTable({ ros: rosJson(), values: valuesJson(), names: id => index.player(id), settings: DEFAULT_SETTINGS, kdst: kd });
   ok(noLeague.rows.some(r => r.pos === 'K') && noLeague.rows.some(r => r.pos === 'DST'), 'no league synced: kickers and defenses still in the chart');
 }

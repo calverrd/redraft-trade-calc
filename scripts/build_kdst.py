@@ -14,7 +14,7 @@ Implied team totals come from the posted betting line in nflverse's schedule (bu
 line yet, from each team's last 6 posted lines ("est"). Backtested there on 2023-2025; graded live there by kdst_log.py.
 
 Each team's kicker = the kicker who kicked for it in its latest game (nflverse weekly stats), as a Sleeper id: from
-DynastyProcess's id table, else this site's data/players.json (its gsis id, then a unique kicker name). A team whose
+DynastyProcess's id table, else this site's data/players.json (its gsis id, then a unique kicker name on that team). A team whose
 kicker can't be matched still gets its D/ST and its K number (kicker null).
 Writes nothing and exits 1 if fewer than MIN_TEAMS teams get a projection for the first remaining week; exits 0 with
 nothing written when no regular-season week is left.
@@ -33,6 +33,9 @@ PLAYERS = sys.argv[4] if len(sys.argv) > 4 else None
 HERE = os.path.dirname(os.path.abspath(__file__))
 MIN_TEAMS = 28   # a normal week has 26-32 teams playing (byes); well under that = a bad build
 TEAM = {"OAK": "LV", "LVR": "LV", "SD": "LAC", "SDG": "LAC", "STL": "LA", "LAR": "LA", "JAC": "JAX", "WSH": "WAS"}
+# nflverse calls the Rams "LA"; this site (Sleeper's DST ids, players.json, the ESPN adapter) uses "LAR". The output is
+# keyed by the site's team ids (Gemini, Dec 19: an "LA" key made a second, unowned Rams defense).
+SITE_TEAM = {"LA": "LAR"}
 
 
 def main():
@@ -62,7 +65,8 @@ def main():
         if not o:
             continue
         weeks.append(w)
-        for tm, (k, dst, src) in o.items():
+        for tm0, (k, dst, src) in o.items():
+            tm = SITE_TEAM.get(tm0, tm0)
             t = teams.setdefault(tm, {"kicker": None, "k": {}, "dst": {}, "src": {}})
             if k is not None:
                 t["k"][str(w)] = k
@@ -81,7 +85,7 @@ def main():
     att = sum(pd.to_numeric(kk[c], errors="coerce").fillna(0) for c in ("fg_att", "pat_att") if c in kk.columns)
     kk = kk[att > 0]
     team_col = "team" if "team" in kk.columns else "recent_team"
-    kk["tm"] = kk[team_col].replace(TEAM)
+    kk["tm"] = kk[team_col].replace(TEAM).replace(SITE_TEAM)
     latest = kk.sort_values("week").groupby("tm").tail(1)
     ids = pd.read_csv(os.path.join(RAW, "db_playerids.csv"), low_memory=False, dtype=str).dropna(subset=["gsis_id", "sleeper_id"])
     sl = dict(zip(ids.gsis_id, ids.sleeper_id.str.replace(r"\.0$", "", regex=True)))
@@ -93,14 +97,15 @@ def main():
                 continue
             if row[5]:
                 by_gsis[row[5]] = sid
-            by_name.setdefault(row[0].lower(), []).append(sid)
+            if row[2]:   # name fallback: kickers on a team only, keyed with it (retired kickers keep no team)
+                by_name.setdefault((row[0].lower(), row[2]), []).append(sid)
     matched = 0
     for r in latest.itertuples(index=False):
         t = teams.get(r.tm)
         if t is None:
             continue
         name = getattr(r, "player_display_name", None) or getattr(r, "player_name", "") or ""
-        cands = by_name.get(name.lower(), [])
+        cands = by_name.get((name.lower(), r.tm), [])
         t["kicker"] = sl.get(r.player_id) or by_gsis.get(r.player_id) or (cands[0] if len(cands) == 1 else None)
         t["kName"] = name
         matched += t["kicker"] is not None
