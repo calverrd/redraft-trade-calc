@@ -14,7 +14,11 @@ export const DEFAULT_RULES = {
   waiverRound: 10,      // undrafted players count as drafted in this round
   firstRoundRule: 'B',  // A: no keeper can cost a 1st; B: only Round 1 draftees can't be kept (cost would be round 0)
   dropReset: true,      // a drafted player dropped and picked up again costs like a waiver add
-  dollarIncrease: 5     // auction leagues: a kept player costs his price plus this (the spec's example)
+  dollarIncrease: 5,    // auction leagues: a kept player costs his price plus this (the spec's example; owner's auction league, Dec 19)
+  // auction leagues: what an undrafted (waiver) player costs to keep his first year, then + dollarIncrease a year.
+  // The owner's auction keeper league (Dec 19): $15 at every position except RB, $20 for an RB
+  waiverDollars: 15,
+  waiverDollarsRB: 20
 };
 export const VALUE_BLEND = { y1: { r: 0.6, d: 0.4 }, y2: { r: 0.35, d: 0.65 } };
 export const SCORE_Y2 = 0.5;   // keeper score = S1 + 0.5 S2 (the prototype's)
@@ -38,9 +42,12 @@ export function costSeq(R, kept, rules) {
 }
 
 /** Auction: dollars [price + inc, price + 2 inc, ...]; an undrafted player starts from the minimum bid. */
-export function dollarSeq(clock, kept, rules, minBid) {
+export function dollarSeq(clock, kept, rules, minBid, pos = '') {
   const yrs = Math.max(0, rules.maxKeepYears - kept), seq = [];
-  let c = (clock.amount != null && clock.source !== 'reset' ? clock.amount : minBid) + rules.dollarIncrease;
+  // a drafted player: his price + the increase; a waiver add (or a dropped and re-added player): the league's waiver
+  // keeper price, RBs their own (rules without one, e.g. older saved rules: the minimum bid + the increase, as before)
+  const wv = pos === 'RB' ? rules.waiverDollarsRB : rules.waiverDollars;
+  let c = clock.amount != null && clock.source !== 'reset' ? clock.amount + rules.dollarIncrease : (Number.isFinite(wv) ? wv : minBid + rules.dollarIncrease);
   for (let y = 0; y < yrs; y++) { seq.push(c); c += rules.dollarIncrease; }
   return seq;
 }
@@ -152,7 +159,7 @@ export function buildKeeperCtx({ state, values, format, names = () => null, rule
   // every number within its range, whatever was typed (Gemini, Dec 19): a bad value falls back to the default
   const clamp = (k, lo, hi) => { const v = Math.round(Number(rules[k])); rules[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : DEFAULT_RULES[k]; };
   rules.maxKeepYears = Math.min(2, Math.max(1, Number(rules.maxKeepYears) || 2));   // values only reach two years out
-  clamp('waiverRound', 1, 30); clamp('minRoundCost', 1, 30); clamp('dollarIncrease', 0, 50);
+  clamp('waiverRound', 1, 30); clamp('minRoundCost', 1, 30); clamp('dollarIncrease', 0, 50); clamp('waiverDollars', 1, 200); clamp('waiverDollarsRB', 1, 200);
   if (rules.K != null) { const k = Math.round(Number(rules.K)); rules.K = Number.isFinite(k) && k >= 1 ? Math.min(10, k) : null; }
   if (!['A', 'B'].includes(rules.firstRoundRule)) rules.firstRoundRule = DEFAULT_RULES.firstRoundRule;
   const N = state.settings.numTeams || state.teams.length;
@@ -202,7 +209,7 @@ export function buildKeeperCtx({ state, values, format, names = () => null, rule
     if (seqCache.has(pid)) return seqCache.get(pid);
     let c = clocks.get(pid);
     if (!c) { c = baseClock(pid, hist, rules); clocks.set(pid, c); }
-    const s = auction ? dollarSeq(c, c.kept, rules, state.settings.auction?.minBid ?? 1) : costSeq(c.R, c.kept, rules);
+    const s = auction ? dollarSeq(c, c.kept, rules, state.settings.auction?.minBid ?? 1, state.players[pid]?.pos || '') : costSeq(c.R, c.kept, rules);
     seqCache.set(pid, s); return s;
   };
   return { N, T, K, rules, auction, vpd, byId, universe, teams, teamSlot, standRank, owned, nextSeason, clocks, seqOf, locks, hasHistory: !!hist };

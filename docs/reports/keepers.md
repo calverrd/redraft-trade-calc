@@ -47,3 +47,20 @@ example), value per dollar = the draftable pool's next-year value / every team's
   aren't ported; the Trade Calc keeps its own keeper surplus (one year, market value) for now. Using this engine's
   keeper score there is the natural next step.
 - TE-premium FantasyCalc files (the prototype's te+ / te++) aren't cached; TEP leagues use the plain format.
+
+## Dec 19 (later): the owner's league rules
+
+The owner described both keeper leagues: a Sleeper snake league (3 keepers; one round earlier each year kept; never
+later than a 9th; waiver adds cost a 9th; Round 1 draftees can't be kept; two seasons max) and an ESPN auction league
+($200; 2 keepers; price + $5 a year; waiver adds cost $15, RBs $20; two seasons max). Keeper counts already come from
+each league's settings (3 and 2, live check), and the snake rules were already the defaults (a waiver add counts as
+drafted in round 10, so he costs a 9th).
+
+| Change | Where | Test (fails on the old code) |
+| --- | --- | --- |
+| Auction waiver adds (and dropped / re-added players) cost `waiverDollars` $15 to keep, an RB `waiverDollarsRB` $20, then + $5 a year (was the minimum bid + $5). Both are new rules in the Keepers tab's editor, clamped $1-200 | `engines/keeper.js` `DEFAULT_RULES`, `dollarSeq` (gets the player's position), `views/keepers.js` | Keepers: $15 / $20 sequences, reset = waiver price, no price set = the old rule, clamps, and on the board an undrafted RB $20 / others $15 (board test: 1 fail without the position) |
+| The Trade Calc's keeper surplus used its own simpler rule (undrafted = the last round, no 9th-round cap, 1st-rounders keepable, auction undrafted = $6, no years limit). It now uses the Keepers tab's league rules with the calc's own step setting: waiver adds a 9th / $15 / RB $20, never later than a 9th, Round 1 draftees and players kept twice have no keeper value | `engines/trade.js` `keeperCost`, `keeperSurplus` | Phase 2: 1st-rounder not keepable, undrafted = a 9th, late picks capped at a 9th, no surplus when not keepable (1 fail), auction $15 / $20, kept twice not keepable |
+
+Checked: the live check on the real Sleeper keeper league passes locally (3 per team, crunch 6, rental sellers 5). The
+ESPN league can't be reached from this workspace (ESPN isn't on its allowed list), so the auction league is checked by
+the live gate on GitHub after the push.

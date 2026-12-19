@@ -42,7 +42,7 @@ export async function render(el) {
     const kids = [];
     kids.push(h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' },
       `${ctx.nextSeason} keepers: ${ctx.K} per team. `,
-      ctx.auction ? `A kept player costs his price plus $${ctx.rules.dollarIncrease} a year. ` : `A kept player costs one round earlier than he was drafted (never later than Rd ${ctx.rules.minRoundCost}; waiver adds count as Rd ${ctx.rules.waiverRound}). `,
+      ctx.auction ? `A kept player costs his price plus $${ctx.rules.dollarIncrease} a year; a waiver add costs $${ctx.rules.waiverDollars} (an RB $${ctx.rules.waiverDollarsRB}), then plus $${ctx.rules.dollarIncrease}. ` : `A kept player costs one round earlier than he was drafted (never later than Rd ${ctx.rules.minRoundCost}; waiver adds count as Rd ${ctx.rules.waiverRound}). `,
       `Up to ${ctx.rules.maxKeepYears} year${ctx.rules.maxKeepYears > 1 ? 's' : ''}.`,
       !ctx.hasHistory ? " This league's draft isn't available, so every player counts as a waiver add."
         : state.platform === 'espn' ? " ESPN's league data has this season's draft only: years already kept count from this season, and drops / re-adds aren't known." : ''));
@@ -115,6 +115,8 @@ export async function render(el) {
       h('div', { class: 'mt-2 grid gap-2 max-w-md' },
         num('K', 'Keepers per team', 1, 10), num('maxKeepYears', 'Years a player can be kept (1-2)', 1, 2),
         ctx.auction ? num('dollarIncrease', 'Price increase per year kept ($)', 0, 50) : null,
+        ctx.auction ? num('waiverDollars', 'Waiver add keeper price ($)', 1, 200) : null,
+        ctx.auction ? num('waiverDollarsRB', 'Waiver add keeper price, RB ($)', 1, 200) : null,
         ctx.auction ? null : num('waiverRound', 'Waiver adds count as drafted in round', 1, 30),
         ctx.auction ? null : num('minRoundCost', 'Latest round a keeper can cost', 1, 30),
         ctx.auction ? null : h('label', { class: 'flex items-center justify-between gap-3' }, 'First round', fr),

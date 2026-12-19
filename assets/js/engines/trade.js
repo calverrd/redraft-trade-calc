@@ -6,6 +6,7 @@
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
 import { buildProjections, computeVorp, totalRosterSpots } from './vorp.js';
 import { rosLineupPoints } from './lineup.js';
+import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound } from './keeper.js';
 
 // Blend weight on the market value (the rest goes to scaled VORP). 0.5 is an even split chosen as the starting point:
 // FantasyCalc is what other managers will pay, VORP is what the player is projected to add to a lineup, and neither
@@ -127,14 +128,26 @@ export function nextYearPicks(state, rounds) {
   return out;
 }
 
-/** A player's keeper cost for next season: the round he was drafted (or kept) in this season plus the rule's offset
- *  (never before round 1); undrafted players cost the last round. Auction: his price plus the rule's increase;
- *  undrafted players cost the minimum bid plus the increase. */
-export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction }) {
+/** A player's keeper cost for next season. The Trade Calc's own setting decides the step (rule.roundOffset, default one
+ *  round earlier; rule.dollarIncrease, default +$5); the rest is the Keepers tab's league rules (engines/keeper.js
+ *  DEFAULT_RULES: the owner's two keeper leagues, Dec 19): a snake keeper never costs later than round minRoundCost (9),
+ *  an undrafted (waiver) player counts as drafted in waiverRound (10), so he costs a 9th; Round 1 draftees can't be kept;
+ *  an auction waiver add costs waiverDollars ($15; an RB waiverDollarsRB, $20); a player already kept maxKeepYears
+ *  times can't be kept again (keeper history, where the league has it). keepable false = no keeper value. */
+export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction, rules = KEEPER_LEAGUE_RULES }) {
   const pick = state?.draft?.picks?.find(p => p.playerId === id);
-  if (auction) return { costType: 'dollars', cost: (pick ? pick.amount : (state?.settings?.auction?.minBid ?? 1)) + rule.dollarIncrease, drafted: !!pick };
-  const last = state?.draft?.rounds || 15;
-  return { costType: 'round', cost: pick ? Math.min(last, Math.max(1, pick.round + rule.roundOffset)) : last, drafted: !!pick };
+  const hist = state?.keeperHistory || null;
+  const clock = hist ? baseClock(id, hist, rules)
+    : pick ? { R: pick.round, kept: 0, source: 'drafted', amount: pick.amount ?? null } : { R: rules.waiverRound, kept: 0, source: 'waiver', amount: null };
+  const drafted = clock.source !== 'waiver' && clock.source !== 'reset';
+  const yearsLeft = clock.kept < rules.maxKeepYears;
+  if (auction) {
+    const pos = state?.players?.[id]?.pos || '';
+    const cost = drafted && clock.amount != null ? clock.amount + rule.dollarIncrease : (pos === 'RB' ? rules.waiverDollarsRB : rules.waiverDollars);
+    return { costType: 'dollars', cost, drafted: !!pick, keepable: yearsLeft };
+  }
+  const cost = Math.max(1, Math.min(clock.R + rule.roundOffset, rules.minRoundCost));
+  return { costType: 'round', cost, drafted: !!pick, keepable: yearsLeft && legalRound(clock.R + rule.roundOffset, rules) };
 }
 
 /** Keeper surplus: next year's market value minus what keeping him costs, discounted for the year's wait; never below
@@ -145,7 +158,7 @@ export function keeperSurplus({ id, table, state, settings, vals, vpd, rule, dis
   const c = keeperCost({ id, state, rule, auction });
   const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
   const costValue = auction ? c.cost * vpd : at(vals, pickRank(c.cost, slot ?? (n + 1) / 2, n, k));
-  return { ...c, value: Math.max(0, m - costValue) * (1 - discount), costValue };
+  return { ...c, value: c.keepable === false ? 0 : Math.max(0, m - costValue) * (1 - discount), costValue };
 }
 
 // ---------- evaluating a trade ----------

@@ -25,7 +25,11 @@ ok(baseClock('a', hist, R).R === 4 && baseClock('a', hist, R).kept === 1 && base
 ok(baseClock('b', hist, R).R === R.waiverRound && baseClock('b', hist, R).source === 'reset' && baseClock('b', hist, { ...R, dropReset: false }).R === 3, 'clock: dropped and re-added = waiver cost (unless the league turns that off)');
 ok(baseClock('z', hist, R).source === 'waiver' && baseClock('z', null, R).R === 10, 'clock: not in the draft = waiver add');
 ok(dollarSeq({ amount: 30, source: 'drafted' }, 0, R, 1).join() === '35,40' && dollarSeq({ amount: 30, source: 'kept1' }, 1, R, 1).join() === '35', 'auction: price + $5 a year');
-ok(dollarSeq({ amount: null, source: 'waiver' }, 0, R, 1).join() === '6,11', 'auction: a waiver add starts from the minimum bid');
+// owner's auction league (Dec 19): a waiver add costs $15 to keep ($20 for an RB), then + $5
+ok(dollarSeq({ amount: null, source: 'waiver' }, 0, R, 1, 'WR').join() === '15,20' && dollarSeq({ amount: null, source: 'waiver' }, 0, R, 1, 'RB').join() === '20,25', 'auction: a waiver add costs $15 to keep, an RB $20, then + $5');
+ok(dollarSeq({ amount: 3, source: 'reset' }, 0, R, 1, 'QB').join() === '15,20' && dollarSeq({ amount: 3, source: 'drafted' }, 0, R, 1, 'RB').join() === '8,13', 'auction: dropped and re-added = waiver price; a $3 draftee costs $8 (no waiver price)');
+ok(dollarSeq({ amount: null, source: 'waiver' }, 0, { ...R, waiverDollars: undefined, waiverDollarsRB: undefined }, 1, 'WR').join() === '6,11', 'auction: no waiver price set: the minimum bid + $5, as before');
+ok(costSeq(R.waiverRound, 0, R)[0] === 9, "snake: a waiver add costs a 9th (owner's snake league, Dec 19)");
 ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 2 runs backwards');
 
 // ---------- a small hand-built league ----------
@@ -104,6 +108,14 @@ ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 
   ok(odd.K === 1 && odd.rules.dollarIncrease === 0 && odd.rules.waiverRound === 30 && odd.rules.minRoundCost === DEFAULT_RULES.minRoundCost && odd.rules.firstRoundRule === 'B', 'typed rules are clamped (K 0 -> the league\'s 1, $-50 -> $0, Rd 99 -> 30, junk -> default)', JSON.stringify([odd.K, odd.rules]));
   const oddA = buildKeeperCtx({ state: auc, values, format, names: id => index.player(id), rules: { dollarIncrease: -50 } });
   ok(oddA.seqOf(first).every(c => c >= 40), 'auction: a negative increase can\'t make keepers cheaper than their price');
+  { // on the board: an undrafted RB on a team costs $20 to keep, any other undrafted player $15
+    const ctxA = buildKeeperCtx({ state: auc, values, format, names: id => index.player(id) });
+    const rostered = auc.teams.flatMap(t => t.roster), wv = rostered.filter(id => { ctxA.seqOf(id); const c = ctxA.clocks.get(id); return c && c.source === 'waiver'; });
+    const rb = wv.find(id => auc.players[id]?.pos === 'RB'), wr = wv.find(id => auc.players[id] && auc.players[id].pos !== 'RB');
+    ok(rb && wr && ctxA.seqOf(rb)[0] === 20 && ctxA.seqOf(wr)[0] === 15, 'auction board: undrafted RB $20, others $15', `${rb}:${rb && ctxA.seqOf(rb)} ${wr}:${wr && ctxA.seqOf(wr)}`);
+  }
+  const oddW = buildKeeperCtx({ state: auc, values, format, names: id => index.player(id), rules: { waiverDollars: -5, waiverDollarsRB: 'x' } });
+  ok(oddW.rules.waiverDollars === 1 && oddW.rules.waiverDollarsRB === DEFAULT_RULES.waiverDollarsRB, 'auction: typed waiver prices clamped ($1 at least; not a number = the default)');
   const noVals = buildKeeperCtx({ state, values: null, format, names: id => index.player(id) });
   ok([...solve(noVals).values.values()].every(v => v.score === 0), 'no values file: every score 0, no NaN');
 }

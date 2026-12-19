@@ -145,12 +145,21 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const traded = own.find(p => p.round === 2 && p.originalTeamId === '3');
   ok(own.length === 150 && traded.ownerTeamId === '5' && own.filter(p => p.ownerTeamId === '5').length === 16 && own.filter(p => p.ownerTeamId === '3').length === 14, "next year's picks: the traded 2027 2nd belongs to team 5");
   const first = state.draft.picks.find(p => p.round === 1);
-  ok(keeperCost({ id: first.playerId, state }).cost === 1 && keeperCost({ id: first.playerId, state, rule: { roundOffset: 0 } }).cost === 1, 'keeper cost never earlier than round 1');
+  // the league rules from the Keepers tab (owner's leagues, Dec 19): a 1st-round draftee can't be kept (one round earlier
+  // would be round 0); kept in the same round he can
+  ok(keeperCost({ id: first.playerId, state }).keepable === false && keeperCost({ id: first.playerId, state, rule: { roundOffset: 0 } }).cost === 1 && keeperCost({ id: first.playerId, state, rule: { roundOffset: 0 } }).keepable, 'a 1st-round draftee can\'t be kept (round 0); same-round rule: a 1st');
   const r2 = state.draft.picks.find(p => p.round === 2);
-  ok(keeperCost({ id: r2.playerId, state }).cost === 1 && keeperCost({ id: r2.playerId, state, rule: { roundOffset: 0 } }).cost === 2, 'keeper cost: drafted round + offset (default -1, the spec\'s example)');
-  ok(keeperCost({ id: 'nobody', state }).cost === state.draft.rounds && keeperCost({ id: 'nobody', state }).drafted === false, 'an undrafted player costs the last round');
+  const noHist = { ...state, keeperHistory: undefined };   // the round math alone (the fixture league's history can reset or retire a player)
+  ok(keeperCost({ id: r2.playerId, state: noHist }).cost === 1 && keeperCost({ id: r2.playerId, state: noHist, rule: { roundOffset: 0 } }).cost === 2, 'keeper cost: drafted round + offset (default -1, the spec\'s example)');
+  ok(keeperCost({ id: 'nobody', state }).cost === 9 && keeperCost({ id: 'nobody', state }).drafted === false, 'an undrafted (waiver) player costs a 9th');
+  const late = state.draft.picks.find(p => p.round >= 12);
+  ok(!late || keeperCost({ id: late.playerId, state }).cost === 9, 'a late-round draftee costs no later than a 9th');
+  ok(keeperSurplus({ id: first.playerId, table, state, settings, vals: nextYearValues(table), vpd: 1, rule: KEEPER_RULE_DEFAULT }).value === 0, 'no keeper surplus for a player who can\'t be kept');
   const auc = { draft: { picks: [{ playerId: 'x', round: 1, amount: 30 }] }, settings: { auction: { minBid: 1 } } };
-  ok(keeperCost({ id: 'x', state: auc, auction: true }).cost === 35 && keeperCost({ id: 'y', state: auc, auction: true }).cost === 6, 'auction keeper cost: price + $5 (the spec\'s example); undrafted: min bid + $5');
+  auc.players = { y: { pos: 'WR' }, z: { pos: 'RB' } };
+  ok(keeperCost({ id: 'x', state: auc, auction: true }).cost === 35 && keeperCost({ id: 'y', state: auc, auction: true }).cost === 15 && keeperCost({ id: 'z', state: auc, auction: true }).cost === 20, 'auction keeper cost: price + $5; a waiver add $15, an RB $20 (owner\'s league)');
+  const hist = { ...auc, keeperHistory: { players: { x: { round: 1, amount: 30, kept: 2, reset: false } } } };
+  ok(keeperCost({ id: 'x', state: hist, auction: true }).keepable === false, 'a player already kept twice can\'t be kept again');
   ok(KEEPER_RULE_DEFAULT.roundOffset === -1 && KEEPER_RULE_DEFAULT.dollarIncrease === 5, 'keeper rule defaults documented');
   const nv = nextYearValues(table), vpd = valuePerDollar({ vals: nv, settings, state });
   ok(Number.isFinite(vpd) && vpd > 0 && near(dollarValue({ dollars: 10, vpd, discount: 0.2 }), 10 * vpd * 0.8), 'auction dollars: value per dollar x amount, discounted');
