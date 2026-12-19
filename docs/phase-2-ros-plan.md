@@ -55,6 +55,25 @@ numbers or derived data go in this public repo; only general principles that are
 - **League scoring changes everything.** A single unusual scoring rule (points per carry, 6-point passing TDs, TE
   premium) can make a different player the best value.
 
+**Ryan Heath** (Fantasy Points; subscriber article, principles only):
+- Judges players by **points against expected points** (FPG vs XFP/G): a player scoring far above his expected points
+  is due to fall back, one far below is due to rise. The model's expected-stat inputs (ffopportunity) do this.
+- Per-route usage (targets per route run, first downs per route run) as the stats that find league-winners; drops
+  aren't predictive. Route counts aren't in the public weekly data, so the lab tests **first downs per game** instead.
+- Draft ideas for Phase 4: game your own platform's ADP ("will he still be there at my next pick"), and don't stack too
+  many players likely to start the season slowly.
+
+**Subvertadown** (subvertadown.com; new individual RB / WR / TE models in 2026, alongside long-running QB, K and D/ST
+models):
+- Tested strength of schedule with week-ahead models over 11 seasons: forecast-vs-actual correlations around 0.20 per
+  week (TE about 0.15), and team defenses' points allowed carry over year to year only weakly (0.30 vs RB, 0.24 vs WR,
+  0.13 vs TE). His advice: a tiebreaker, not a primary factor. The lab tests the schedule factor at 0, half and full
+  strength and keeps whichever predicts best.
+- Grades accuracy against other sources with several measures, and plans to report Kendall's tau (concordance) and a
+  weighted footrule because plain correlations behave poorly on big player pools. The lab reports concordance next to
+  Spearman as a secondary measure (the pass rule above doesn't change).
+- His QB pages show ranges built from similar historical games, a comparables approach to ranges (an option for step 6).
+
 ## Design
 
 1. **Stat-level weekly model.** Change the copied weekly model (`scripts/proj/build_proj.py`, which today predicts
