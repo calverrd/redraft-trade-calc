@@ -1,7 +1,7 @@
 // League page, Phase 2: standings with all-play, playoff odds and remaining strength of schedule, and a Weekly / ROS
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
-import { h } from './dom.js';
+import { h, ACC } from './dom.js';
 import { getModel, fmt, myTeam, setMyTeam } from '../model.js';
 import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../engines/leagueMath.js';
 import { optimalLineup } from '../engines/lineup.js';
@@ -61,7 +61,7 @@ export async function renderDash(el) {
   function drawToggle() {
     toggle.replaceChildren(...[['weekly', 'Weekly'], ['ros', 'Rest of season']].map(([k, l]) => h('button', {
       type: 'button', 'aria-pressed': String(view === k), 'data-view': k,
-      class: `px-3 py-1 ${view === k ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-white dark:bg-slate-900'}`,
+      class: `px-3 py-1 ${view === k ? ACC : 'bg-white dark:bg-slate-900'}`,
       onclick: () => { view = k; try { localStorage.setItem(VIEW, k); } catch { /* not remembered */ } drawToggle(); drawBody(); }
     }, l)));
   }

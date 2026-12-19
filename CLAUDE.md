@@ -17,13 +17,14 @@ Build a **100% redraft- and keeper-focused** fantasy football web app on GitHub 
 
 * **Keep from `dynasty-trade-calc`:** Base layout/theme, player card components, Sleeper API client helpers, Python projection/role-forecaster scripts, and automated verification scripts (Playwright/Node checks).
 * **Strip completely:** KTC dynasty curves, multi-year dynasty rookie picks (`2027 1st`, etc.), age-curve rebuild logic, and dynasty prospect/devy trackers.
+* **Look (Dec 19, owner):** the dynasty site's Glass style, always on (`assets/css/glass.css`, linked by `newlook.js`; `?glass=0` turns it off for a visit), with Claude orange (`#B85636` filled, `#D97757` rings / tint) in place of the dynasty site's blue so the two sites can't be mixed up. Selected / main-action buttons use `ACC` from `views/dom.js`.
 * **Fold in & rebuild:** Replace the rough `keeper.html` prototype with a unified **Redraft | Keeper** mode integrated directly into the main app.
 
 ### Target Repo Structure
 
 ```text
 /
-├── index.html                  # Single-page shell with tab routing (#league, #calc, #chart, #keepers, #buysell, #waivers, #draft, #preseason)
+├── index.html                  # Single-page shell with tab routing (#league, #calc, #chart, #weekly, #keepers, #buysell, #waivers, #draft, #preseason)
 ├── assets/
 │   ├── js/
 │   │   ├── state/leagueState.js        # Unified LeagueState schema, validator + localStorage persistence
@@ -248,6 +249,7 @@ Canonical example lives in `assets/js/state/leagueState.example.json`; `schema.j
 | --- | --- |
 | **`#league` (League Page)** | Standings (divisions if set), All-Play record from `matchups`, Monte Carlo playoff odds using `settings.playoffs`, remaining SOS. Top-level **Weekly / ROS** toggle: *Weekly* = optimal lineup / start-sit; *ROS* = power rankings + Weeks 15–17 playoff schedule matrix. |
 | **`#calc` (Trade Calc)** | Redraft / Keeper toggle, side-by-side trade evaluator, fairness meter, keeper surplus badges, and next-year pick or auction-dollar selector. |
+| **`#weekly` (Weekly)** | Added Dec 19 (owner): the dynasty site's Weekly Report (`report.html`, copied, in a frame) on this season's usage: role risers / fallers, expected points, running hot / cold, goal-line work, team trends, and the automatic column (`scripts/report/build_report.py` + `write_column.py`, built daily). No dynasty trade-value grades or wording (the column's self-check refuses them); streamers point to `#waivers`. The frame gets the synced league's owners; a tapped name opens `#chart` searched for him. |
 | **`#keepers` (Keepers)** | Added Dec 19 (owner): the keeper prototype's board (`legacy/keeper.html`), ported: Keeper board with lockable keepers and keeper score (Yr+1 surplus + 1/2 Yr+2 surplus), Keeper crunch, Rental sellers, next-season pick ownership grid. Keeper leagues only. Needs FantasyCalc dynasty values (cached in `values_redraft.json` under `dynasty`). |
 | **`#chart` (Trade Chart)** | Searchable, filterable tiered value chart showing overall/positional rank, blended redraft value, 30-day trend (`trend30Day`), and ROS PPG. |
 | **`#buysell` (Buy & Sell)** | Ranked Buy Low / Sell High cards driven by the Redraft Mispricing Score, with expandable Role Forecaster & xFP breakdown. |

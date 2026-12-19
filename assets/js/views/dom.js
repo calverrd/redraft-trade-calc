@@ -10,3 +10,7 @@ export function h(tag, attrs = {}, ...kids) {
   for (const k of kids.flat()) if (k != null && k !== false) e.append(k instanceof Node ? k : document.createTextNode(String(k)));
   return e;
 }
+
+// Selected / main-action style: Claude orange (glass.css .acc: #B85636, white text 4.75:1). The Tailwind classes are the
+// same colour, so the look holds if glass.css is off (?glass=0).
+export const ACC = 'acc bg-[#B85636] text-white hover:bg-[#A04628]';

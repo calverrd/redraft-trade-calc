@@ -238,6 +238,21 @@ def main() -> int:
         sleeper = json.loads(read_local_or(SLEEPER_URL, "SLEEPER_PLAYERS_FILE"))
         dp_rows = list(csv.DictReader(io.StringIO(read_local_or(DP_URL, "DP_IDS_FILE").decode("utf-8"))))
         p = build_players(sleeper, dp_rows, fc_ids)
+        # injury list for the Weekly Report (scripts/report/build_report.py reads depth.json's "inj": Sleeper id ->
+        # [status, body part, notes]; it leaves long-term statuses, IR / PUP / NFI / Sus, off its mover lists)
+        inj = {str(sid): [pl.get("injury_status"), pl.get("injury_body_part") or "", pl.get("injury_notes") or ""]
+               for sid, pl in sleeper.items() if pl.get("injury_status") and fantasy_pos(pl)}
+        write_json(os.path.join(out_dir, "depth.json"), {"updated": now, "source": "sleeper players/nfl injury fields", "inj": inj})
+        # depth chart for the column writer (scripts/report/write_column.py reads data/depth-chart.json, the dynasty site's
+        # format): team -> [[sleeper id, name, depth position, depth order, injury status, gsis id]], Sleeper's team codes
+        dc = {}
+        for sid, row in p.items():
+            pl = sleeper.get(sid) or {}
+            if row[2] and pl.get("depth_chart_order") is not None:
+                dc.setdefault(row[2], []).append([sid, row[0], pl.get("depth_chart_position") or row[1], pl.get("depth_chart_order"),
+                                                  pl.get("injury_status") or "", row[5] or ""])
+        for rows in dc.values(): rows.sort(key=lambda r: (str(r[2]), r[3]))
+        write_json(os.path.join(out_dir, "depth-chart.json"), {"updated": now, "source": "sleeper players/nfl depth fields", "teams": dc})
         if len(p) < MIN_PLAYERS:
             raise RuntimeError(f"only {len(p)} players")
         dst = sum(1 for r in p.values() if r[1] == "DST")

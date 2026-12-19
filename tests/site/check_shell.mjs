@@ -32,7 +32,7 @@ const BASE = `http://127.0.0.1:${server.address().port}/`;
 let pass = 0; const fails = [];
 const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
 const sleeper = F.sleeperBodies(), espn = JSON.stringify(F.espnRaw());
-const TABS = ['league', 'calc', 'chart', 'keepers', 'buysell', 'waivers', 'draft', 'preseason'];
+const TABS = ['league', 'calc', 'chart', 'weekly', 'keepers', 'buysell', 'waivers', 'draft', 'preseason'];
 
 const browser = await chromium.launch();
 for (const width of [1280, 390]) {
@@ -63,6 +63,21 @@ for (const width of [1280, 390]) {
     ok(!sideways, `${width}: #${t} has no sideways scroll`);
   }
   ok(await page.evaluate(() => document.documentElement.classList.contains('nl')), `${width}: New look applied`);
+  // Glass (always on here, Dec 19): html.glass + glass.css, the selected tab in Claude orange (#B85636), header frosted once
+  // scrolled; ?glass=0 turns it off for the visit
+  await page.goto(`${BASE}#chart`);
+  await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="chart"]')?.getAttribute('aria-current') === 'page');
+  ok(await page.evaluate(() => document.documentElement.classList.contains('glass') && !!document.getElementById('glass-css')), `${width}: glass look on`);
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('#tabs a[aria-current="page"]')).backgroundColor === 'rgb(184, 86, 54)', null, { timeout: 5000 }).catch(() => {});
+  ok(await page.evaluate(() => getComputedStyle(document.querySelector('#tabs a[aria-current="page"]')).backgroundColor) === 'rgb(184, 86, 54)', `${width}: selected tab is Claude orange`);
+  ok(await page.evaluate(() => document.querySelectorAll('#tabs a.acc').length) === 1, `${width}: one orange tab`);
+  await page.evaluate(() => { document.body.style.minHeight = '3000px'; window.scrollTo(0, 400); });
+  await page.waitForFunction(() => document.documentElement.classList.contains('glass-edge'), null, { timeout: 5000 }).catch(() => {});
+  ok(/blur\(20px\)/.test(await page.evaluate(() => { const c = getComputedStyle(document.querySelector('body > header')); return c.backdropFilter || c.webkitBackdropFilter; })), `${width}: header frosted once scrolled`);
+  await page.evaluate(() => { document.body.style.minHeight = ''; window.scrollTo(0, 0); });
+  await page.goto(`${BASE}?glass=0#chart`);
+  ok(await page.evaluate(() => !document.documentElement.classList.contains('glass') && !document.getElementById('glass-css')), `${width}: ?glass=0 turns it off for the visit`);
+  await page.evaluate(() => sessionStorage.removeItem('rtc_glass_visit'));
   ok(/noindex/.test(await page.getAttribute('meta[name="robots"]', 'content') || ''), `${width}: page tells search engines not to list it (robots noindex)`);
   ok((await page.textContent('footer')).includes('FantasyCalc') && await page.getAttribute('footer a', 'href') === 'https://fantasycalc.com', `${width}: FantasyCalc attribution in the footer`);
 
@@ -151,6 +166,18 @@ for (const width of [1280, 390]) {
   const other = await selA.locator('option').nth(2).getAttribute('value');
   await selA.selectOption(other);
   ok(await countItems('B') === 0 && await countItems('A') === beforeA && beforeA > 0, `${width}: changing Side A's team clears Side B, keeps Side A`, `${beforeA} -> ${await countItems('A')}, B ${await countItems('B')}`);
+  // Weekly: the report page in a frame gets the synced league's owners (its All / My roster / Free agents switch shows), and
+  // a tapped name opens the Trade Chart searched for him
+  await page.goto(`${BASE}#weekly`);
+  const rf = page.frameLocator('#report-frame');
+  ok(await rf.locator('#ownSeg:not([hidden])').waitFor({ timeout: 10000 }).then(() => true, () => false), `${width}: Weekly Report gets the league's owners`);
+  ok(await page.evaluate(() => document.querySelector('#report-frame').contentDocument.documentElement.classList.contains('in-frame')), `${width}: report knows it's embedded`);
+  const nm = rf.locator('button.n-name, .n-name[data-pl]').first();
+  const who = await nm.getAttribute('data-pl');
+  await nm.click();
+  await page.waitForFunction(() => location.hash === '#chart', null, { timeout: 5000 }).catch(() => {});
+  ok(await page.waitForSelector('#view input[type=search]', { timeout: 5000 }).then(() => page.inputValue('#view input[type=search]'), () => null) === who, `${width}: a name in the Weekly Report opens the Trade Chart searched for him`, who);
+
   // Keepers
   await page.goto(`${BASE}#keepers`);
   await page.waitForSelector('section[aria-label="Pick ownership"]');

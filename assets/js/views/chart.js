@@ -1,6 +1,6 @@
 // Trade Chart: every player's blended redraft value for the synced league (or default 12-team PPR settings), tiered,
 // with overall and position rank, 30-day market trend and rest-of-season points per game.
-import { h } from './dom.js';
+import { h, ACC } from './dom.js';
 import { getModel, fmt, teamName, myTeam } from '../model.js';
 import { tiers } from '../engines/trade.js';
 
@@ -23,6 +23,8 @@ export async function render(el) {
     'Value blends the trade market (FantasyCalc redraft) with rest-of-season points above replacement.'));
 
   let pos = 'All', q = '', owner = 'all', shown = PAGE;
+  // a name tapped in the Weekly Report (views/weekly.js) opens the chart searched for him, once
+  try { q = sessionStorage.getItem('rtc_chart_q') || ''; sessionStorage.removeItem('rtc_chart_q'); } catch (e) { q = ''; }
   const search = h('input', { type: 'search', placeholder: 'Search players', class: 'border rounded px-2 py-1 w-full sm:w-56 bg-white dark:bg-slate-900', 'aria-label': 'Search players' });
   const posBtns = h('div', { class: 'flex flex-wrap gap-1', role: 'group', 'aria-label': 'Position' });
   const ownSel = state ? h('select', { class: 'border rounded px-2 py-1 bg-white dark:bg-slate-900', 'aria-label': 'Whose players' },
@@ -35,7 +37,7 @@ export async function render(el) {
   function draw() {
     posBtns.replaceChildren(...POS.map(p => h('button', {
       type: 'button', 'aria-pressed': String(p === pos),
-      class: `px-2 py-1 rounded text-sm ${p === pos ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800'}`,
+      class: `px-2 py-1 rounded text-sm ${p === pos ? ACC : 'bg-slate-100 dark:bg-slate-800'}`,
       onclick: () => { pos = p; shown = PAGE; draw(); }
     }, p)));
     const ql = q.toLowerCase();
@@ -64,6 +66,7 @@ export async function render(el) {
     count.textContent = `${Math.min(shown, list.length)} of ${list.length} players`;
     more.classList.toggle('hidden', list.length <= shown);
   }
+  search.value = q;
   search.addEventListener('input', () => { q = search.value.trim(); shown = PAGE; draw(); });
   ownSel?.addEventListener('change', () => { owner = ownSel.value; shown = PAGE; draw(); });
 

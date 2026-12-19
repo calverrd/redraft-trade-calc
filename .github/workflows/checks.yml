@@ -24,3 +24,4 @@ jobs:
       - run: node tests/site/check_syntax.mjs .
       - run: pip install numpy pandas scikit-learn
       - run: for t in tests/proj/test_*.py; do python3 "$t" || exit 1; done
+      - run: python3 tests/report/test_report_redraft.py

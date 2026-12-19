@@ -1,6 +1,6 @@
 // League tab: sync a league (Sleeper or ESPN) into LeagueState and show what came through; below it, the standings,
 // playoff odds and the Weekly / ROS views (leagueDash.js).
-import { h } from './dom.js';
+import { h, ACC } from './dom.js';
 import { validate, unresolvedIds, save, load, clear } from '../state/leagueState.js';
 import { syncSleeper } from '../adapters/sleeper.js';
 import { syncEspn } from '../adapters/espn.js';
@@ -102,7 +102,7 @@ export function render(el, { fresh = false } = {}) {
       h('label', { class: 'flex flex-col gap-1' }, 'Platform', platform),
       h('label', { class: 'flex flex-col gap-1' }, 'League ID', leagueId),
       h('label', { class: 'flex flex-col gap-1 hidden' }, 'Season', season),
-      h('button', { type: 'submit', class: 'rounded bg-slate-900 text-white dark:bg-white dark:text-slate-900 px-3 py-1.5' }, 'Sync')),
+      h('button', { type: 'submit', class: `rounded ${ACC} px-3 py-1.5` }, 'Sync')),
     espnBox, status, out);
 
   if (stored) {

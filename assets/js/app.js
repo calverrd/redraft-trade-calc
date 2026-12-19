@@ -3,6 +3,8 @@ import * as league from './views/league.js';
 import * as calc from './views/calc.js';
 import * as chart from './views/chart.js';
 import * as keepers from './views/keepers.js';
+import * as weekly from './views/weekly.js';
+import { ACC } from './views/dom.js';
 import * as buysell from './views/buysell.js';
 import * as waivers from './views/waivers.js';
 import { placeholder } from './views/placeholder.js';
@@ -11,6 +13,7 @@ const TABS = {
   league: el => league.render(el),
   calc: el => calc.render(el),
   chart: el => chart.render(el),
+  weekly: el => weekly.render(el),
   keepers: el => keepers.render(el),
   buysell: el => buysell.render(el),
   waivers: el => waivers.render(el),
@@ -24,8 +27,8 @@ function route() {
   document.querySelectorAll('#tabs .tab').forEach(a => {
     const on = a.dataset.tab === name;
     a.setAttribute('aria-current', on ? 'page' : 'false');
-    a.className = 'tab block px-3 py-2 rounded-t ' + (on
-      ? 'bg-slate-100 dark:bg-slate-800 font-semibold text-slate-900 dark:text-white'
+    a.className = 'tab block px-3 py-1.5 rounded-full ' + (on
+      ? `${ACC} font-semibold`
       : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800');
   });
   // a fresh container per visit: a tab still loading when you switch away draws into a box that's no longer shown

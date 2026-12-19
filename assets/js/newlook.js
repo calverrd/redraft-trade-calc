@@ -13,7 +13,10 @@
     var l = document.createElement('link'); l.id = 'nl-font'; l.rel = 'stylesheet'; l.href = FONT;
     (document.head || document.documentElement).appendChild(l);
   }
-  function apply() { document.documentElement.classList.add('nl'); font(); }
+  function apply() {
+    document.documentElement.classList.add('nl'); font();
+    try { if (window.parent !== window) document.documentElement.classList.add('in-frame'); } catch (e) { /* */ }
+  }
   apply();
   window.addEventListener('storage', function (e) { if (e.key === 'rtc_look') apply(); });
   window.dtcLook = { isNew: isNew, set: function () { apply(); } };
@@ -36,8 +39,8 @@
     try {
       var v = sessionStorage.getItem(SKEY);
       if (v === '1' || v === '0') return v === '1';
-      return localStorage.getItem(GKEY) === '1';
-    } catch (e) { return false; }
+      return true;   // (redraft-trade-calc, Dec 19) always on here (owner: the dynasty glass look everywhere); ?glass=0 = off for the visit
+    } catch (e) { return true; }
   }
   function tint() {
     try { var t = parseFloat(localStorage.getItem(TKEY)); return isFinite(t) ? Math.min(1, Math.max(0, t)) : TINT0; } catch (e) { return TINT0; }

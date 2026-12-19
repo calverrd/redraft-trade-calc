@@ -72,7 +72,7 @@ function report(label, state, warnings, leftOutRaw = []) {
     const sumP = Object.values(od.odds).reduce((a, o) => a + o.playoff, 0);
     const w = t.proj.nextWeek;
     const lineups = w ? state.teams.map(tm => optimalLineup(tm.roster, id => { const p = t.proj.players[id]; return p ? { pos: p.pos, value: p.weekly[w] || 0 } : null; }, state.settings.starterSlots)) : [];
-    console.log(`   phase 2: ${t.rows.length} valued players (format ${t.format}, ${kd.length} K/DST from league starts, ${t.rows.filter(r => r.owner).length} rostered), weeks left ${t.proj.weeks.join(',') || 'none'}; odds ${od.final ? 'final' : `${od.weeksLeft} week(s) simulated`}; empty lineup slots next week: ${lineups.reduce((a, L) => a + L.lineup.filter(x => !x.id).length, 0)}`);
+    console.log(`   phase 2: ${t.rows.length} valued players (format ${t.format}, ${kd.length} K/DST ${t.proj.kdst ? "from Schedule Edge" : "from league starts"}, ${t.rows.filter(r => r.owner).length} rostered), weeks left ${t.proj.weeks.join(',') || 'none'}; odds ${od.final ? 'final' : `${od.weeksLeft} week(s) simulated`}; empty lineup slots next week: ${lineups.reduce((a, L) => a + L.lineup.filter(x => !x.id).length, 0)}`);
     if (t.proj.unprojected.length) console.log(`   phase 2: scoring rules not in the projections: ${t.proj.unprojected.join(', ')}`);
     checks.push(
       ['phase 2: every player value is a finite number >= 0', t.rows.length > 0 && t.rows.every(r => fin(r.value) && r.value >= 0), ''],

@@ -1,67 +1,45 @@
-/* glass.css: the opt-in "Glass" style (Dec 12 2026).
+/* glass.css: the dynasty site's "Glass" style (dynasty-trade-calc glass.css, Dec 12-13 2026), rebuilt for this site's
+   markup and always on here (newlook.js sets html.glass and links this file on every page; ?glass=0 in the address
+   turns it off for that visit, for comparing). Owner, Dec 19: "Give everything the same glass effect ui that the
+   dynasty website has" and use Claude's orange instead of the dynasty site's blue, "so I know which site I'm looking at".
 
-   How it's switched: newlook.js links this file ONLY while the Glass switch is on (localStorage dtc_glass = '1') and
-   unlinks it when it's off, so with the switch off every page is exactly the plain look. Every rule is also scoped
-   under html.glass, which newlook.js sets at the same time. The switch is the Glass button in the hub's header
-   (desktop) and More → Glass (phones).
+   What it changes (style only: no markup order, layout or number changes):
+   - Chrome is frosted glass: the header with the tab bar (clear at the top of the page, frosted once scrolled), the
+     segmented toggles. Content cards stay opaque, with rounder corners, so tables and numbers keep full contrast.
+   - The page sits on a soft tinted background; the system font (SF on Apple devices).
+   - Orange accent: the selected tab, selected toggles and the main buttons (.acc), checkboxes, focus rings.
+   - The system's "reduce transparency" or "more contrast" setting, or a browser without backdrop blur: solid surfaces.
 
-   What it changes (style only: no markup, layout order or number changes):
-   - Chrome is frosted glass: the header, the phone bottom bar, the menus, the More / section sheets, search and the
-     player card. Content cards stay opaque, so tables and numbers keep their full contrast.
-   - Phones: the bottom bar floats as a capsule; sheets float with rounded corners.
-   - Cards, menus and sheets get rounder corners; the page sits on a soft tinted background.
-   - The system font (SF on Apple devices, otherwise the usual Inter / system font).
-   - The system's "reduce transparency" setting, or a browser without backdrop blur, turns the glass solid.
-
-   The values (glass at 68% white, or rgb(24,30,40) at 68% in dark mode, blur 20px, saturation 185%, cards 18px,
-   sheets 28px, the rim and shadow colours) come from the Glass prototype the owner reviewed on Dec 12. They are
-   visual choices, not model numbers, so NUMBERS.md doesn't list them.
-
-   Cascade: this file can load before or after Tailwind's runtime styles and the pages' own <style> blocks, so the
-   rules carry an id or several classes, and !important only where a page utility sets the same property.
-
-   (Dec 13, Stage 1 polish) Added: the Clear <-> Tinted slider (--glass-tint, 0 to 1; 0.45 keeps the Dec 12 glass at
-   68%), a header that is clear at the top of the page and frosted once scrolled (html.glass-edge, set by newlook.js),
-   glass on segmented controls, the jump chips and the toast, solid surfaces under "increase contrast" too, and the
-   safe-area insets on iPhones (newlook.js adds viewport-fit=cover only while Glass is on). Guardrail: no blur and no
-   overflow clipping on anything that wraps a sideways-scrolling table (pinned columns and the 390px no-sideways-scroll
-   rule depend on it), so the player card's body is solid and only its tab row is glass.
-
-   Stacking order (kept as the page already has it; tests/site/check_site.mjs checks the order with Glass on):
-     1  pinned table columns (sticky left-0)          10  sticky table headers / pinned cells in the card
-     20 sticky view bars (#tradeBar, #rookiePosBar)    29  New look backdrop (#nlBackdrop)
-     30 header                                         40  phone bottom bar (#nlBar)
-     50 header menus, older modals                     60  More / section sheets (#nlSheet)
-     65 filter sheets                                  68  player card (#pmn)
-     70 search (#nlPalette), toast
-   New layers slot into this order; none of the rules below change a z-index. */
+   Hand-set values. From the dynasty glass.css (the Glass prototype the owner reviewed Dec 12): glass at 68% white
+   (rgb(24,30,40) at 68% in dark mode), blur 20px, saturation 185%, the rim and shadow colours, cards 18px.
+   Orange: #D97757 is Claude's brand orange, used for rings, the tint and accents on dark backgrounds; filled buttons
+   use the darker #B85636 so white text on them passes WCAG AA (4.75:1; white on #D97757 is only 3.1:1), hover #A04628.
+   Dark-mode orange text uses #E08A6A (8:1 on near-black). The background tint: orange at 7% / amber at 5%.
+   Guardrail kept from the dynasty file: no blur on anything that wraps a sideways-scrolling table. */
 
 html.glass {
-  --glass-tint: .45;                       /* newlook.js sets the saved value inline on <html> */
+  --acc: #B85636; --acc-hover: #A04628; --acc-brand: #D97757; --acc-ink: #E08A6A;
+  --glass-tint: .45;
   --g-rgb: 255, 255, 255;
-  --g-a: min(.97, calc(.32 + .8 * var(--glass-tint)));   /* 0 = clear (.32), .45 = .68, 1 = nearly solid (.97) */
-  --g-ink: #0f172a;
+  --g-a: min(.97, calc(.32 + .8 * var(--glass-tint)));
   --g-blur: 20px;
   --g-border: rgba(15, 23, 42, .12);
   --g-rim-t: rgba(255, 255, 255, .85);
   --g-rim-b: rgba(15, 23, 42, .06);
   --g-shadow: 0 10px 30px -6px rgba(15, 23, 42, .12), 0 2px 8px -2px rgba(15, 23, 42, .06);
-  --g-on: rgba(255, 255, 255, .94);
-  --g-canvas: #eef2f6;
-  --g-grad: radial-gradient(circle at 12% 0%, rgba(0, 122, 255, .06), transparent 42%),
-            radial-gradient(circle at 88% 12%, rgba(99, 102, 241, .05), transparent 40%);
+  --g-canvas: #f3f1ee;
+  --g-grad: radial-gradient(circle at 12% 0%, rgba(217, 119, 87, .07), transparent 42%),
+            radial-gradient(circle at 88% 12%, rgba(245, 158, 11, .05), transparent 40%);
 }
 html.glass.dark {
   --g-rgb: 24, 30, 40;
-  --g-ink: #f1f5f9;
   --g-border: rgba(255, 255, 255, .13);
   --g-rim-t: rgba(255, 255, 255, .22);
   --g-rim-b: rgba(0, 0, 0, .38);
   --g-shadow: 0 14px 36px -6px rgba(0, 0, 0, .55), 0 2px 10px -2px rgba(0, 0, 0, .35);
-  --g-on: rgba(255, 255, 255, .18);
   --g-canvas: #0b0e13;
-  --g-grad: radial-gradient(circle at 14% 0%, rgba(10, 132, 255, .10), transparent 45%),
-            radial-gradient(circle at 86% 12%, rgba(99, 102, 241, .08), transparent 42%);
+  --g-grad: radial-gradient(circle at 14% 0%, rgba(217, 119, 87, .10), transparent 45%),
+            radial-gradient(circle at 86% 12%, rgba(245, 158, 11, .06), transparent 42%);
 }
 
 /* ---- page canvas and font ---- */
@@ -70,124 +48,71 @@ html.glass body {
   background-image: var(--g-grad) !important;
   background-attachment: fixed;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px);
 }
+/* the Weekly Report inside the Weekly tab: its own page sits on the tab's background */
+html.glass.in-frame body { background: transparent !important; }
 
-/* ---- frosted chrome ---- */
-html.glass body > header,
-html.glass #nlBar,
-html.glass #nlNav .nl-menu,
-html.glass #nlSheet .nl-sheet-panel,
-html.glass #nlPalette > div:not([data-nlclose]),
-html.glass #pmn #pmnTabs {
+/* ---- frosted header (holds the tab bar) ---- */
+html.glass body > header {
+  position: sticky; top: 0; z-index: 30;
   background-color: rgba(var(--g-rgb), var(--g-a)) !important;
   -webkit-backdrop-filter: blur(var(--g-blur)) saturate(185%);
   backdrop-filter: blur(var(--g-blur)) saturate(185%);
   border-color: var(--g-border) !important;
-  box-shadow: inset 0 1px 0 var(--g-rim-t), inset 0 -1px 0 var(--g-rim-b), var(--g-shadow);
-}
-/* the header's rim and shadow only along its bottom edge; iPhones: room for the status bar / notch (0 elsewhere) */
-html.glass body > header {
   box-shadow: inset 0 -1px 0 var(--g-rim-b), 0 6px 20px -12px rgba(15, 23, 42, .18);
   border-top: env(safe-area-inset-top, 0px) solid transparent;
+  transition: background-color .2s ease, box-shadow .2s ease, border-color .2s ease;
 }
-/* scroll edge: clear while the page is at the top, frosted once it's scrolled (html.glass-edge from newlook.js) */
 html.glass:not(.glass-edge) body > header {
   background-color: transparent !important;
   -webkit-backdrop-filter: none; backdrop-filter: none;
   box-shadow: none; border-bottom-color: transparent !important;
 }
-html.glass body > header { transition: background-color .2s ease, box-shadow .2s ease, border-color .2s ease; }
+html.glass body > footer { background: transparent !important; border-color: var(--g-border) !important; }
 
-/* the player card's body holds sideways-scrolling tables, so it stays solid (no blur on anything wrapping them) */
-html.glass #pmn #pmnDrawer { background-color: var(--g-canvas) !important; background-image: var(--g-grad); }
-
-/* landscape iPhones: keep content out of the notch (0 elsewhere) */
-html.glass body { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
-
-/* the sticky view bars under the header (Trades, Rookies): frosted, no box, so they don't show as a band of the old
-   page colour */
-html.glass .sticky:is([class*="bg-[#f6f7f9]/95"]) {
-  background-color: rgba(var(--g-rgb), calc(var(--g-a) * .74)) !important;   /* .5 at the default tint */
-  -webkit-backdrop-filter: blur(var(--g-blur)) saturate(185%);
-  backdrop-filter: blur(var(--g-blur)) saturate(185%);
+/* tabs: pills; the selected one solid orange (app.js gives it .acc) */
+html.glass #tabs { padding: 4px 0 8px; }
+html.glass #tabs .tab { border-radius: 9999px; }
+html.glass #tabs .tab:not(.acc):hover { background-color: rgba(var(--g-rgb), .6) !important; }
+html.glass #league-pill {
+  background-color: rgba(var(--g-rgb), .7) !important;
+  box-shadow: inset 0 0 0 1px var(--g-border);
 }
 
-/* segmented controls (SF / 1QB, KTC / FC / Blend, view switches, the Stats and Report sub-tabs) and the jump chips:
-   glass with a rim; the selected button keeps its solid blue */
-html.glass .inline-flex.overflow-hidden.border:is(.rounded-lg, .rounded-xl):not(.pmn-tile),
-html.glass [data-scoutjump] {
+/* ---- segmented toggles: glass with a rim; the selected button keeps its solid orange ---- */
+html.glass main .inline-flex.overflow-hidden.border {
+  border-radius: 12px;
   background-color: rgba(var(--g-rgb), calc(var(--g-a) * .85)) !important;
   -webkit-backdrop-filter: blur(12px) saturate(180%);
   backdrop-filter: blur(12px) saturate(180%);
   border-color: var(--g-border) !important;
   box-shadow: inset 0 1px 0 var(--g-rim-t), 0 1px 2px rgba(15, 23, 42, .06);
 }
+html.glass main .inline-flex.overflow-hidden.border > button:not(.acc) { background-color: transparent !important; }
 
-/* the toast (the site's pop-up notes, including the "why" taps): glass, kept readable */
-html.glass #toast {
-  background-color: rgba(var(--g-rgb), .9) !important;
-  color: var(--g-ink) !important;
-  -webkit-backdrop-filter: blur(var(--g-blur)) saturate(185%);
-  backdrop-filter: blur(var(--g-blur)) saturate(185%);
-  border: 1px solid var(--g-border);
-  box-shadow: inset 0 1px 0 var(--g-rim-t), var(--g-shadow);
+/* ---- content stays opaque, with rounder corners and a soft shadow ---- */
+html.glass main :is(.rounded, .rounded-lg).border:is(.bg-white, [class*="bg-slate-50"]),
+html.glass main section.rounded.border {
+  border-radius: 18px;
+  border-color: var(--g-border) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 8px 24px -14px rgba(15, 23, 42, .14);
 }
+html.glass main :is(input, select, textarea).border { border-radius: 10px; border-color: var(--g-border); }
+html.glass main iframe { border-radius: 18px; }
 
-/* the Clear <-> Tinted slider: only while Glass is on (beside Search from 768px wide; phones: More -> Glass) */
-html.glass [data-glasstint] { display: flex !important; }
-@media (max-width: 767px) { html.glass #glassTintWrap { display: none !important; } }
+/* ---- orange accent ---- */
+html.glass .acc { background-color: var(--acc) !important; color: #fff !important; border-color: var(--acc) !important; }
+html.glass .acc:hover { background-color: var(--acc-hover) !important; }
+html.glass button.acc, html.glass main button.rounded.acc { border-radius: 9999px; }
+html.glass input[type="checkbox"], html.glass input[type="radio"], html.glass input[type="range"] { accent-color: var(--acc); }
+html.glass :is(a, button, input, select, summary, textarea):focus-visible { outline: 2px solid var(--acc-brand); outline-offset: 2px; }
+html.glass main a.underline { text-decoration-color: rgba(217, 119, 87, .6); }
 
-/* menus and sheets: rounder. The header menus sit inside the frosted header, and a blur can't reach past its own
-   frosted parent, so the menus are nearly solid to keep the page behind from showing through. */
-html.glass #nlNav .nl-menu { border-radius: 18px; background-color: rgba(var(--g-rgb), .95) !important; }
-html.glass #nlPalette > div:not([data-nlclose]) { border-radius: 26px; }
-html.glass #nlSheet .nl-sheet-panel {
-  left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom));
-  border-radius: 28px; border-width: 1px; border-style: solid;
-}
-
-/* dimmed backdrops behind sheets, search and the player card: lighter, with a soft blur */
-html.glass :is(#nlSheet, #nlPalette) > [data-nlclose],
-html.glass #pmn #pmnBack {
-  background-color: rgba(0, 0, 0, .38) !important;
-  -webkit-backdrop-filter: blur(4px);
-  backdrop-filter: blur(4px);
-}
-
-/* ---- phones: the bottom bar floats as a capsule ---- */
-@media (max-width: 767px) {
-  html.glass #nlBar {
-    left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom));
-    height: 62px; padding: 6px; gap: 2px;
-    border-radius: 9999px; border-width: 1px; border-style: solid;
-  }
-  html.glass #nlBar .nl-tab { border-radius: 9999px; }
-  html.glass #nlBar .nl-tab.nl-on {
-    background-color: var(--g-on);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, .12), inset 0 1px 0 var(--g-rim-t);
-  }
-  html.glass body { padding-bottom: calc(86px + env(safe-area-inset-bottom)) !important; }
-  html.glass #toast { bottom: calc(86px + env(safe-area-inset-bottom)) !important; }
-}
-
-/* ---- content stays opaque, with rounder corners ---- */
-html.glass .rounded-xl.border.bg-white:where([class*="border-[#e3e6eb]"]) { border-radius: 18px; }
-html.glass #pmn .pmn-panel { border-radius: 18px; }
-html.glass #pmn .pmn-tile { border-radius: 14px; }
-
-/* ---- the Glass button itself, pressed ---- */
-html.glass #btnGlass { background-color: #2563eb !important; border-color: #2563eb !important; color: #fff !important; }
-
-/* ---- reduce transparency, or no backdrop blur: solid surfaces ---- */
+/* ---- reduce transparency, more contrast, or no backdrop blur: solid surfaces ---- */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   html.glass { --g-a: .97; --g-blur: 0px; }
-  html.glass body > header, html.glass #nlBar, html.glass #nlNav .nl-menu, html.glass #nlSheet .nl-sheet-panel,
-  html.glass #nlPalette > div:not([data-nlclose]), html.glass #pmn #pmnTabs,
-  html.glass :is(#nlSheet, #nlPalette) > [data-nlclose], html.glass #pmn #pmnBack,
-  html.glass .sticky:is([class*="bg-[#f6f7f9]/95"]), html.glass #toast,
-  html.glass .inline-flex.overflow-hidden.border:is(.rounded-lg, .rounded-xl), html.glass [data-scoutjump] {
-    -webkit-backdrop-filter: none; backdrop-filter: none;
-  }
+  html.glass body > header, html.glass main .inline-flex.overflow-hidden.border { -webkit-backdrop-filter: none; backdrop-filter: none; }
   html.glass:not(.glass-edge) body > header { background-color: rgba(var(--g-rgb), .97) !important; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

@@ -1,7 +1,7 @@
 // Trade Calc: Redraft / Keeper evaluator. Redraft: players only. Keeper: adds keeper surplus, and next year's picks
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
-import { h } from './dom.js';
+import { h, ACC } from './dom.js';
 import { getModel, fmt, teamName, myTeam } from '../model.js';
 import { evaluateTrade, itemValue, keeperSurplus, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js';
 
@@ -163,7 +163,7 @@ export async function render(el) {
   function drawMode() {
     modeBox.replaceChildren(...['redraft', 'keeper'].map(md => h('button', {
       type: 'button', 'aria-pressed': String(S.mode === md),
-      class: `px-3 py-1 ${S.mode === md ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'bg-white dark:bg-slate-900'}`,
+      class: `px-3 py-1 ${S.mode === md ? ACC : 'bg-white dark:bg-slate-900'}`,
       onclick: () => { S.mode = md; if (md === 'redraft') S.sides.forEach(s => { s.items = s.items.filter(it => it.kind === 'player'); }); draw(); }
     }, md === 'redraft' ? 'Redraft' : 'Keeper')));
   }

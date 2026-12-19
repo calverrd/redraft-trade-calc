@@ -38,6 +38,29 @@ jobs:
           FETCH_FIRST=$SEASON python3 scripts/fetch_nflverse.py /tmp/nflverse_raw
           STATS_FIRST=$SEASON python3 scripts/build_stats.py /tmp/nflverse_raw /tmp/stats
           python3 scripts/build_usage.py /tmp/stats/$SEASON.json data/usage.json
+      - name: Weekly Report edition (scripts/report/build_report.py, copied from dynasty-trade-calc)
+        # one edition per finished week into data/reports (an edition for the same week is replaced); a failed build
+        # keeps the editions there. --stale-ok: the dynasty site holds an edition back while its rookie odds lag; this
+        # site has no rookie odds, so there is nothing to wait for
+        id: report
+        if: success() || failure()
+        run: |
+          SEASON=$(python3 -c "from datetime import date; d = date.today(); print(d.year if d.month >= 8 else d.year - 1)")
+          mkdir -p /tmp/rroot/data/stats /tmp/rroot/data/reports data/reports
+          cp /tmp/stats/$SEASON.json /tmp/rroot/data/stats/
+          cp data/reports/* /tmp/rroot/data/reports/ 2>/dev/null || true
+          cp data/depth.json /tmp/rroot/depth.json 2>/dev/null || true
+          cp data/depth-chart.json /tmp/rroot/data/depth-chart.json 2>/dev/null || true
+          python3 scripts/report/build_report.py /tmp/nflverse_raw /tmp/rroot --stale-ok
+          cp /tmp/rroot/data/reports/* data/reports/
+      - name: Weekly Report column (scripts/report/write_column.py)
+        # written from the edition just built; if its self-check fails (a number not from the data, or dynasty wording),
+        # nothing is written and the Weekly tab shows the numbers alone
+        if: steps.report.outputs.wrote == 'true'
+        continue-on-error: true
+        run: |
+          python3 scripts/report/write_column.py /tmp/rroot
+          cp /tmp/rroot/data/reports/* data/reports/
       - name: Kicker and defense projections (scripts/build_kdst.py, the dynasty calculator's Schedule Edge model)
         # needs the season stats file from the step above; a failed build keeps yesterday's kdst.json
         if: success() || failure()
@@ -55,6 +78,7 @@ jobs:
           git add data/projections_ros.json 2>/dev/null || true
           git add data/usage.json 2>/dev/null || true
           git add data/kdst.json 2>/dev/null || true
+          git add data/depth.json data/depth-chart.json data/reports 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Data: players.json and values_redraft.json"
           git pull --rebase -q origin main   # a push made during the run would otherwise reject this one
           git push
