@@ -258,3 +258,10 @@ the 2026 numbers above; changes: base snapshot choice, added / removed / team / 
 before a snapshot. `check_preseason_page.mjs` (+12 a width): list buttons filter and explain, dart count = 1.25 × league
 size, look-back grades the lists, the tracker's empty note and a served week-old snapshot. `test_preseason.py` (+4):
 one snapshot per ISO week, latest wins, 26 kept.
+
+### Gemini's review of round 2 (Dec 19): confirmed, with two small fixes made
+
+* Moves under half a pick are left out of risers / fallers (they rendered as "▲0 picks").
+* The Targets / Avoids / Dart throws switch is hidden on the K and DST views (plain ADP lists).
+* Also: the dart note uses `DARTS_PER_TEAM`, and the look-back splits targets into rounds 1-5 and 6-10, as the note does.
+Tests: +1 engine (sub-pick moves), +1 a width (no lists on the kicker view).

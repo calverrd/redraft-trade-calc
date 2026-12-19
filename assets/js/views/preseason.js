@@ -7,7 +7,7 @@ import { h, ACC } from './dom.js';
 import { getModel, fmt } from '../model.js';
 import { marketFormat } from '../engines/trade.js';
 import { buildKeeperCtx, solve } from '../engines/keeper.js';
-import { rankBoard, tiers, positionByRound, nudgeReport, draftLists, weeklyChanges, QB_TE, TARGET_ROUNDS, AVOID_FROM_ROUND, DART_FROM_ROUND } from '../engines/preseason.js';
+import { rankBoard, tiers, positionByRound, nudgeReport, draftLists, weeklyChanges, QB_TE, TARGET_ROUNDS, AVOID_FROM_ROUND, DART_FROM_ROUND, DARTS_PER_TEAM } from '../engines/preseason.js';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js';
 
 const MODEL_URL = './data/preseason_model.json';
@@ -111,7 +111,10 @@ export async function render(el) {
         onclick: () => { S.list = k; listBtns.querySelectorAll('button').forEach(b => { const on = b.dataset.list === k; b.setAttribute('aria-pressed', String(on)); b.className = `px-3 py-1 ${on ? ACC : 'bg-white dark:bg-slate-900'}`; }); setNote(); drawTable(); } },
         counts[k] == null ? label : `${label} (${counts[k]})`)));
     setNote();
-    kids.push(h('div', { class: 'space-y-1' }, listBtns, listNote));
+    // K / DST views are plain ADP lists: the draft lists don't apply there
+    const listBox = h('div', { class: 'space-y-1', 'data-list-box': '1' }, listBtns, listNote);
+    listBox.hidden = S.view === 'K' || S.view === 'DST';
+    kids.push(listBox);
 
     if (kept.size) {
       // by position: the board's player, else the league's (a kept K / DST, or a player Sleeper gave no ADP), so the
@@ -182,7 +185,7 @@ export async function render(el) {
       kids.push(h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 text-sm', 'data-lookback': '1' },
         h('h3', { class: 'font-semibold mb-1' }, `How the nudge did in ${board.season}`),
         h('p', {}, `Players it moved up half a round or more (${rep.up.n}): ${rep.up.mean == null ? '—' : `${rep.up.mean >= 0 ? '+' : ''}${fmt(rep.up.mean, 2)}`} points a week vs. their ADP. Moved down half a round or more (${rep.down.n}): ${rep.down.mean == null ? '—' : `${rep.down.mean >= 0 ? '+' : ''}${fmt(rep.down.mean, 2)}`}.`),
-        h('p', { 'data-lists-lookback': '1' }, listsLookback(ranked, lists)),
+        h('p', { 'data-lists-lookback': '1' }, listsLookback(ranked, lists, N)),
         h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mt-1' }, `In the ${fit[0]}-${fit[1]} backtest (each season predicted by a model that hadn't seen it), the nudge's correlation with results was ${fmt(model.loso_2020_2025, 2)}: a small, steady edge, not a reason to ignore ADP.`)));
     }
 
@@ -216,14 +219,16 @@ const LIST_NOTE = {
   all: () => '',
   target: N => `Targets: the biggest upward nudges in rounds 1-${TARGET_ROUNDS} (about a fifth of each pool). Backtest, 2020-2025: rounds 6-${TARGET_ROUNDS} targets beat their ADP by 0.8 points a week (2026: +1.2); rounds 1-5 by 0.4, but lost 1.1 in 2026, so lean on the middle-round ones. Rounds of ${N}.`,
   avoid: N => `Avoids: the biggest downward nudges in rounds ${AVOID_FROM_ROUND}-${TARGET_ROUNDS}. Backtest: 0.9 points a week below their ADP (2026: 1.6 below). Early-round players are never marked: their lowest nudges did as well as ADP. Rounds of ${N}.`,
-  dart: N => `Dart throws: the board's best ${Math.round(N * 1.25)} players from round ${DART_FROM_ROUND} on. Backtest: 26% became weekly starters (QB12 / RB24 / WR30 / TE12) vs. 22% for the earliest ${Math.round(N * 1.25)} by ADP and 17% for any late pick (2026: 53% / 40% / 23%). Upside picks: most still miss.`,
+  dart: N => `Dart throws: the board's best ${Math.round(N * DARTS_PER_TEAM)} players from round ${DART_FROM_ROUND} on. Backtest: 26% became weekly starters (QB12 / RB24 / WR30 / TE12) vs. 22% for the earliest ${Math.round(N * DARTS_PER_TEAM)} by ADP and 17% for any late pick (2026: 53% / 40% / 23%). Upside picks: most still miss.`,
 };
 
-function listsLookback(ranked, lists) {
-  const part = k => { const r = ranked.filter(x => lists.get(x.id) === k && x.resid != null); return r.length ? { n: r.length, mean: r.reduce((a, x) => a + x.resid, 0) / r.length } : null; };
+function listsLookback(ranked, lists, N) {
+  const part = (k, keep = () => true) => { const r = ranked.filter(x => lists.get(x.id) === k && x.resid != null && keep(x)); return r.length ? { n: r.length, mean: r.reduce((a, x) => a + x.resid, 0) / r.length } : null; };
   const sgn = v => `${v >= 0 ? '+' : ''}${fmt(v, 2)}`;
-  const t = part('target'), a = part('avoid'), d = part('dart');
-  return `Targets (${t?.n ?? 0}): ${t ? sgn(t.mean) : '—'} points a week vs. ADP. Avoids (${a?.n ?? 0}): ${a ? sgn(a.mean) : '—'}. Dart throws (${d?.n ?? 0}): ${d ? sgn(d.mean) : '—'}.`;
+  // targets split like the list's note: rounds 1-5 and 6-10
+  const early = x => Math.ceil(x.adp / N) <= 5;
+  const t = part('target', early), tm = part('target', x => !early(x)), a = part('avoid'), d = part('dart');
+  return `Targets, rounds 1-5 (${t?.n ?? 0}): ${t ? sgn(t.mean) : '—'} points a week vs. ADP; rounds 6-${TARGET_ROUNDS} (${tm?.n ?? 0}): ${tm ? sgn(tm.mean) : '—'}. Avoids (${a?.n ?? 0}): ${a ? sgn(a.mean) : '—'}. Dart throws (${d?.n ?? 0}): ${d ? sgn(d.mean) : '—'}.`;
 }
 
 // who joined, left, moved team or moved the most since last week (data/preseason/history/{season}.json, weekly)

@@ -134,7 +134,8 @@ export function draftLists(ranked, numTeams) {
 
 /** Week-to-week changes on a board. history: [{date: 'YYYY-MM-DD', p: {id: [adp, team, name, pos]}}], oldest first.
  *  Compared with the newest snapshot at least `days` days older than `today` (else the oldest one before today).
- *  Returns null until there is one. ADP moves count only for players drafted by pick `maxAdp` then or now. */
+ *  Returns null until there is one. ADP moves count only for players drafted by pick `maxAdp` then or now, and
+ *  only half a pick or more. */
 export function weeklyChanges(players, history, today, { days = 7, maxAdp = 200, top = 10 } = {}) {
   const t = Date.parse(today);
   const older = (history || []).filter(s => Date.parse(s.date) <= t - days * 864e5);
@@ -147,7 +148,8 @@ export function weeklyChanges(players, history, today, { days = 7, maxAdp = 200,
   const moves = [], teams = [];
   for (const p of players) {
     const w = was[p.id]; if (!w) continue;
-    if (Math.min(w[0], p.adp) <= maxAdp && w[0] !== p.adp) moves.push({ ...p, from: w[0], picks: w[0] - p.adp });
+    // a move under a pick would read as "0 picks"; rounded it's at least 1
+    if (Math.min(w[0], p.adp) <= maxAdp && Math.abs(w[0] - p.adp) >= 0.5) moves.push({ ...p, from: w[0], picks: w[0] - p.adp });
     if ((w[1] || '') !== (p.team || '')) teams.push({ ...p, fromTeam: w[1] || 'FA' });
   }
   return {

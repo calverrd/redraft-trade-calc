@@ -106,6 +106,8 @@ ok(weeklyChanges(now, [H[0]], '2027-03-01') === null && weeklyChanges(now, [], '
 ok(weeklyChanges(now, [H[1]], '2027-03-10').since === '2027-03-08', 'under a week of history: the oldest earlier snapshot');
 const far = weeklyChanges([PL('z', 250)], [snap('2027-03-01', [PL('z', 280)])], '2027-03-09');
 ok(far.risers.length === 0, 'moves past the top 200 are ignored');
+const tiny = weeklyChanges([PL('t', 12.2), PL('u', 30)], [snap('2027-03-01', [PL('t', 12.4), PL('u', 30.6)])], '2027-03-09');
+ok(tiny.risers.map(x => x.id).join() === 'u' && tiny.fallers.length === 0, 'moves under half a pick are left out (never "0 picks")');
 
 console.log(`\n${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('FAIL:', f);

@@ -69,7 +69,7 @@ for (const width of [1280, 390]) {
   { const n = Number((await page.textContent('[data-list="dart"]')).match(/\((\d+)\)/)[1]); const N = Number((await page.textContent('#view')).match(/(\d+)-team/)?.[1] || 12);
     ok(n === Math.round(N * 1.25) && await page.locator('tr[data-player]').count() === n, `${width}: ${n} dart throws in a ${N}-team league`, String(await page.locator('tr[data-player]').count())); }
   await page.click('[data-list="all"]');
-  ok(/Targets \(\d+\): [+-]\d.*Avoids \(\d+\): [+-]\d.*Dart throws \(\d+\): [+-]\d/.test(await page.textContent("[data-lists-lookback]")), `${width}: look-back grades the lists`, await page.textContent("[data-lists-lookback]"));
+  ok(/Targets, rounds 1-5 \(\d+\): [+-]\d.*rounds 6-10 \(\d+\): [+-]\d.*Avoids \(\d+\): [+-]\d.*Dart throws \(\d+\): [+-]\d/.test(await page.textContent("[data-lists-lookback]")), `${width}: look-back grades the lists`, await page.textContent("[data-lists-lookback]"));
   ok((await page.textContent('#view')).includes('default; sync a league') || (await page.textContent('#view')).includes('What this board said'), `${width}: 2026 look-back explains itself`);
   ok(await page.locator('[data-resid]').count() > 100, `${width}: look-back shows each player's result vs. price`);
   ok(/moved up half a round or more \(\d+\): [+-]\d/.test(await page.textContent('[data-lookback]')), `${width}: how the nudge did`);
@@ -79,6 +79,7 @@ for (const width of [1280, 390]) {
   const nudges = await page.$$eval('[data-nudge]', ns => ns.map(n => Number(n.dataset.nudge)));
   ok(nudges.every(n => Math.abs(n) <= 12), `${width}: no nudge over a round (12 picks)`);
   await page.click('[data-view="K"]');
+  ok(await page.locator('[data-list-box]').isHidden(), `${width}: no draft lists on the kicker view`);
   ok(await page.locator('[data-board="K"] tbody tr').count() >= 10 && (await page.textContent('[data-board="K"]')).length > 0, `${width}: kickers by ADP`);
   await page.click('[data-view="Overall"]');
   await page.check('[data-late]');
@@ -131,7 +132,7 @@ for (const width of [1280, 390]) {
   { const n = Number((await page.textContent('[data-list="dart"]')).match(/\((\d+)\)/)[1]); const N = Number((await page.textContent('#view')).match(/(\d+)-team/)?.[1] || 12);
     ok(n === Math.round(N * 1.25) && await page.locator('tr[data-player]').count() === n, `${width}: ${n} dart throws in a ${N}-team league`, String(await page.locator('tr[data-player]').count())); }
   await page.click('[data-list="all"]');
-  ok(/Targets \(\d+\): [+-]\d.*Avoids \(\d+\): [+-]\d.*Dart throws \(\d+\): [+-]\d/.test(await page.textContent("[data-lists-lookback]")), `${width}: look-back grades the lists`, await page.textContent("[data-lists-lookback]"));
+  ok(/Targets, rounds 1-5 \(\d+\): [+-]\d.*rounds 6-10 \(\d+\): [+-]\d.*Avoids \(\d+\): [+-]\d.*Dart throws \(\d+\): [+-]\d/.test(await page.textContent("[data-lists-lookback]")), `${width}: look-back grades the lists`, await page.textContent("[data-lists-lookback]"));
   ok((await page.textContent('#view')).includes('10-team'), `${width}: the league's own lineup (10-team)`);
   ok(await page.locator(`tr[data-player="${real.id}"] [data-kept]`).count() === 1, `${width}: the league's keeper marked kept`);
   const summ = await page.textContent('[data-kept-summary]');
