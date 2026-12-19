@@ -9,7 +9,7 @@ import { teamScoring, SPREAD_STAND_IN, standings, allPlay, playoffOdds, remainin
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
 import * as F from '../state/fixtures.mjs';
-import { rosJson, valuesJson, BYE_TEAM } from './fixtures2.mjs';
+import { rosJson, valuesJson, kdstJson, BYE_TEAM } from './fixtures2.mjs';
 
 let pass = 0; const fails = [];
 const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${extra ? ` (${extra})` : ''}`); };
@@ -116,6 +116,9 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(table.rows.length > 0 && table.rows.every(r => Number.isFinite(r.value) && r.value >= 0), 'every value is a finite number, never below 0');
   const kd = table.rows.filter(r => r.pos === 'K' || r.pos === 'DST');
   ok(kd.length > 0 && kd.every(r => r.market === null && r.source === 'starts' && Number.isFinite(r.value)), 'K/DST: no market value, valued from VORP alone (league starts)');
+  // (owner, Dec 19) their market part counts as 0: value = points weight x scaled points, so they fade like everyone
+  { const tk = buildValueTable({ ros, values, names, settings, state, kdst: kdstJson() }), kk = tk.rows.filter(r => r.pos === 'K' || r.pos === 'DST');
+    ok(kk.some(r => r.scaledVorp > 0) && kk.every(r => near(r.value, Math.round(tk.pointsWeight * r.scaledVorp * 10) / 10, 0.051)), 'K/DST: value = points weight x scaled points (market counted as 0)', kk.map(r => Math.round(r.scaledVorp)).slice(0, 6).join()); }
   const both = table.rows.find(r => r.market != null && r.scaledVorp != null);
   const wP = table.pointsWeight, left = table.proj.weeks.length, last = fantasyWeeks(settings).end;
   ok(near(wP, 0.5 * left / last, 1e-9) && both && near(both.value, Math.round(((1 - wP) * both.market + wP * both.scaledVorp) * 10) / 10, 0.051), `blend: points weight 0.5 x weeks left / last week (${left}/${last}), the rest market`);

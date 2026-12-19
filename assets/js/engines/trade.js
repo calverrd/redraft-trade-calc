@@ -83,10 +83,14 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
     // This season's value (Gemini, Dec 19): market + the faded points part. A QB-TE with no redraft value but a dynasty
     // value uses that as his market stand-in (so two games of points aren't his whole value late in the season); with
     // no projection either (out for now) he has no value this season, and his next season shows as keeper surplus.
-    // K / D/ST have no market value: points alone, the spec's fallback (not faded; a known trade-off, see the report).
+    // No market value at all (K / D/ST, which FantasyCalc doesn't price, and any player off both FantasyCalc lists):
+    // the market part counts as 0, as the trade market prices them (owner, Dec 19: kickers and defenses sit on waivers),
+    // so the value is the points part alone at its own weight: wP x scaled. Still VORP-only (the spec's fallback), with
+    // no new constant: half the scaled points in Week 1, fading to about 6% with two weeks left.
     const d = dyn.get(id), skill = ['QB', 'RB', 'WR', 'TE'].includes(p?.pos || info?.pos);
     const mv = m ? m.value : (skill && d ? d : null);
-    const value = mv != null && p ? (1 - wP) * mv + wP * scaled : mv != null ? (m ? m.value : 0) : scaled;
+    // (with no market file at all, e.g. FantasyCalc down, there's nothing to weigh against: points alone, full scale)
+    const value = market.size === 0 ? scaled : mv != null && p ? (1 - wP) * mv + wP * scaled : mv != null ? (m ? m.value : 0) : wP * scaled;
     rows.push({
       id, name: info?.name || id, pos: posn, nflTeam: p?.nflTeam || info?.nflTeam || '',
       value: round1(value), market: m?.value ?? null, trend: m?.trend ?? null,

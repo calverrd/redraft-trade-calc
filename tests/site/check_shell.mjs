@@ -181,7 +181,7 @@ for (const width of [1280, 390]) {
   ok(await page.isVisible('section[aria-label="Side A"] select[aria-label="Next year\'s picks"]'), `${width}: keeper league opens in Keeper mode with next year's picks`);
   await pickFirst('A', "Next year's picks");
   ok((await page.textContent('section[aria-label="Side A"]')).includes('2027 1st'), `${width}: a next-year pick can be added`);
-  ok((await page.textContent('section[aria-label="Side A"]')).includes('keeper +'), `${width}: keeper surplus badges`);
+  { const sa = await page.textContent('section[aria-label="Side A"]'); ok(/keeper( \+|: can.t be kept)/.test(sa), `${width}: keeper surplus badges (a value, or "can't be kept")`, [...await page.$$eval('section[aria-label="Side A"] li', l => l.map(x => x.textContent))].join(' / ')); }
   await noNaN('calc keeper'); await noSide('calc');
   await page.click('button[aria-pressed]:text-is("Redraft")');
   ok(!(await page.textContent('section[aria-label="Side A"]')).includes('2027 1st') && !(await page.isVisible('select[aria-label="Next year\'s picks"]')), `${width}: Redraft mode hides picks`);

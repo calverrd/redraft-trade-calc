@@ -49,3 +49,14 @@ Left as a documented trade-off (Gemini's option): kickers and defenses have no m
 points-only value and don't fade. The K/DST discount question raised with the owner earlier is still open.
 Gemini confirmed these; its one minor note (the stand-in also overwrote the redraft value the rental-sellers list reads) is applied as it suggested: the stand-in is used only for the next-season blend. Test: the redraft value stays 0 (1 fail without it).
 Checks now: Phase 2 104, Keepers 54, browser 218; the live check on the real Sleeper keeper league passes.
+
+## K / D/ST value (owner, Dec 19: "discount them", Gemini's suggestion)
+Players with no market value at all (kickers and defenses, which FantasyCalc doesn't price, and any player off both
+FantasyCalc lists) now count their market part as 0: value = points weight x scaled points (`wP x scaled`). No new
+constant: half their scaled points in Week 1, fading with the season (about 6% now). Two guards: with no market file at
+all (FantasyCalc down) values stay points-only at full scale; dynasty stand-ins for QB-TE are unchanged.
+In the real Sleeper keeper league today every K and D/ST is already at 0 (with two weeks left, none projects above the
+streaming level Schedule Edge sets), so the change shows mainly earlier in a season.
+Tests: Phase 2 builds a table with Schedule Edge K/DST that beat streaming (made-up) and checks value = wP x scaled
+(1 fail on the old full-scale value). Browser: the keeper-badge check accepts "keeper: can't be kept" (the first
+roster player in the made-up league at 390 px became a Round 1 draftee once K/DST values dropped).
