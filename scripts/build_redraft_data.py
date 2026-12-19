@@ -181,7 +181,7 @@ def main() -> int:
 
     print(f"values_redraft.json: {', '.join(f'{k} {len(v)}' for k, v in formats.items()) or 'not written'}")
     if formats and not any(r[3] is not None for v in formats.values() for r in v):
-        print("NOTE: no FantasyCalc row has an ADP (maybeAdp); the draft tabs (Phase 4) need one")
+        print("NOTE: FantasyCalc sends maybeAdp but it is empty for every player (expected outside draft season); the draft tabs (Phase 4) need it")
     for f in failed:
         print("FAILED:", f, file=sys.stderr)
     return 1 if failed else 0
