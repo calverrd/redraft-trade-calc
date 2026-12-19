@@ -92,7 +92,7 @@ export function espnToState(raw, { index, now = new Date() }) {
   // players: every ESPN id -> a Sleeper id through players.json; team defenses by their team
   const espnInfo = new Map();
   const players = {};
-  let unmatched = 0, dstMismatch = 0; const dropped = new Set();
+  let dstMismatch = 0; const dropped = new Set(), unmatchedIds = [];
   const resolve = espnId => {
     const eid = String(espnId);
     const sid = index.sleeperFromEspn(eid);
@@ -109,7 +109,7 @@ export function espnToState(raw, { index, now = new Date() }) {
       const pos = Number(eid) < 0 ? 'DST' : POS[info.defaultPositionId];
       if (!pos) { dropped.add(eid); return null; }
       players[key] = { name: info.fullName || `ESPN player ${eid}`, pos, nflTeam: ESPN_PRO_TEAMS[info.proTeamId] || '', ids: { sleeper: null, espn: eid, fantasycalc: null, gsis: null } };
-      unmatched++;
+      unmatchedIds.push(eid);
     }
     return key;
   };
@@ -172,8 +172,9 @@ export function espnToState(raw, { index, now = new Date() }) {
   const slotToTeam = {};
   (ds.pickOrder || []).forEach((tid, i) => { if (teamIds.has(String(tid))) slotToTeam[String(i + 1)] = String(tid); });
 
-  if (unmatched) warnings.push(`${unmatched} ESPN player(s) have no Sleeper match in players.json; kept under espn:<id>`);
-  if (dropped.size) warnings.push(`${dropped.size} ESPN player id(s) left out: not on a roster and not in players.json, so their position is unknown`);
+  const list = a => a.slice(0, 5).join(', ') + (a.length > 5 ? ', ...' : '');   // ESPN player ids are public, safe to show
+  if (unmatchedIds.length) warnings.push(`${unmatchedIds.length} ESPN player(s) have no Sleeper match in players.json; kept under espn:<id> (${list(unmatchedIds)})`);
+  if (dropped.size) warnings.push(`${dropped.size} ESPN player id(s) left out: not on a roster and not in players.json, so their position is unknown (${list([...dropped])})`);
   if (dstMismatch) warnings.push(`DST_MISMATCH: ${dstMismatch} team defense(s) whose ESPN id and team disagree (check ESPN_PRO_TEAMS)`);
 
   const playoffTeams = num(sched.playoffTeamCount);
