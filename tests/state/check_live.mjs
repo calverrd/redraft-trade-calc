@@ -15,16 +15,29 @@ const ajv = new Ajv({ allErrors: true, strict: false }).compile(schema);
 const index = makeIndex(JSON.parse(fs.readFileSync(process.env.PLAYERS_JSON || 'data/players.json', 'utf8')));
 let failed = 0, ran = 0;
 
-function report(label, state, warnings) {
+// Sleeper rosters carry no positions: look each unknown left-out id up in Sleeper's player list. A left-out id passes
+// only if Sleeper lists it with no fantasy position (an IDP or punter); a missing or fantasy-position player fails.
+const FANTASY = new Set(['QB', 'RB', 'WR', 'TE', 'K', 'DEF']);
+async function confirmSleeperLeftOut(leftOut) {
+  if (!leftOut.some(x => x.reason === 'unknown')) return leftOut;
+  const all = await (await fetch('https://api.sleeper.app/v1/players/nfl')).json();
+  return leftOut.map(x => {
+    if (x.reason !== 'unknown') return x;
+    const p = all[x.id];
+    const fp = p ? [...(p.fantasy_positions || []), p.position] : [];
+    return { ...x, reason: p && !fp.some(v => FANTASY.has(v)) ? 'non_fantasy' : 'unknown', pos: p ? fp.join('/') : 'not in Sleeper' };
+  });
+}
+
+function report(label, state, warnings, leftOutRaw = []) {
   ran++;
   const errs = validate(state, schema), aj = ajv(state), miss = unresolvedIds(state);
-  const idp = warnings.some(w => /unsupported starter slot/.test(w));
-  const leftOut = warnings.filter(w => /left out/.test(w));
+  const leftOut = leftOutRaw.filter(x => x.reason !== 'non_fantasy');   // non-fantasy positions are allowed; anything else fails
   const checks = [
     ['validates against schema.json (built-in)', errs.length === 0, errs.slice(0, 5).join('; ')],
     ['validates against schema.json (Ajv)', aj, JSON.stringify(ajv.errors?.slice(0, 3))],
     ['every player id resolves in players', miss.length === 0, JSON.stringify(miss.slice(0, 5))],
-    ['no fantasy-position player left out', leftOut.length === 0 || idp, leftOut.join(' | ')],
+    ['no fantasy-position or unknown player left out', leftOut.length === 0, leftOut.map(x => `${x.id}${x.pos ? ` (${x.pos})` : ''}`).join(', ')],
     ['team defenses map to their teams', !warnings.some(w => /DST_MISMATCH/.test(w)), ''],
     ['teams and rosters present', state.teams.length >= 2 && state.teams.some(t => t.roster.length > 0), '']
   ];
@@ -42,14 +55,14 @@ function report(label, state, warnings) {
 if (process.env.SLEEPER_LEAGUE_ID) {
   try {
     const fetchJson = async p => { const r = await fetch(`https://api.sleeper.app/v1${p}`); if (!r.ok) throw new Error(`Sleeper ${p.replace(/\d{6,}/g, '<id>')}: HTTP ${r.status}`); const j = await r.json(); if (/^\/league\/\d+$/.test(p)) globalThis.__rawWaiver = j?.settings?.waiver_type; return j; };
-    const { state, warnings } = await syncSleeper(process.env.SLEEPER_LEAGUE_ID, { fetchJson, index });
-    report('Sleeper', state, warnings);
+    const { state, warnings, leftOut } = await syncSleeper(process.env.SLEEPER_LEAGUE_ID, { fetchJson, index });
+    report('Sleeper', state, warnings, await confirmSleeperLeftOut(leftOut));
   } catch (e) { ran++; failed++; console.log(`\n== Sleeper: FAIL sync threw: ${e.message}`); }
 }
 if (process.env.ESPN_LEAGUE_ID) {
   try {
-    const { state, warnings } = await syncEspn(process.env.ESPN_LEAGUE_ID, parseInt(process.env.ESPN_SEASON || String(new Date().getFullYear()), 10), { index });
-    report('ESPN', state, warnings);
+    const { state, warnings, leftOut } = await syncEspn(process.env.ESPN_LEAGUE_ID, parseInt(process.env.ESPN_SEASON || String(new Date().getFullYear()), 10), { index });
+    report('ESPN', state, warnings, leftOut);
   } catch (e) { ran++; failed++; console.log(`\n== ESPN: FAIL sync threw: ${e.message}`); }
 }
 console.log(`\n${ran} league(s) checked, ${failed} failed check(s)`);

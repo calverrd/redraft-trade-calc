@@ -65,6 +65,21 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(state.players['8888'] && state.players['8888'].name === 'Late Addition' && warnings.some(w => /filled from Sleeper/.test(w)), "sleeper: a pick's own metadata fills a player missing from players.json");
   ok(state.draft.lastPickSeen === 11 && state.draft.status === 'complete' && state.draft.slotToTeam['1'] === '1', 'sleeper: draft status, order, last pick');
 
+  ok(warnings && Array.isArray((await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: NOW })).leftOut), 'sleeper: left-out ids returned for the live gate');
+  {
+    // a team keeps an IDP: he's left out of the draft picks AND the keeper list, so the state still resolves
+    const b = F.sleeperBodies(), pk = b[`/draft/${F.SLEEPER_DRAFT}/picks`];
+    pk[0] = { ...pk[0], player_id: '7777', metadata: { first_name: 'Line', last_name: 'Backer', position: 'LB', team: 'KC', amount: '' } };
+    const r = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW });
+    ok(bothValid(r.state, 'sleeper-idp-keeper') && unresolvedIds(r.state).length === 0, 'sleeper: a kept IDP still gives a valid state with every id resolving', JSON.stringify(unresolvedIds(r.state).slice(0, 3)));
+    ok(r.state.teams[0].keepers.length === 0 && !r.state.draft.picks.some(p => p.playerId === '7777'), 'sleeper: a kept IDP is left out of keepers and draft picks');
+    ok(r.leftOut.some(x => x.id === '7777' && x.reason === 'non_fantasy'), "sleeper: a pick naming LB marks the left-out id non_fantasy");
+  }
+  {
+    const r = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: NOW });
+    ok(r.leftOut.some(x => x.id === '7777' && x.reason === 'unknown'), 'sleeper: a rostered id with no position info is marked unknown (the live gate looks it up)');
+  }
+
   // live polling: only picks after lastPickSeen
   const s2 = clone(state); s2.draft.picks = s2.draft.picks.slice(0, 5); s2.draft.lastPickSeen = 5;
   const fresh = await pollSleeperDraft(s2, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index });
@@ -96,6 +111,14 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(state.teams[0].roster.includes('1001') && state.players['1001'].ids.espn === '900001', 'espn: ESPN id mapped to the Sleeper id');
   ok(state.players['espn:990001'] && state.players['espn:990001'].ids.sleeper === null && warnings.some(w => /no Sleeper match/.test(w)), 'espn: unmatched player kept as espn:<id>, counted');
   ok(warnings.some(w => /left out/.test(w)) && !state.draft.picks.some(p => p.playerId.includes('990002')), 'espn: unknown unrostered draft pick left out with a warning');
+  {
+    const r0 = espnToState(clone(raw), { index, now: NOW });
+    ok(r0.leftOut.some(x => x.id === '990002' && x.reason === 'unknown'), 'espn: an unrostered pick with no position is marked unknown');
+    const raw2 = clone(raw);
+    raw2.teams[0].roster.entries.push({ playerId: 990003, lineupSlotId: 20, playerPoolEntry: { appliedStatTotal: 0, player: { id: 990003, fullName: 'ESPN Linebacker', defaultPositionId: 11, proTeamId: 9 } } });
+    const r2 = espnToState(raw2, { index, now: NOW });
+    ok(r2.leftOut.some(x => x.id === '990003' && x.reason === 'non_fantasy') && !r2.state.teams[0].roster.includes('espn:990003') && unresolvedIds(r2.state).length === 0, 'espn: a rostered IDP is left out as non_fantasy');
+  }
   ok(state.settings.scoring.rec === 1 && state.settings.scoring.bonus_rec_te === 0.5 && state.settings.scoring.pass_yd === 0.04, 'espn: scoring mapped, TE premium as bonus_rec_te 0.5');
   ok(warnings.some(w => /stat ids 80/.test(w)), 'espn: unmapped scoring rule reported');
   ok(state.draftType === 'auction' && state.mode === 'keeper' && state.settings.keeper.keepersPerTeam === 2, 'espn: auction keeper league');
@@ -198,6 +221,10 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(r.status === 403, 'worker: other origins refused');
   r = await worker.fetch(new Request('https://w.example/', { method: 'GET' }), env);
   ok(r.status === 405, 'worker: GET refused');
+  r = await worker.fetch(req({ leagueId: '123', season: 2026, views: ['mSettings'] }), {});
+  ok(r.status === 403, 'worker: with ALLOWED_ORIGIN unset, everything is refused (fails closed)');
+  r = await worker.fetch(req({ leagueId: '123', season: 2026, views: ['mSettings'] }, null), env);
+  ok(r.status === 403, 'worker: a request with no Origin header is refused');
   ok(seen.length === 1, 'worker: refused requests never reach ESPN');
   globalThis.fetch = realFetch;
   const src = fs.readFileSync(`${ROOT}/worker/espn-proxy.js`, 'utf8');
@@ -216,9 +243,12 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   sleeper['20002'] = { player_id: '20002', full_name: 'Rookie Kicker', position: 'K', team: 'GB', espn_id: null };      // no ESPN id anywhere but DP by name
   sleeper['20003'] = { player_id: '20003', full_name: 'Same Name', position: 'WR', team: 'NE', espn_id: null };        // two DP rows share his name: no guess
   sleeper['20004'] = { player_id: '20004', full_name: 'Pure Corner', position: 'CB', fantasy_positions: ['CB'], team: 'NE' };
+  sleeper['20005'] = { player_id: '20005', full_name: 'Old Name', position: 'WR', team: null, espn_id: null };         // retired WR...
+  sleeper['20006'] = { player_id: '20006', full_name: 'Old Name', position: 'WR', team: 'MIA', espn_id: null };        // ...and a rookie with his name
+  sleeper['20007'] = { player_id: '20007', full_name: 'Taken Id', position: 'WR', team: 'MIA', espn_id: null };        // DP's ESPN id belongs to player 1004
   fs.writeFileSync(path.join(dir, 'sleeper.json'), JSON.stringify(sleeper));
   fs.writeFileSync(path.join(dir, 'dp.csv'), 'sleeper_id,espn_id,gsis_id,name,position\n1001,777001,00-0000001,Built Player 0,QB\n1005,NA,00-0000005,x,QB\n');
-  fs.appendFileSync(path.join(dir, 'dp.csv'), 'NA,555001,00-0000006,Rookie Kicker,PK\nNA,555002,,Same Name,WR\nNA,555003,,Same Name,WR\n');
+  fs.appendFileSync(path.join(dir, 'dp.csv'), 'NA,555001,00-0000006,Rookie Kicker,PK\nNA,555002,,Same Name,WR\nNA,555003,,Same Name,WR\nNA,555004,,Old Name,WR\nNA,800003,,Taken Id,WR\n');
   const fcRows = n => Array.from({ length: n }, (_, i) => ({ player: { id: 70000 + i, name: `Built Player ${i}`, sleeperId: String(1001 + i), position: 'WR' }, value: 9000 - i, trend30Day: i % 7 - 3, maybeAdp: i < 100 ? i + 1.26 : null }));
   for (const k of ['1qb-ppr0', '1qb-ppr05', '1qb-ppr1', 'sf-ppr0', 'sf-ppr05', 'sf-ppr1']) fs.writeFileSync(path.join(fc, `fc-${k}.json`), JSON.stringify(fcRows(300)));
   const env = { ...process.env, SLEEPER_PLAYERS_FILE: path.join(dir, 'sleeper.json'), DP_IDS_FILE: path.join(dir, 'dp.csv'), FC_FILES_DIR: fc };
@@ -236,6 +266,9 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(!pj.p['20004'], 'builder: a pure CB is still left out');
   ok(pj.p['20002'] && pj.p['20002'][3] === '555001' && pj.p['20002'][5] === '00-0000006', 'builder: rookie kicker gets his ESPN id by a unique name + position match');
   ok(pj.p['20003'] && pj.p['20003'][3] === null, 'builder: two same-name candidates: no ESPN id guessed');
+  ok(pj.p['20005'][3] === null && pj.p['20006'][3] === null, 'builder: two Sleeper players share the name: neither gets the ESPN id');
+  ok(pj.p['20007'][3] === null, 'builder: an ESPN id already on another Sleeper player is not given out again');
+  { const e = Object.values(pj.p).map(r => r[3]).filter(Boolean); ok(new Set(e).size === e.length, 'builder: no ESPN id on two players'); }
   ok(Object.keys(vj.formats).length === 6 && vj.formats['1qb-ppr1'][0].join() === '1001,9000,-3,1.3' && vj.formats['1qb-ppr1'][150][3] === null, 'builder: 6 formats, rows [sleeperId, value, trend30, adp]');
   ok(makeIndex(pj).sleeperFromEspn('800002') === '1003', "builder output works as the adapters' index");
   // a broken FantasyCalc format keeps the old rows and fails the run

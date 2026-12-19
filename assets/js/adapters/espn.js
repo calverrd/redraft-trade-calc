@@ -176,7 +176,11 @@ export function espnToState(raw, { index, now = new Date() }) {
 
   const list = a => a.slice(0, 5).join(', ') + (a.length > 5 ? ', ...' : '');   // ESPN player ids are public, safe to show
   if (unmatchedIds.length) warnings.push(`${unmatchedIds.length} ESPN player(s) have no Sleeper match in players.json; kept under espn:<id> (${list(unmatchedIds)})`);
-  if (dropped.size) warnings.push(`${dropped.size} ESPN player id(s) left out: not on a roster and not in players.json, so their position is unknown (${list([...dropped])})`);
+  // a left-out player is non-fantasy when ESPN gives his position (a rostered IDP); otherwise his position is unknown
+  const leftOut = [...dropped].map(id => ({ id, reason: espnInfo.get(id)?.defaultPositionId != null ? 'non_fantasy' : 'unknown' }));
+  const nf = leftOut.filter(x => x.reason === 'non_fantasy').map(x => x.id), unk = leftOut.filter(x => x.reason === 'unknown').map(x => x.id);
+  if (nf.length) warnings.push(`${nf.length} ESPN player id(s) left out: a non-fantasy position (${list(nf)})`);
+  if (unk.length) warnings.push(`${unk.length} ESPN player id(s) left out: not on a roster and not in players.json, so their position is unknown (${list(unk)})`);
   if (dstMismatch) warnings.push(`DST_MISMATCH: ${dstMismatch} team defense(s) whose ESPN id and team disagree (check ESPN_PRO_TEAMS)`);
 
   const playoffTeams = num(sched.playoffTeamCount);
@@ -218,7 +222,7 @@ export function espnToState(raw, { index, now = new Date() }) {
       picks
     }
   };
-  return { state, warnings };
+  return { state, warnings, leftOut };
 }
 
 /** Fetch + convert. creds are used for this one request and not kept. */

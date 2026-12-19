@@ -172,10 +172,13 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   const dropped = [...ids].filter(pid => !players[pid]);
   if (dropped.length) {
     const keep = x => !!players[x];
-    teams.forEach(t => { t.roster = t.roster.filter(keep); t.ir = t.ir.filter(keep); });
+    teams.forEach(t => { t.roster = t.roster.filter(keep); t.ir = t.ir.filter(keep); t.keepers = t.keepers.filter(k => keep(k.playerId)); });
     matchups.forEach(m => { const k = m.starters.map(keep); m.starters = m.starters.filter((_, j) => k[j]); m.starterPoints = m.starterPoints.filter((_, j) => k[j]); });
     warnings.push(`${dropped.length} player id(s) left out: not a QB/RB/WR/TE/K/DST in players.json (${dropped.slice(0, 5).join(', ')}${dropped.length > 5 ? ', ...' : ''})`);
   }
+  // each left-out id, with what's known about why: a draft pick naming a non-fantasy position, or unknown
+  // (Sleeper rosters carry no positions, so the live gate looks the unknown ones up in Sleeper's player list)
+  const leftOut = dropped.map(id => ({ id, reason: pickMeta.get(id)?.position && !POS[pickMeta.get(id).position] ? 'non_fantasy' : 'unknown' }));
   const keepPicks = draftPicks.filter(p => players[p.playerId]);
 
   const playoffTeams = num(st.playoff_teams);
@@ -214,7 +217,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
       picks: keepPicks
     }
   };
-  return { state, warnings };
+  return { state, warnings, leftOut };
 }
 
 /** Live-draft polling: only picks after draft.lastPickSeen are added (CLAUDE.md schema rules). Returns the new picks. */

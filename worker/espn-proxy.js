@@ -3,7 +3,8 @@
 // Only GETs to ESPN's league read endpoint are made, so the Worker can't be used to reach anything else.
 //
 // Deploy: Cloudflare dashboard -> Workers -> Create -> paste this file. Set ALLOWED_ORIGIN (a Worker variable) to the
-// site's origin, e.g. https://calverrd.github.io, so only the site's pages can call it from a browser.
+// site's origin, e.g. https://calverrd.github.io, so only the site's pages can call it from a browser. Without it, the
+// Worker refuses everything.
 
 const ESPN = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons';
 const OK_VIEWS = new Set(['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail']);
@@ -14,7 +15,8 @@ export default {
     const cors = { 'access-control-allow-origin': origin, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'vary': 'origin' };
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (request.method !== 'POST') return new Response('POST only', { status: 405, headers: cors });
-    if (origin && request.headers.get('origin') !== origin) return new Response('origin not allowed', { status: 403, headers: cors });
+    // fails closed: with ALLOWED_ORIGIN unset, every request is refused (a forgotten setting can't make an open proxy)
+    if (!origin || request.headers.get('origin') !== origin) return new Response('origin not allowed', { status: 403, headers: cors });
 
     let b;
     try { b = await request.json(); } catch { return new Response('bad JSON', { status: 400, headers: cors }); }

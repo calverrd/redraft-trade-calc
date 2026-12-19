@@ -108,6 +108,19 @@ def build_players(sleeper: dict, dp_rows: list[dict], fc_ids: dict[str, int]) ->
         pos = DP_POS.get((r.get("position") or "").strip())
         if pos and not sid and clean(r.get("espn_id")):
             by_name.setdefault((norm_name(r.get("name") or ""), pos), []).append(r)
+    # The name fallback is used only when it's unambiguous on both sides: one DynastyProcess row AND one Sleeper player
+    # (with no DynastyProcess link) share the name + position, and no other Sleeper player already has that ESPN id.
+    # Sleeper's list includes retired players, so a rookie can share a name with an old player.
+    def full_name(pl, sid):
+        return clean(pl.get("full_name")) or f"{pl.get('first_name') or ''} {pl.get('last_name') or ''}".strip() or sid
+    need, own_espn = {}, set()
+    for sid, pl in sleeper.items():
+        if pl.get("espn_id") is not None and clean(str(pl["espn_id"])):
+            own_espn.add(clean(str(pl["espn_id"])))
+        pos = fantasy_pos(pl)
+        if pos and pos != "DST" and str(sid) not in dp:
+            k = (norm_name(full_name(pl, str(sid))), pos)
+            need[k] = need.get(k, 0) + 1
     out = {}
     for sid, pl in sleeper.items():
         pos = fantasy_pos(pl)
@@ -118,11 +131,13 @@ def build_players(sleeper: dict, dp_rows: list[dict], fc_ids: dict[str, int]) ->
             name = f"{pl.get('first_name') or ''} {pl.get('last_name') or ''}".strip() or sid
             out[sid] = [name, "DST", sid, None, fc_ids.get(sid), None]
             continue
-        name = clean(pl.get("full_name")) or f"{pl.get('first_name') or ''} {pl.get('last_name') or ''}".strip() or sid
+        name = full_name(pl, sid)
         d = dp.get(sid)
         if d is None:
-            cands = by_name.get((norm_name(name), pos), [])
-            d = cands[0] if len(cands) == 1 else {}   # only an unambiguous match; two same-name players get nothing
+            k = (norm_name(name), pos)
+            cands = by_name.get(k, [])
+            ok = len(cands) == 1 and need.get(k) == 1 and clean(cands[0].get("espn_id")) not in own_espn
+            d = cands[0] if ok else {}   # only an unambiguous match; any doubt gets nothing
         espn = clean(str(pl["espn_id"])) if pl.get("espn_id") is not None else None
         out[sid] = [name, pos, pl.get("team") or "", espn or clean(d.get("espn_id")), fc_ids.get(sid),
                     clean(pl.get("gsis_id")) or clean(d.get("gsis_id"))]
@@ -206,6 +221,14 @@ def main() -> int:
             "fields": ["name", "pos", "team", "espn", "fc", "gsis"], "count": len(p), "p": p})
         print(f"players.json: {len(p)} players ({dst} DST), "
               f"{sum(1 for r in p.values() if r[3])} with ESPN ids, {sum(1 for r in p.values() if r[4])} with FantasyCalc ids")
+        espn_seen, dup = {}, []
+        for sid, r in p.items():
+            if r[3]:
+                if r[3] in espn_seen:
+                    dup.append(f"{r[3]} ({espn_seen[r[3]]}, {sid})")
+                espn_seen[r[3]] = sid
+        if dup:   # the ESPN adapter can map an ESPN id to only one Sleeper player; report any clash (from Sleeper's own data)
+            print(f"WARNING: {len(dup)} ESPN id(s) shared by two Sleeper players: {', '.join(dup[:5])}")
     except Exception as e:   # noqa: BLE001
         failed.append(f"players: {e}")
 

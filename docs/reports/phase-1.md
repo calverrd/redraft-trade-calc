@@ -16,10 +16,10 @@ Reviewed by Claude in place of Gemini (Gemini was out of usage); a Gemini pass c
 | `assets/js/adapters/sleeper.js` | Sleeper -> LeagueState, plus `pollSleeperDraft` (only picks after `lastPickSeen`). |
 | `assets/js/adapters/espn.js`, `scoringMap.js` | ESPN -> LeagueState (direct for public leagues, Worker for private), ESPN stat ids -> Sleeper scoring keys. |
 | `assets/js/adapters/players.js` | Reads `data/players.json`; ESPN id -> Sleeper id; ESPN team-defense ids -> team abbreviations. |
-| `worker/espn-proxy.js` | Cloudflare Worker: one ESPN league read with the caller's cookies. No logging, storage or cache. Origin-locked. |
+| `worker/espn-proxy.js` | Cloudflare Worker: one ESPN league read with the caller's cookies. No logging, storage or cache. Origin-locked, and refuses everything if the origin setting is missing. |
 | `scripts/build_redraft_data.py` | Builds `data/players.json` (Sleeper + DynastyProcess + FantasyCalc ids) and `data/values_redraft.json` (6 FantasyCalc redraft formats). Standard library only. |
-| `tests/state/check_phase1.mjs` | 99 offline checks (below). |
-| `tests/site/check_shell.mjs` | 54 browser checks at 1280 and 390 wide. |
+| `tests/state/check_phase1.mjs` | 116 offline checks (below). |
+| `tests/site/check_shell.mjs` | 58 browser checks at 1280 and 390 wide. |
 | `tests/state/check_live.mjs` | The gate on real leagues (Actions). |
 | `.github/workflows/` | `checks.yml` (every push), `phase1-gate.yml` (by hand, league IDs typed in at run time), `build-data.yml` (by hand; commits the two data files). |
 | `package.json` | Test-only packages: Ajv, Playwright 1.63.0. The site itself has no build step. |
@@ -59,13 +59,15 @@ After rebuilding (4,392 players, 3,459 with ESPN ids), the rerun passed: 235 pla
 draft picks, 21 keepers with auction costs, FAAB 200, all 20 rostered defenses mapped to their teams. Remaining
 warning: 17 ESPN scoring rules not mapped (kicker and defense rules), as planned for Phase 2.
 
-Risk to watch: the name match could pair the wrong two players if a rookie shares a name and position with an
-unlinked DynastyProcess row; it only runs on rows DynastyProcess hasn't linked, and only on a unique match. Tests
-cover a two-candidate case (no guess).
+Risk to watch: the name match could pair the wrong two players when names collide. After Gemini's review it runs
+only when the match is unique on both sides (one unlinked DynastyProcess row and one unlinked Sleeper player with
+that name and position, Sleeper's list includes retired players) and the ESPN id isn't already on another Sleeper
+player. The builder also warns if any ESPN id ends up on two players. Tests cover each case.
 
 ### Data build (Actions)
 
-`players.json`: 4,268 players (WR 1,790, RB 937, TE 843, QB 474, K 192, DST 32), 3,332 with ESPN ids, 247 KB.
+`players.json`, first build: 4,268 players (WR 1,790, RB 937, TE 843, QB 474, K 192, DST 32), 3,332 with ESPN ids,
+247 KB. After the rookie fix above: 4,392 players, 3,459 with ESPN ids.
 `values_redraft.json`: 190 valued players in each of the 6 formats, QB/RB/WR/TE only (no K/DST, as expected), every
 one found in `players.json`. FantasyCalc sends `maybeAdp`, but it is empty for every player in December; the builder
 now prints a note while that's true. Phase 4 needs ADP filled in (draft season).
@@ -77,8 +79,11 @@ now prints a note while that's true. Phase 4 needs ADP filled in (draft season).
 2. **ESPN member ids are hashed.** Found in review: an ESPN member id is the same GUID as that member's `SWID`
    cookie, so storing `ownerIds` raw would have put the user's SWID in localStorage and failed the gate.
 3. **Partial flex slot names** `RB_WR_FLEX`, `WR_TE_FLEX`; engines must read `eligible`.
-4. **Non-fantasy positions** (IDP, punters) are left out with a warning. The live gate fails if a fantasy-position
-   player is ever left out.
+4. **Non-fantasy positions** (IDP, punters) are left out with a warning, from rosters, IR, matchups, draft picks and
+   keepers. Each adapter also returns the left-out ids marked `non_fantasy` (the position is known) or `unknown`. The
+   live gate fails on any left-out player it can't confirm as non-fantasy; for Sleeper, whose rosters carry no
+   positions, it looks each unknown id up in Sleeper's player list. (Before Gemini's review, the gate skipped this
+   check for any league with an IDP slot.)
 
 Also: keepers come from the draft's keeper picks (that's where the cost is). A Sleeper keeper league whose keepers are
 chosen but not yet placed in the draft shows a warning and lists no keepers.
@@ -113,6 +118,20 @@ These come from community API clients, not official docs; nothing here could rea
 - A failed `players.json` or `schema.json` load was cached, so Sync couldn't recover without a reload. Now retried;
   browser test covers it.
 - Two test bugs (a wrong starter count; a wait that matched "No league synced" in the header).
+
+## Gemini review (Dec 19, 2026): confirmed with fixes, all fixed
+
+| Finding | Fix | Test (fails on the old code) |
+| --- | --- | --- |
+| Worker allowed every origin if `ALLOWED_ORIGIN` was unset | Fails closed: no setting, or no/wrong `Origin`, is refused | 2 Worker checks |
+| A kept IDP stayed in `teams[].keepers` after being left out of the picks, so the gate would fail | Keepers filtered with roster, IR and matchups | 2 Sleeper checks |
+| Live gate skipped the left-out check for any IDP league | Left-out ids carry a reason; unknown ones fail (Sleeper's are looked up) | 3 adapter checks; `check_live.mjs` |
+| Name match could give one ESPN id to a retired player and a same-name rookie | Unique on both sides, ESPN id not already used; duplicate warning | 3 builder checks |
+| Stale counts in this report | Updated | |
+
+Gemini also noted what it couldn't check: the private-ESPN sync (Worker not deployed), the old repo's history (not in
+the bundle; it was cloned read-only and never pushed to), and a live ESPN league with a TE premium (none of the
+owner's leagues has one; `scoringMap.js` is checked on test data only).
 
 ## Known limits
 
