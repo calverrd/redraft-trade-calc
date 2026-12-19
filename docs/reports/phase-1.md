@@ -1,7 +1,7 @@
 # Phase 1 change report: foundation, adapters and LeagueState
 
 Status: pushed Dec 18, 2026. Offline gate passes. **Live gate passes on a Sleeper league and a public ESPN league.**
-Still open: the private-ESPN part on a real league, which needs the Worker deployed.
+Status: **confirmed** (Gemini, Dec 19, 2026). Still open: the private-ESPN part on a real league, which needs the Worker deployed.
 
 Reviewed by Claude in place of Gemini (Gemini was out of usage); a Gemini pass can still be run on this report.
 
@@ -120,6 +120,8 @@ These come from community API clients, not official docs; nothing here could rea
 - Two test bugs (a wrong starter count; a wait that matched "No league synced" in the header).
 
 ## Gemini review (Dec 19, 2026): confirmed with fixes, all fixed
+
+**Gemini's confirmation pass (Dec 19, 2026): all five fixes confirmed, no new problems. Phase 1 is confirmed.** The live gate was rerun after the fixes and passed on both leagues.
 
 | Finding | Fix | Test (fails on the old code) |
 | --- | --- | --- |
