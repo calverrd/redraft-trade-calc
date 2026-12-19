@@ -32,6 +32,8 @@ function report(label, state, warnings) {
   const viaKey = Object.keys(state.players).filter(k => k.startsWith('espn:')).length;
   console.log(`\n== ${label}: ${state.mode}, ${state.draftType}, ${state.settings.numTeams} teams, season ${state.season} week ${state.currentWeek}`);
   console.log(`   ${Object.keys(state.players).length} players (${dst} DST, ${viaKey} kept under espn:<id>), ${state.matchups.length} matchup rows, ${state.draft.picks.length} draft picks, ${state.tradedPicks.length} traded picks`);
+  const keepers = state.teams.reduce((n, t) => n + t.keepers.length, 0), keeperPicks = state.draft.picks.filter(p => p.isKeeper).length;
+  console.log(`   keepers: ${keepers} on teams, ${keeperPicks} keeper draft picks, ${state.settings.keeper.keepersPerTeam} allowed per team (${state.settings.keeper.costType}); FAAB budget ${state.settings.waivers.budget}`);
   console.log(`   waivers: ${state.settings.waivers.type}${label === 'Sleeper' ? ` (raw waiver_type ${globalThis.__rawWaiver})` : ''}, slots: ${state.settings.starterSlots.map(s => `${s.slot}x${s.count}`).join(' ')}`);
   for (const w of warnings) console.log(`   warning: ${w}`);
   for (const [name, pass, why] of checks) { console.log(`   ${pass ? 'PASS' : 'FAIL'} ${name}${pass || !why ? '' : `: ${why}`}`); if (!pass) failed++; }

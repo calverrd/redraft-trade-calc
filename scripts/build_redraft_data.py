@@ -138,6 +138,8 @@ def main() -> int:
         try:
             raw = json.loads(read_local_or(FC_URL.format(qbs=qbs, ppr=ppr), "FC_FILES_DIR", f"fc-{key}.json"))
             rows, ids = build_fc(raw)
+            if i == 0 and isinstance(raw, list) and raw:   # field names, so a renamed field (e.g. ADP) shows in the log
+                print(f"FantasyCalc row fields: {sorted(raw[0].keys())}; player fields: {sorted((raw[0].get('player') or {}).keys())}")
             if len(rows) < MIN_FC_ROWS:
                 raise RuntimeError(f"only {len(rows)} valued players")
             formats[key] = rows
@@ -178,6 +180,8 @@ def main() -> int:
         failed.append(f"players: {e}")
 
     print(f"values_redraft.json: {', '.join(f'{k} {len(v)}' for k, v in formats.items()) or 'not written'}")
+    if formats and not any(r[3] is not None for v in formats.values() for r in v):
+        print("NOTE: no FantasyCalc row has an ADP (maybeAdp); the draft tabs (Phase 4) need one")
     for f in failed:
         print("FAILED:", f, file=sys.stderr)
     return 1 if failed else 0
