@@ -7,6 +7,7 @@ Boards: this season and next (data/stats/index.json's current season, + 1), each
 MIN_ADP_PLAYERS drafted players) its file says it's waiting, but a board that already has ADP is never replaced by a
 waiting file: a short answer from Sleeper is treated as a hiccup (exit 1, yesterday's board kept). Uses the
 model fit for that season in data/preseason_model.json (fit only on earlier seasons) and last season's stats.
+Each ready board also adds a weekly snapshot to data/preseason/history/{season}.json (the changes tracker).
 Also writes data/preseason/index.json (the seasons the tab can show) and K / DST ADP for each board.
 """
 import json, os, sys, urllib.request
@@ -38,6 +39,22 @@ def kdst(y):
 def write(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(obj, open(path, 'w'), separators=(',', ':'))
+
+HISTORY_WEEKS = 26   # weekly snapshots kept per board for the changes tracker (judgement: a full offseason)
+
+def add_snapshot(hist, date, players, keep=HISTORY_WEEKS):
+    """One snapshot per ISO week, the week's latest build replacing earlier ones, oldest first, at most `keep`."""
+    snap = dict(date=date, p={e['id']: [e['adp'], e.get('team') or '', e['name'], e['pos']] for e in players})
+    week = lambda d: datetime.strptime(d, '%Y-%m-%d').isocalendar()[:2]
+    hist = [h for h in hist if h['date'] != date]
+    if hist and week(hist[-1]['date']) == week(date): hist[-1] = snap
+    else: hist.append(snap)
+    return sorted(hist, key=lambda h: h['date'])[-keep:]
+
+def update_history(target, players, built):
+    path = os.path.join(ROOT, f'data/preseason/history/{target}.json')
+    hist = json.load(open(path)) if os.path.exists(path) else []
+    write(path, add_snapshot(hist, built[:10], players))
 
 def current_season(idx):
     """The stats index's current season; from its seasons list if the key is missing; 2026 as a last resort."""
@@ -104,8 +121,10 @@ def build_board(target, built, state, model_file):
         notes.append(f'Early ADP: {target} drafts are few before the offseason, so prices will move.')
     if unpublished:
         notes.append(f'{last} route counts come out after the season, so per-route efficiency isn\'t in the nudge yet.')
+    entries = [board_entry(r, model) for r in sorted(rows, key=lambda r: r['adp'])]
     write(path, dict(season=target, built=built, kind='upcoming', status='ready', adp_source='Sleeper PPR ADP (live)', notes=notes,
-                     players=[board_entry(r, model) for r in sorted(rows, key=lambda r: r['adp'])], kdst=kdst(target)))
+                     players=entries, kdst=kdst(target)))
+    update_history(target, entries, built)
     return True
 
 def main():
@@ -121,11 +140,12 @@ def main():
     if os.path.exists(look):
         b = json.load(open(look))
         if 'kdst' not in b: b['kdst'] = kdst(2026); write(look, b)
-    seasons = sorted({int(f[:4]) for f in os.listdir(os.path.join(ROOT, 'data/preseason')) if f[:4].isdigit()}, reverse=True)
+    seasons = sorted({int(f[:4]) for f in os.listdir(os.path.join(ROOT, 'data/preseason')) if f[:4].isdigit() and f.endswith('.json')}, reverse=True)
     boards = []
     for s in seasons:
         b = json.load(open(os.path.join(ROOT, f'data/preseason/{s}.json')))
-        boards.append(dict(season=s, kind=b.get('kind'), status=b.get('status', 'ready'), players=len(b.get('players', []))))
+        boards.append(dict(season=s, kind=b.get('kind'), status=b.get('status', 'ready'), players=len(b.get('players', [])),
+                           history=os.path.exists(os.path.join(ROOT, f'data/preseason/history/{s}.json'))))
     write(os.path.join(ROOT, 'data/preseason/index.json'), dict(built=built, boards=boards))
     print('boards:', boards)
     if not ok: sys.exit(1)   # the workflow step is continue-on-error: the other data still commits, the run shows red

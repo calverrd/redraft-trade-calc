@@ -1,6 +1,6 @@
 // Pre-Season board engine and data files, offline: node tests/engines/check_preseason.mjs
 import fs from 'node:fs';
-import { expectedPpw, adjustedAdp, rankBoard, tiers, positionByRound, nudgeReport, TIER_SD, MAX_TIERS } from '../../assets/js/engines/preseason.js';
+import { expectedPpw, adjustedAdp, rankBoard, tiers, positionByRound, nudgeReport, draftLists, weeklyChanges, TIER_SD, MAX_TIERS, TARGET_ROUNDS, AVOID_FROM_ROUND, DART_FROM_ROUND } from '../../assets/js/engines/preseason.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 
 let pass = 0; const fails = [];
@@ -76,6 +76,36 @@ ok(same.table[0].WR.n === 2 && JSON.stringify(same.table) === JSON.stringify(apa
 // ---------- nudge report ----------
 const rep = nudgeReport(R.filter(r => r.adp <= 200), 6);
 ok(rep.up.n > 10 && rep.down.n > 10 && Number.isFinite(rep.up.mean) && Number.isFinite(rep.down.mean), 'look-back report: both groups filled');
+
+// ---------- target / avoid / dart lists ----------
+for (const N of [10, 12]) {
+  const SN = { ...S, numTeams: N }, RN = rankBoard(B26.players, C, SN), L = draftLists(RN, N);
+  const by = k => RN.filter(r => L.get(r.id) === k), rd = r => Math.ceil(r.adp / N);
+  ok(by('target').length > 0 && by('target').every(r => r.nudge > 0 && rd(r) <= TARGET_ROUNDS), `${N} teams: targets are pushed up, rounds 1-${TARGET_ROUNDS}`);
+  ok(by('avoid').length > 0 && by('avoid').every(r => r.nudge < 0 && rd(r) >= AVOID_FROM_ROUND && rd(r) <= TARGET_ROUNDS), `${N} teams: avoids are pushed down, rounds ${AVOID_FROM_ROUND}-${TARGET_ROUNDS} only`);
+  ok(by('dart').length === Math.round(N * 1.25) && by('dart').every(r => rd(r) >= DART_FROM_ROUND), `${N} teams: ${Math.round(N * 1.25)} dart throws, round ${DART_FROM_ROUND} on`);
+  const lateBest = RN.filter(r => rd(r) >= DART_FROM_ROUND).slice(0, Math.round(N * 1.25)).map(r => r.id);
+  ok(lateBest.every(id => L.get(id) === 'dart'), `${N} teams: darts are the board's best late players`);
+  const midT = by('target').filter(r => rd(r) >= 6), mean = a => a.reduce((x, r) => x + r.resid, 0) / a.length;
+  if (N === 12) console.log(`  2026, 12 teams: middle targets ${midT.length} ${mean(midT).toFixed(2)}, early targets ${mean(by('target').filter(r => rd(r) < 6)).toFixed(2)}, avoids ${by('avoid').length} ${mean(by('avoid')).toFixed(2)}, darts ${mean(by('dart')).toFixed(2)}`);
+}
+ok(draftLists([], 12).size === 0, 'empty board: no lists');
+
+// ---------- weekly changes ----------
+const PL = (id, adp, team = 'KC', name = `P${id}`, pos = 'WR') => ({ id, adp, team, name, pos });
+const snap = (date, ps) => ({ date, p: Object.fromEntries(ps.map(x => [x.id, [x.adp, x.team, x.name, x.pos]])) });
+const H = [snap('2027-03-01', [PL('a', 10), PL('b', 50), PL('c', 80), PL('d', 120)]), snap('2027-03-08', [PL('a', 12), PL('b', 40), PL('c', 80), PL('d', 120)])];
+const now = [PL('a', 20), PL('b', 30), PL('c', 80, 'BUF'), PL('e', 60)];
+const W = weeklyChanges(now, H, '2027-03-15');
+ok(W && W.since === '2027-03-08', 'compares with the newest snapshot a week or more old');
+ok(W.added.map(x => x.id).join() === 'e' && W.removed.map(x => x.id).join() === 'd' && W.removed[0].name === 'Pd', 'added and removed players, removed ones keep their name');
+ok(W.risers[0]?.id === 'b' && W.risers[0].picks === 10 && W.fallers[0]?.id === 'a' && W.fallers[0].picks === -8, 'risers and fallers in picks');
+ok(W.teams.length === 1 && W.teams[0].id === 'c' && W.teams[0].fromTeam === 'KC', 'team changes');
+ok(weeklyChanges(now, H, '2027-03-10').since === '2027-03-01', 'midweek: last week\'s snapshot');
+ok(weeklyChanges(now, [H[0]], '2027-03-01') === null && weeklyChanges(now, [], '2027-03-15') === null, 'nothing to compare yet: null');
+ok(weeklyChanges(now, [H[1]], '2027-03-10').since === '2027-03-08', 'under a week of history: the oldest earlier snapshot');
+const far = weeklyChanges([PL('z', 250)], [snap('2027-03-01', [PL('z', 280)])], '2027-03-09');
+ok(far.risers.length === 0, 'moves past the top 200 are ignored');
 
 console.log(`\n${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('FAIL:', f);

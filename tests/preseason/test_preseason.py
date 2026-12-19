@@ -96,6 +96,18 @@ finally:
     bp.ROOT, bp.adp_for = root, adp_for
     shutil.rmtree(tmp)
 
+# weekly snapshots for the changes tracker
+E = lambda adp: [dict(id='1', adp=adp, team='KC', name='A', pos='WR')]
+h1 = bp.add_snapshot([], '2027-03-02', E(10))                 # a Tuesday
+h2 = bp.add_snapshot(h1, '2027-03-05', E(12))                 # same ISO week: replaces
+ok(len(h2) == 1 and h2[0]['date'] == '2027-03-05' and h2[0]['p']['1'] == [12, 'KC', 'A', 'WR'], 'one snapshot per week, the latest build')
+h3 = bp.add_snapshot(h2, '2027-03-09', E(15))                 # next week: appends
+ok([x['date'] for x in h3] == ['2027-03-05', '2027-03-09'], 'a new week adds a snapshot, oldest first')
+h = []
+for i in range(40): h = bp.add_snapshot(h, f'2027-{1 + i // 4:02d}-{1 + (i % 4) * 7:02d}', E(i))
+ok(len(h) == bp.HISTORY_WEEKS and h[-1]['p']['1'][0] == 39, f'at most {bp.HISTORY_WEEKS} weeks kept, newest last')
+ok(bp.add_snapshot(h3, '2027-03-09', E(99))[-1]['p']['1'][0] == 99 and len(bp.add_snapshot(h3, '2027-03-09', E(99))) == 2, 'a rerun the same day replaces that day')
+
 print(f'{passed} passed, {len(failed)} failed')
 for f in failed: print('FAIL:', f)
 sys.exit(1 if failed else 0)

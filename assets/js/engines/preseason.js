@@ -105,3 +105,54 @@ export function nudgeReport(rows, minSpots) {
   const mean = a => a.length ? a.reduce((s, r) => s + r.resid, 0) / a.length : null;
   return { up: { n: up.length, mean: mean(up) }, down: { n: down.length, mean: mean(down) } };
 }
+
+/** Draft lists for a ranked board (docs/reports/preseason.md, "Targets, avoids and dart throws"). Rounds are rounds of
+ *  numTeams picks by ADP. Backtest, 2020-2025 with each season held out (12-team rounds), then 2026 once, per season the
+ *  mean result vs. ADP of the 12 players with the highest / lowest nudge in each pool:
+ *   - Targets, rounds 1-10: early (1-5) +0.39 a week (2026 -1.08), middle (6-10) +0.78 (2026 +1.22).
+ *   - Avoids, rounds 6-10 only: -0.93 a week (2026 -1.59). In rounds 1-5 the lowest nudges did +0.14 (2026 +0.42):
+ *     no edge, so early players are never marked avoid.
+ *   - Dart throws, round 11 on: the board's top 15 late players became starters (QB12 / RB24 / WR30 / TE12 per week)
+ *     26% of the time vs. 22% for the 15 earliest by ADP and 17% for any late player (2026: 53% / 40% / 23%).
+ *  LIST_SHARE: the backtest's 12 of about 60 players per pool, a fifth. */
+export const LIST_SHARE = 0.2;
+export const TARGET_ROUNDS = 10, AVOID_FROM_ROUND = 6, DART_FROM_ROUND = 11;
+export const DARTS_PER_TEAM = 1.25;   // 15 dart throws in a 12-team league, as backtested
+export function draftLists(ranked, numTeams) {
+  const N = numTeams, rd = r => Math.ceil(r.adp / N), out = new Map();
+  const pool = (lo, hi) => ranked.filter(r => rd(r) >= lo && rd(r) <= hi);
+  const take = (list, n) => list.slice(0, Math.max(1, Math.round(n)));
+  for (const [lo, hi] of [[1, 5], [6, TARGET_ROUNDS]]) {
+    const p = pool(lo, hi);
+    for (const r of take([...p].filter(r => r.nudge > 0).sort((a, b) => b.nudge - a.nudge), p.length * LIST_SHARE)) out.set(r.id, 'target');
+    if (lo >= AVOID_FROM_ROUND) for (const r of take([...p].filter(r => r.nudge < 0).sort((a, b) => a.nudge - b.nudge), p.length * LIST_SHARE)) out.set(r.id, 'avoid');
+  }
+  // the board's order (value over replacement) among late players; ranked is already in that order
+  for (const r of take(ranked.filter(r => rd(r) >= DART_FROM_ROUND), N * DARTS_PER_TEAM)) out.set(r.id, 'dart');
+  return out;
+}
+
+/** Week-to-week changes on a board. history: [{date: 'YYYY-MM-DD', p: {id: [adp, team, name, pos]}}], oldest first.
+ *  Compared with the newest snapshot at least `days` days older than `today` (else the oldest one before today).
+ *  Returns null until there is one. ADP moves count only for players drafted by pick `maxAdp` then or now. */
+export function weeklyChanges(players, history, today, { days = 7, maxAdp = 200, top = 10 } = {}) {
+  const t = Date.parse(today);
+  const older = (history || []).filter(s => Date.parse(s.date) <= t - days * 864e5);
+  const base = older.length ? older[older.length - 1] : (history || []).find(s => Date.parse(s.date) < t);
+  if (!base) return null;
+  const now = new Map(players.map(p => [p.id, p]));
+  const was = base.p;
+  const added = players.filter(p => !(p.id in was)).sort((a, b) => a.adp - b.adp);
+  const removed = Object.entries(was).filter(([id]) => !now.has(id)).map(([id, [adp, team, name, pos]]) => ({ id, adp, team, name, pos })).sort((a, b) => a.adp - b.adp);
+  const moves = [], teams = [];
+  for (const p of players) {
+    const w = was[p.id]; if (!w) continue;
+    if (Math.min(w[0], p.adp) <= maxAdp && w[0] !== p.adp) moves.push({ ...p, from: w[0], picks: w[0] - p.adp });
+    if ((w[1] || '') !== (p.team || '')) teams.push({ ...p, fromTeam: w[1] || 'FA' });
+  }
+  return {
+    since: base.date, added, removed, teams,
+    risers: moves.filter(m => m.picks > 0).sort((a, b) => b.picks - a.picks).slice(0, top),
+    fallers: moves.filter(m => m.picks < 0).sort((a, b) => a.picks - b.picks).slice(0, top),
+  };
+}

@@ -180,3 +180,81 @@ Gemini confirmed there's no look-ahead leak and that all five draft-board fixes 
 - PPR only, because the ADP and the curves are PPR.
 - Projections aren't used (leaky history). Live preseason projections could be added next August as a separate, untested column.
 - The position table counts every drafted player in a round. A real draft takes the best available, so the real edge is smaller.
+
+## Round 2 (Dec 19): Targets / Avoids / Dart throws, a weekly changes tracker, and more ideas tested
+
+The owner asked for the board to be as predictive as possible (Subvertadown, Sean Koerner, the guides again), for
+Target / Avoid / Dart Throw sections, a grade against FantasyPros, and a weekly tracker of who was added and removed.
+Private backtest scripts: `grade_fp.py`, `ecr_idea.py`, `vegas_idea.py`, `darts.py`, `lists.py` (workspace, not the repo).
+
+### Grade against FantasyPros consensus (ECR)
+
+FantasyPros' last PPR consensus snapshot before each kickoff (DynastyProcess's `db_fpecr` history, joined to Sleeper
+ids by `db_playerids`). Same pool for every source: FantasyPros' top 24 QB / 48 RB / 60 WR / 24 TE. Score: rank
+correlation with Weeks 1-15 points per week, averaged over the four positions.
+
+| | FantasyPros | Sleeper ADP | Ours |
+|---|---|---|---|
+| 2020-2025 (each season held out) | 0.482 | 0.496 | 0.514 |
+| 2026 (one look) | 0.423 | 0.380 | 0.400 |
+
+Ahead of FantasyPros in all six development seasons (+0.031, SE 0.014), behind it in 2026. The 2020-2025 line is a
+little flattering (the five feature groups were chosen on those seasons). Fair summary: level with the consensus.
+
+### Ideas tested and dropped (leave-one-season-out 2020-2025, then 2026 once)
+
+| Idea | Source | Alone | Added to the five | 2026 with it |
+|---|---|---|---|---|
+| FantasyPros rank vs. ADP rank | ECR grade above | -0.10 | 0.084 (from 0.118) | 0.018 (from 0.039) |
+| Week-1 Vegas implied team total + spread | Koerner's team-first projections, Subvertadown's use of lines | -0.02 | 0.112 | 0.053 |
+| Last season's team scoring (`offense`, re-run) | guides | | 0.107 | |
+
+Neither the experts' disagreement with ADP nor the betting market's team outlook adds anything ADP doesn't already
+price. Koerner's published method (ratings vs. ADP, wait until a player is near his ADP, format adjustments) is what the
+board already does; his projections themselves aren't public, and player season-long props (the other market-based
+input, used by Start/Bench) have no free history to backtest. Subvertadown's work is weekly (K / DST / QB streaming);
+its public pages describe no season-long model. The model is unchanged.
+
+### Targets, avoids and dart throws (`draftLists` in `engines/preseason.js`)
+
+Pools by round (ADP / league size). Per season, the mean result vs. ADP of the 12 players with the highest / lowest
+nudge in each pool (12-team rounds; 2020-2025 held out one at a time, then 2026):
+
+| List | 2020-2025 | SE | 2026 |
+|---|---|---|---|
+| Targets, rounds 1-5 | +0.39 a week | 0.16 | -1.08 |
+| Targets, rounds 6-10 | +0.78 | 0.27 | +1.22 |
+| Lowest nudges, rounds 1-5 | +0.14 | 0.33 | +0.42 |
+| Avoids, rounds 6-10 | -0.93 | 0.33 | -1.59 |
+
+So: targets in rounds 1-10 (the tab says to lean on the middle-round ones), avoids in rounds 6-10 only (early players
+are never marked avoid: their lowest nudges did as well as ADP).
+
+Dart throws, round 11 on, graded on upside: how many became weekly starters (QB12 / RB24 / WR30 / TE12 by points per
+week). The board's top 15 late players: 26% (2026: 53%); the 15 earliest by ADP: 22% (40%); any late player: 17%
+(23%). A separate hit model (draft capital, competition, age, role; logistic) ranked late players worse than the board
+itself (AUC 0.647 vs. 0.671; 2026 0.707 vs. 0.75), so darts are the board's own order. Draft capital (new to the data,
+`db_playerids`) didn't help beyond what ADP holds.
+
+On the 2026 look-back the tab reproduces this (12 teams): middle targets +1.08, early targets -1.07, avoids -1.52,
+darts +2.95 points a week vs. ADP. The look-back box shows the lists' results.
+
+Hand-set: `LIST_SHARE` 0.2 (the backtest's 12 of about 60 a pool), rounds 1-10 / 6-10 / 11+, `DARTS_PER_TEAM` 1.25
+(15 in a 12-team league, as backtested).
+
+### Weekly changes tracker
+
+`build_preseason.py` adds one snapshot a week (the week's latest daily build) to
+`data/preseason/history/{season}.json`: `{date, p: {id: [adp, team, name, pos]}}`, last `HISTORY_WEEKS` = 26 kept.
+`index.json` says which boards have history. The tab compares the board with the newest snapshot a week or more old
+(`weeklyChanges`): new on the board, off the board (no ADP now), new team, and the 10 biggest risers / fallers in picks
+among players in the top 200. Closed by default, with a one-line tally. Tracking starts with the first build after this
+change, so the first comparison shows a week later.
+
+### Tests added
+
+`check_preseason.mjs` (+17): lists by round and sign for 10 and 12 teams, darts are the board's best late players,
+the 2026 numbers above; changes: base snapshot choice, added / removed / team / risers / fallers, top-200 cutoff, null
+before a snapshot. `check_preseason_page.mjs` (+12 a width): list buttons filter and explain, dart count = 1.25 × league
+size, look-back grades the lists, the tracker's empty note and a served week-old snapshot. `test_preseason.py` (+4):
+one snapshot per ISO week, latest wins, 26 kept.
