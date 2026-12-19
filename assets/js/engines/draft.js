@@ -1,0 +1,85 @@
+// Phase 4: the Live Draft Board's logic (no DOM): the board grid, keepers on it, new picks from a live draft, the snake
+// best-available list, and the auction helpers. Values come from engines/auction.js (draftVorp).
+import { totalRosterSpots } from './vorp.js';
+
+/** Snake order: the team picking at overall pick `no` (1-based) in an N-team draft, from slotToTeam. */
+export function snakeTeam(no, N, slotToTeam) {
+  const r = Math.ceil(no / N), i = (no - 1) % N, slot = r % 2 === 1 ? i + 1 : N - i;
+  return { round: r, slot, teamId: slotToTeam[String(slot)] || null };
+}
+
+/** Add a live draft's new picks to the state's draft: only picks with pickNo > lastPickSeen (spec), then move
+ *  lastPickSeen on. Returns {draft, added} (a new draft object; the state's isn't changed in place). */
+// (kept for callers that replace a draft rather than add to it; the adapters poll in place: pollSleeperDraft, pollEspnDraft)
+export function applyNewPicks(draft, fresh, { status } = {}) {
+  const seen = draft.lastPickSeen || 0;
+  const added = (fresh || []).filter(p => p.pickNo > seen && p.playerId).sort((a, b) => a.pickNo - b.pickNo);
+  const have = new Set(draft.picks.map(p => p.pickNo));
+  const picks = [...draft.picks, ...added.filter(p => !have.has(p.pickNo))];
+  return { draft: { ...draft, picks, status: status || draft.status, lastPickSeen: Math.max(seen, ...added.map(p => p.pickNo)) }, added };
+}
+
+/** The board: rows of rounds, one cell per draft slot, each cell {round, slot, teamId, pickNo, pick?, keeper?}.
+ *  Keepers are the draft's keeper picks (isKeeper) and, for a draft not yet made, the planned keepers given
+ *  ({teamId, playerId, round}: the Keepers tab's selection), placed in the round they cost at their team's slot. */
+export function boardGrid({ rounds, numTeams, slotToTeam, picks = [], planned = [] }) {
+  const byNo = new Map(picks.map(p => [p.pickNo, p]));
+  const grid = [];
+  for (let r = 1; r <= rounds; r++) {
+    const row = [];
+    for (let s = 1; s <= numTeams; s++) {
+      const pickNo = (r - 1) * numTeams + (r % 2 === 1 ? s : numTeams + 1 - s);
+      const pick = byNo.get(pickNo) || null;
+      row.push({ round: r, slot: s, teamId: slotToTeam[String(s)] || null, pickNo, pick, keeper: !!pick?.isKeeper, planned: null });
+    }
+    grid.push(row);
+  }
+  // a planned keeper goes in his team's own cell of the round he costs; if that cell has a pick already, or the team
+  // has no slot, he's listed off the board (returned)
+  const off = [];
+  for (const k of planned) {
+    const cell = grid[k.round - 1]?.find(c => c.teamId === k.teamId);
+    if (cell && !cell.pick && !cell.planned) cell.planned = k; else off.push(k);
+  }
+  return { grid, off };
+}
+
+/** Each team's open starting needs: for every starter slot, how many of the team's players already fill it (greedy,
+ *  best value first, narrow slots first, as vorp.js fills starts). Returns {pos: open starts this team could still use}. */
+export function rosterNeeds(teamPlayers, starterSlots) {
+  const slots = starterSlots.map((s, i) => ({ ...s, i })).filter(s => s.count > 0).sort((a, b) => a.eligible.length - b.eligible.length || a.i - b.i);
+  const left = [...teamPlayers].sort((a, b) => (b.vorp ?? 0) - (a.vorp ?? 0));
+  const need = {};
+  for (const s of slots) for (let c = 0; c < s.count; c++) {
+    const k = left.findIndex(p => s.eligible.includes(p.pos));
+    if (k >= 0) left.splice(k, 1); else for (const pos of s.eligible) need[pos] = (need[pos] || 0) + 1 / s.eligible.length;
+  }
+  return need;
+}
+
+/** Snake best available: undrafted players by VORP, each with `drop` (his VORP minus the next undrafted player's at
+ *  his position: how much is lost by waiting; positional scarcity) and `need` (true if his position fills an open
+ *  starter slot for the team picking). Ordered by VORP, ties by drop (spec: "adjusting for positional scarcity and
+ *  roster need": shown as columns and a Need filter rather than a re-weighted score, so no hand-set weights). */
+export function bestAvailable(rows, takenIds, needs = {}, limit = 40) {
+  const left = rows.filter(r => !takenIds.has(r.id));
+  const byPos = {};
+  for (const r of left) (byPos[r.pos] ||= []).push(r);
+  for (const list of Object.values(byPos)) list.sort((a, b) => b.vorp - a.vorp);
+  const out = left.map(r => {
+    const list = byPos[r.pos], i = list.indexOf(r), next = list[i + 1];
+    return { ...r, drop: next ? r.vorp - next.vorp : r.vorp, need: (needs[r.pos] || 0) > 0 };
+  });
+  out.sort((a, b) => b.vorp - a.vorp || b.drop - a.drop);
+  return out.slice(0, limit);
+}
+
+/** Budget-drain nominations (auction): undrafted players the team doesn't need (its starters at that position are
+ *  filled) with the highest live price, so opponents spend on them. */
+// limit 8: a short list to nominate from (judgement)
+export function drainNominations(live, rows, takenIds, needs, limit = 8) {
+  return rows.filter(r => !takenIds.has(r.id) && !(needs[r.pos] > 0) && (live.get(r.id) || 0) > 1)
+    .sort((a, b) => (live.get(b.id) || 0) - (live.get(a.id) || 0)).slice(0, limit);
+}
+
+export const rosterSpots = totalRosterSpots;

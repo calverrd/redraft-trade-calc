@@ -1,0 +1,139 @@
+// Phase 4 gate (CLAUDE.md §5), offline: node tests/engines/check_phase4.mjs
+// Budget conservation (sum of BaseValues over the top N = the league's budget within $1; no more than N players with
+// positive VORP), keeper inflation on made-up keeper rosters with uneven budgets (top-heavy and flat), live inflation
+// and per-team cash, and the board logic (snake order, keepers on the board, needs, best available, drain list).
+import fs from 'node:fs';
+import { ALPHA, poolSize, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../../assets/js/engines/auction.js';
+import { snakeTeam, applyNewPicks, boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../../assets/js/engines/draft.js';
+import { buildValueTable } from '../../assets/js/engines/trade.js';
+import { DEFAULT_SETTINGS, totalRosterSpots } from '../../assets/js/engines/vorp.js';
+import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
+import { makeIndex } from '../../assets/js/adapters/players.js';
+import * as F from '../state/fixtures.mjs';
+import { rosJson, valuesJson } from './fixtures2.mjs';
+
+let pass = 0; const fails = [];
+const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${extra ? ` (${extra})` : ''}`); };
+const sum = a => a.reduce((x, y) => x + y, 0);
+
+ok(ALPHA.default === 1.2 && ALPHA.min === 1 && ALPHA.max === 1.35, 'alpha: default 1.20, slider 1.0-1.35 (the spec)');
+
+// ---------- the made-up league (Sleeper fixture, SF) and the real cached values (default 12-team settings) ----------
+const index = makeIndex(F.playersJson());
+const { state } = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: new Date('2026-12-18T12:00:00Z') });
+const table = buildValueTable({ ros: rosJson(), values: valuesJson(), names: id => index.player(id), settings: state.settings, state });
+const realValues = JSON.parse(fs.readFileSync(new URL('../../data/values_redraft.json', import.meta.url), 'utf8'));
+const realIndex = makeIndex(JSON.parse(fs.readFileSync(new URL('../../data/players.json', import.meta.url), 'utf8')));
+const realTable = buildValueTable({ ros: null, values: realValues, names: id => realIndex.player(id), settings: DEFAULT_SETTINGS });
+
+for (const [label, tbl, settings, st] of [['made-up league', table, state.settings, state], ['real values, 12-team default', realTable, DEFAULT_SETTINGS, null]]) {
+  const rows = draftVorp(draftValues(tbl, st), settings, st, id => index.player(id));
+  ok(rows.length > poolSize(settings) / 2, `${label}: draft values built`, String(rows.length));
+  const N = poolSize(settings);
+  ok(N === settings.numTeams * totalRosterSpots(settings), `${label}: N = numTeams x (starters + bench)`);
+  ok(rows.filter(r => r.vorp > 0).length <= N, `${label}: no more than N players with positive VORP`, `${rows.filter(r => r.vorp > 0).length} vs ${N}`);
+  ok(rows.every(r => Number.isFinite(r.vorp)), `${label}: every VORP a number`);
+  const teams = Array.from({ length: settings.numTeams }, (_, i) => ({ teamId: String(i + 1), name: `T${i + 1}`, auctionBudget: 200 }));
+  for (const alpha of [1.0, 1.2, 1.35]) {
+    const B = baseDollars(rows, { settings, teams, minBid: 1, alpha });
+    const top = [...B.pool].map(id => B.base.get(id));
+    ok(top.length === Math.min(N, rows.length) && Math.abs(sum(top) - 200 * settings.numTeams) <= 1, `${label}, alpha ${alpha}: sum of BaseValues over the top N = the league's budget within $1`, `${sum(top).toFixed(2)} vs ${200 * settings.numTeams}`);
+    ok(top.every(v => v >= 1) && [...B.base.values()].every(v => Number.isFinite(v)), `${label}, alpha ${alpha}: every pool player at least the minimum bid; no NaN`);
+    ok(rows.slice(N).every(r => B.base.get(r.id) === 0), `${label}, alpha ${alpha}: outside the top N: $0`);
+  }
+  const b10 = baseDollars(rows, { settings, teams, alpha: 1.0 }), b135 = baseDollars(rows, { settings, teams, alpha: 1.35 });
+  ok(b135.base.get(rows[0].id) > b10.base.get(rows[0].id), `${label}: a higher alpha puts more money on the top player`);
+  if (st) ok(rows.some(r => r.pos === 'K' && r.vorp === 0) && rows.some(r => r.pos === 'DST' && r.vorp === 0), `${label}: the league's K and DST starts are in the pool at VORP 0 (the minimum bid)`);
+}
+
+// ---------- Layer 1: keeper inflation, made-up keeper rosters, uneven budgets ----------
+{
+  const settings = { ...DEFAULT_SETTINGS, numTeams: 4, starterSlots: [{ slot: 'QB', count: 1, eligible: ['QB'] }, { slot: 'RB', count: 2, eligible: ['RB'] }, { slot: 'WR', count: 2, eligible: ['WR'] }], benchSlots: 1 };
+  const pos = ['QB', 'RB', 'RB', 'WR', 'WR'];
+  const rowsIn = Array.from({ length: 40 }, (_, i) => ({ id: `p${i}`, pos: pos[i % 5], value: 1000 - i * 20, name: `P${i}` }));
+  const rows = draftVorp(rowsIn, settings);
+  const teams = [{ teamId: 'a', auctionBudget: 230 }, { teamId: 'b', auctionBudget: 170 }, { teamId: 'c', auctionBudget: 200 }, { teamId: 'd', auctionBudget: 215 }];   // traded dollars
+  const B = baseDollars(rows, { settings, teams, minBid: 1, alpha: 1.2 });
+  const total = 230 + 170 + 200 + 215;
+  ok(B.totalBudget === total && Math.abs(sum([...B.pool].map(id => B.base.get(id))) - total) <= 1, 'uneven budgets: the pool adds up to the sum of every team\'s own budget');
+  const keepers = [{ id: rows[0].id, cost: 25 }, { id: rows[3].id, cost: 5 }, { id: rows[10].id, cost: 12 }];
+  const K = keeperInflation(B, keepers, 'top');
+  const N = B.N, reserves = (N - 3) * 1;
+  const discAll = [...B.pool].reduce((a, id) => a + B.base.get(id) - 1, 0), discKeep = keepers.reduce((a, k) => a + B.base.get(k.id) - 1, 0);
+  ok(Math.abs(K.factor - (total - 42 - reserves) / (discAll - discKeep)) < 1e-9, 'keeper inflation = (budget - keeper cost - reserves) / (discretionary base - keepers\' discretionary base)', K.factor.toFixed(4));
+  const leftIds = [...B.pool].filter(id => !keepers.some(k => k.id === id));
+  ok(Math.abs(sum(leftIds.map(id => K.inflated.get(id))) - (total - 42)) <= 1e-6, 'top-heavy: the players left are priced at the budget minus what keepers cost');
+  ok(leftIds.every(id => Math.abs(K.inflated.get(id) - (1 + (B.base.get(id) - 1) * K.factor)) < 1e-9), 'top-heavy: minBid + (Base - minBid) x KeeperInflation (only dollars above the minimum inflate)');
+  ok(keepers.every(k => K.inflated.get(k.id) === 0), 'keepers: no price in the auction (already bought)');
+  const Fl = keeperInflation(B, keepers, 'flat');
+  ok(Math.abs(sum(leftIds.map(id => Fl.inflated.get(id))) - (total - 42)) <= 1e-6, 'flat: the same total as top-heavy');
+  const above = leftIds.filter(id => B.base.get(id) > 1), ex = above.map(id => Fl.inflated.get(id) - B.base.get(id));
+  ok(ex.every(x => Math.abs(x - ex[0]) < 1e-9) && ex[0] > 0, 'flat: every player above the minimum gets the same extra dollars');
+  // cheap keepers: inflation above 1; pricey ones: below 1
+  ok(K.factor > 1 && keeperInflation(B, [{ id: rows[30].id, cost: 90 }], 'top').factor < 1, 'cheap keepers inflate prices; an overpriced keeper deflates them');
+  // a keeper from outside the pool: the players left are still N - keepers, so the money still adds up
+  const Ko = keeperInflation(B, [{ id: rows[39].id, cost: 3 }], 'top'), leftO = [...Ko.inflated].filter(([, v]) => v > 0).map(([, v]) => v);
+  ok(leftO.length === N - 1 && Math.abs(sum(leftO) - (total - 3)) <= 1e-6, 'a keeper from outside the top N: N - 1 players left, and they add up');
+
+  // ---------- Layer 2: live inflation and each team's cash ----------
+  const picks = [{ pickNo: 1, teamId: 'a', playerId: rows[1].id, amount: 60 }, { pickNo: 2, teamId: 'b', playerId: rows[2].id, amount: 40 }, { pickNo: 3, teamId: 'a', playerId: rows[25].id, amount: 2 }];
+  const L = liveInflation(B, { picks, teams, settings });
+  const spots = totalRosterSpots(settings);
+  const ta = L.teams.find(t => t.teamId === 'a'), tb = L.teams.find(t => t.teamId === 'b');
+  ok(ta.remainingCash === 168 && ta.openSpots === spots - 2 && ta.maxBid === 168 - (spots - 3), "team a: $230 - $62 = $168 left, max legal bid = cash - (open spots - 1) x minBid");
+  ok(tb.remainingCash === 130 && L.cash === total - 102, 'every team\'s cash from its own budget; the league\'s cash left');
+  const liveLeft = [...L.live].filter(([, v]) => v > 0);
+  ok(liveLeft.length === N - 3 && Math.abs(sum(liveLeft.map(([, v]) => v)) - (total - 102)) <= 1e-6, 'live: the players still to buy are priced at exactly the cash left');
+  const lf = (total - 102 - (N - 3)) / liveLeft.reduce((a, [id]) => a + Math.max(B.base.get(id), 1) - 1, 0);
+  ok(Math.abs(L.factor - lf) < 1e-9, 'live inflation = (cash left - reserves) / undrafted discretionary base');
+  ok(picks.every(p => L.live.get(p.playerId) === 0), 'drafted players have no live price');
+}
+
+// ---------- live polling: only picks after lastPickSeen ----------
+{
+  const d = { picks: [{ pickNo: 1, playerId: 'a' }, { pickNo: 2, playerId: 'b' }], lastPickSeen: 2, status: 'drafting' };
+  const r1 = applyNewPicks(d, [{ pickNo: 1, playerId: 'a' }, { pickNo: 2, playerId: 'b' }, { pickNo: 3, playerId: 'c' }, { pickNo: 4, playerId: 'd' }]);
+  ok(r1.added.length === 2 && r1.draft.picks.length === 4 && r1.draft.lastPickSeen === 4 && d.picks.length === 2, 'new picks: only those after lastPickSeen; lastPickSeen moves on; the old draft untouched');
+  ok(applyNewPicks(r1.draft, [{ pickNo: 4, playerId: 'd' }]).added.length === 0, 'a second read adds nothing');
+}
+
+// ---------- the Sleeper poller: the same player rules as a sync ----------
+{
+  const { pollSleeperDraft } = await import('../../assets/js/adapters/sleeper.js');
+  const st = structuredClone(state);
+  st.draft = { ...st.draft, draftId: 'd1', status: 'drafting', lastPickSeen: 2, picks: st.draft.picks.filter(p => p.pickNo <= 2) };
+  const t = st.teams[0].teamId, known = Object.keys(st.players).find(id => !st.draft.picks.some(p => p.playerId === id));
+  const raw = [
+    { pick_no: 2, round: 1, roster_id: t, player_id: 'old', metadata: { position: 'WR' } },                                   // already seen
+    { pick_no: 3, round: 1, roster_id: t, player_id: known, metadata: { amount: '12' } },
+    { pick_no: 4, round: 1, roster_id: t, player_id: '99001', metadata: { first_name: 'New', last_name: 'Rookie', position: 'RB', team: 'NYJ' } },
+    { pick_no: 5, round: 1, roster_id: t, player_id: '99002', metadata: { first_name: 'Line', last_name: 'Backer', position: 'LB' } },
+    { pick_no: 6, round: 1, roster_id: 'not-a-team', player_id: known, metadata: {} }
+  ];
+  const added = await pollSleeperDraft(st, { index, fetchJson: async () => raw });
+  ok(added.map(p => p.pickNo).join() === '3,4' && added[0].amount === 12, 'poll: only picks after lastPickSeen, from this league\'s teams', added.map(p => p.pickNo).join());
+  ok(st.players['99001']?.name === 'New Rookie' && st.players['99001'].pos === 'RB', "poll: a player newer than players.json is filled from the pick's own data, as a sync does");
+  ok(!st.players['99002'] && st.draft.lastPickSeen === 5, 'poll: a non-fantasy pick is left out, and lastPickSeen moves past it (not read again)', String(st.draft.lastPickSeen));
+  ok((await pollSleeperDraft(st, { index, fetchJson: async () => raw })).length === 0 && st.draft.picks.length === 4, 'poll: reading the same picks again adds nothing');
+}
+
+// ---------- the board ----------
+{
+  const s2t = { 1: 'a', 2: 'b', 3: 'c' };
+  ok(snakeTeam(1, 3, s2t).teamId === 'a' && snakeTeam(4, 3, s2t).teamId === 'c' && snakeTeam(6, 3, s2t).teamId === 'a' && snakeTeam(7, 3, s2t).teamId === 'a', 'snake order: 1.01 a, 2.01 c, 2.03 a, 3.01 a');
+  const { grid, off } = boardGrid({ rounds: 3, numTeams: 3, slotToTeam: s2t, picks: [{ pickNo: 4, playerId: 'x', isKeeper: true }], planned: [{ teamId: 'b', playerId: 'y', round: 2 }, { teamId: 'c', playerId: 'z', round: 2 }] });
+  ok(grid[1][2].pick?.playerId === 'x' && grid[1][2].keeper && grid[1][2].pickNo === 4, 'a keeper pick sits in its cell (2.01 is slot 3 in round 2)');
+  ok(grid[1][1].planned?.playerId === 'y' && off.length === 1 && off[0].playerId === 'z', "a planned keeper goes in his team's cell of his round; one whose cell is taken is listed off the board");
+  const slots = [{ slot: 'QB', count: 1, eligible: ['QB'] }, { slot: 'RB', count: 2, eligible: ['RB'] }, { slot: 'FLEX', count: 1, eligible: ['RB', 'WR'] }];
+  const need = rosterNeeds([{ id: 1, pos: 'RB', vorp: 5 }, { id: 2, pos: 'RB', vorp: 4 }, { id: 3, pos: 'RB', vorp: 3 }], slots);
+  ok(need.QB === 1 && !need.RB && !need.WR, 'needs: three RBs fill RB, RB and FLEX; a QB is still needed');
+  const rows = [{ id: 'q1', pos: 'QB', vorp: 50 }, { id: 'r1', pos: 'RB', vorp: 40 }, { id: 'r2', pos: 'RB', vorp: 10 }, { id: 'q2', pos: 'QB', vorp: 45 }];
+  const best = bestAvailable(rows, new Set(['q2']), { RB: 1 });
+  ok(best.map(r => r.id).join() === 'q1,r1,r2' && best[0].drop === 50 && best[1].drop === 30 && best[1].need && !best[0].need, 'best available: by VORP; drop to the next at his position; need flag');
+  const live = new Map([['q1', 30], ['r1', 25], ['r2', 9]]);
+  ok(drainNominations(live, rows, new Set(), { RB: 1 }).map(r => r.id).join() === 'q1,q2'.split(',').filter(i => live.get(i) > 1).join(), 'drain: positions you don\'t need, priciest first');
+}
+
+console.log(`\n${pass} passed, ${fails.length} failed`);
+for (const f of fails) console.log('FAIL:', f);
+process.exit(fails.length ? 1 : 0);

@@ -5,6 +5,7 @@ import * as chart from './views/chart.js';
 import * as keepers from './views/keepers.js';
 import * as weekly from './views/weekly.js';
 import * as stats from './views/stats.js';
+import * as draft from './views/draft.js';
 import { ACC } from './views/dom.js';
 import * as buysell from './views/buysell.js';
 import * as waivers from './views/waivers.js';
@@ -19,8 +20,8 @@ const TABS = {
   keepers: el => keepers.render(el),
   buysell: el => buysell.render(el),
   waivers: el => waivers.render(el),
-  draft: el => placeholder(el, 'Live Draft', 'Phase 4', 'Snake best-available board and auction pricing with live inflation.'),
-  preseason: el => placeholder(el, 'Pre-Season', 'Phase 4', 'League-custom draft rankings, sleepers, breakouts and busts.')
+  draft: el => draft.render(el),
+  preseason: el => placeholder(el, 'Pre-Season', 'Phase 4', 'Waiting on the draft guides you\'re sending: league-custom draft rankings, sleepers, breakouts and busts, modelled on them.')
 };
 
 // Bottom-bar groups (owner, Dec 19): the header lists only the open group's tabs. Each group's bar link goes to the

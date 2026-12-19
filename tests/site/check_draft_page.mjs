@@ -1,0 +1,128 @@
+// Draft tab in a browser (Phase 4 gate, live part): node tests/site/check_draft_page.mjs
+// A made-up Sleeper league whose draft is under way: the board shows the keeper, then new picks show up on the board
+// without a page reload (the page's clock is faked, so the 10-second polls run at once), only picks after lastPickSeen
+// are taken, and polling stops when the draft ends. The "Next draft" view places planned keepers.
+import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path';
+import { chromium } from 'playwright';
+import * as F from '../state/fixtures.mjs';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
+const server = http.createServer((req, res) => {
+  const u = decodeURIComponent(new URL(req.url, 'http://x').pathname), f = path.join(ROOT, u === '/' ? 'index.html' : u);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const BASE = `http://127.0.0.1:${server.address().port}/`;
+let pass = 0; const fails = [];
+const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
+
+// the draft under way: picks 1-4 made (pick 1 a keeper); later reads add picks 5-6, then the rest and "complete"
+const body = F.sleeperBodies(), L = F.SLEEPER_LEAGUE;
+const dPath = Object.keys(body).find(k => /^\/draft\/[^/]+$/.test(k)), pPath = `${dPath}/picks`;
+const allPicks = body[pPath];
+let shown = 4, status = 'drafting', pickReads = 0, failNext = false;
+body[`/league/${L}/drafts`] = [{ ...body[`/league/${L}/drafts`][0], status: 'drafting' }];
+const draftBody = () => ({ ...body[dPath], status });
+const picksBody = () => { pickReads++; return allPicks.slice(0, shown); };
+
+// Tailwind is stubbed; the one class the sideways-scroll check depends on (the board's own scroll box) is added by hand
+const TW_STUB = "window.tailwind = {}; (function () { var s = document.createElement('style'); s.textContent = '.overflow-x-auto{overflow-x:auto}'; document.head.appendChild(s); })();";
+const PLAYERS = JSON.stringify(F.playersJson());   // the made-up league's players, so every pick resolves
+const browser = await chromium.launch();
+for (const width of [1280, 390]) {
+  shown = 4; status = 'drafting';
+  const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+  const errors = [];
+  await ctx.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
+    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: TW_STUB });
+    if (u.hostname === 'api.sleeper.app') {
+      const p = u.pathname.replace(/^\/v1/, '');
+      if (p === pPath && failNext) { failNext = false; return route.fulfill({ status: 503, body: '' }); }
+      const b = p === dPath ? draftBody() : p === pPath ? picksBody() : body[p];
+      return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' });
+    }
+    return route.abort();
+  });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+  await page.clock.install();
+  await page.goto(`${BASE}#league`);
+  await page.fill('#f-league', L); await page.click('form button[type=submit]');
+  await page.waitForSelector('#view h3:text-is("League synced")');
+
+  await page.goto(`${BASE}#draft`);
+  await page.waitForSelector('[data-draft-status]');
+  const filled = () => page.locator('[data-pick] [data-player]').count();
+  ok(await page.getAttribute('[data-draft-status]', 'data-draft-status') === 'drafting', `${width}: draft under way`);
+  ok(await filled() === 4, `${width}: four picks on the board`, String(await filled()));
+  ok(await page.locator('[data-keeper="placed"]').count() === 1, `${width}: the keeper is marked on the board`);
+  ok(await page.locator('[data-best] tbody tr').count() > 0, `${width}: best available listed`);
+  const navs = await page.evaluate(() => performance.getEntriesByType('navigation').length);
+  await page.evaluate(() => { window.__marker = 1; });
+
+  // two more picks: the next poll adds them without a reload
+  shown = 6;
+  await page.clock.runFor(10500);
+  await page.waitForFunction(() => document.querySelectorAll('[data-pick] [data-player]').length === 6, null, { timeout: 5000 }).catch(() => {});
+  ok(await filled() === 6, `${width}: a poll adds picks 5 and 6 to the board`, String(await filled()));
+  ok(await page.evaluate(() => window.__marker === 1), `${width}: no page reload`);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state')).draft);
+  ok(saved.lastPickSeen === 6 && saved.picks.length === 6 && new Set(saved.picks.map(p => p.pickNo)).size === 6, `${width}: saved state: lastPickSeen 6, no pick twice`, `${saved.lastPickSeen}/${saved.picks.length}`);
+
+  // Sleeper down for one poll: a note shows, and goes once a poll works again
+  failNext = true;
+  await page.clock.runFor(10500);
+  await page.waitForSelector('[data-poll-error]', { timeout: 5000 }).catch(() => {});
+  ok(await page.locator('[data-poll-error]').count() === 1 && await filled() === 6, `${width}: a failed poll says so and keeps the board`);
+  await page.clock.runFor(10500);
+  await page.waitForSelector('[data-poll-error]', { state: 'detached', timeout: 5000 }).catch(() => {});
+  ok(await page.locator('[data-poll-error]').count() === 0, `${width}: the note goes once a poll works`);
+
+  // the draft ends: the rest arrive, the status flips, polling stops
+  shown = allPicks.length; status = 'complete';
+  await page.clock.runFor(10500);
+  await page.waitForFunction(n => document.querySelectorAll('[data-pick] [data-player]').length === n, allPicks.length, { timeout: 5000 }).catch(() => {});
+  ok(await filled() === allPicks.length, `${width}: every pick on the board once the draft ends`, String(await filled()));
+  ok(await page.getAttribute('[data-draft-status]', 'data-draft-status') === 'complete', `${width}: status complete`);
+  const reads = pickReads;
+  await page.clock.runFor(35000); await page.waitForTimeout(200);
+  ok(pickReads === reads, `${width}: polling stops after the draft ends`, `${reads} -> ${pickReads}`);
+
+  // leaving the tab stops polling too (fresh draft under way)
+  ok(errors.length === 0, `${width}: no page errors`, errors.slice(0, 3).join(' | '));
+  ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${width}: no sideways page scroll (the board scrolls in its own box)`);
+  await ctx.close();
+}
+
+// leaving the Draft tab stops polling
+{
+  shown = 4; status = 'drafting';
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
+    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: TW_STUB });
+    if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''); const b = p === dPath ? draftBody() : p === pPath ? picksBody() : body[p]; return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' }); }
+    return route.abort();
+  });
+  const page = await ctx.newPage();
+  await page.clock.install();
+  await page.goto(`${BASE}#league`); await page.fill('#f-league', L); await page.click('form button[type=submit]');
+  await page.waitForSelector('#view h3:text-is("League synced")');
+  await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-draft-status]');
+  await page.goto(`${BASE}#chart`); await page.waitForSelector('#view h2');
+  const reads = pickReads;
+  await page.clock.runFor(10500); await page.clock.runFor(10500); await page.waitForTimeout(200);
+  ok(pickReads <= reads + 1, 'leaving the Draft tab stops polling (at most the one already due)', `${reads} -> ${pickReads}`);
+  await ctx.close();
+}
+
+await browser.close(); server.close();
+console.log(`\n${pass} passed, ${fails.length} failed`);
+for (const f of fails) console.log('FAIL:', f);
+process.exit(fails.length ? 1 : 0);

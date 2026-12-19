@@ -263,3 +263,17 @@ export async function syncEspn(leagueId, season, { index, creds, workerUrl, fetc
   if (missed.length) out.warnings.push(`Week(s) ${missed.join(', ')} couldn't be read, so their lineups are missing (kicker and defense values use the other weeks)`);
   return out;
 }
+
+/** Live-draft polling (ESPN): re-read the league (one request, no past weeks) and add only picks after
+ *  draft.lastPickSeen (CLAUDE.md schema rules); the draft's status moves on too. Public leagues only: a private league's
+ *  cookies are never kept (§0), so it can't be polled; the caller says so. Returns the new picks. */
+export async function pollEspnDraft(state, { index, fetchFn, workerUrl } = {}) {
+  const raw = await fetchEspnLeague(state.leagueId, state.season, { fetchFn, workerUrl });
+  const { state: fresh } = espnToState(raw, { index });
+  const seen = state.draft.lastPickSeen || 0;
+  const added = fresh.draft.picks.filter(p => p.pickNo > seen).sort((a, b) => a.pickNo - b.pickNo);
+  for (const p of added) { if (!state.players[p.playerId] && fresh.players[p.playerId]) state.players[p.playerId] = fresh.players[p.playerId]; state.draft.picks.push(p); }
+  if (added.length) state.draft.lastPickSeen = Math.max(seen, ...added.map(p => p.pickNo));
+  state.draft.status = fresh.draft.status;
+  return added;
+}

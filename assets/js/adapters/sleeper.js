@@ -164,11 +164,8 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   for (const pid of ids) {
     const p = index.player(pid);
     if (p) { players[pid] = p; continue; }
-    const md = pickMeta.get(pid);
-    if (md && POS[md.position]) {
-      players[pid] = { name: `${md.first_name || ''} ${md.last_name || ''}`.trim() || pid, pos: POS[md.position], nflTeam: md.team || '', ids: { sleeper: pid, espn: null, fantasycalc: null, gsis: null } };
-      fromPick++;
-    }
+    const fill = playerFromPick(pid, pickMeta.get(pid));
+    if (fill) { players[pid] = fill; fromPick++; }
   }
   if (fromPick) warnings.push(`${fromPick} player(s) not in players.json, filled from Sleeper's draft data`);
   // non-fantasy positions (an IDP or punter on a roster) have no entry; drop them rather than fail the whole sync
@@ -280,10 +277,31 @@ export async function sleeperKeeperHistory({ league, draft, picks, fetchJson, ro
 export async function pollSleeperDraft(state, { fetchJson = defaultFetchJson, index } = {}) {
   if (!state.draft.draftId) return [];
   const raw = await fetchJson(`/draft/${state.draft.draftId}/picks`);
-  const fresh = (raw || []).filter(p => p.player_id && num(p.pick_no) > state.draft.lastPickSeen)
-    .map(p => ({ pickNo: num(p.pick_no), round: num(p.round), teamId: String(p.roster_id), playerId: String(p.player_id), isKeeper: !!p.is_keeper, amount: num(p.metadata?.amount) }))
-    .filter(p => index.player(p.playerId) || state.players[p.playerId]);
-  for (const p of fresh) { if (!state.players[p.playerId]) state.players[p.playerId] = index.player(p.playerId); state.draft.picks.push(p); }
-  if (fresh.length) state.draft.lastPickSeen = Math.max(state.draft.lastPickSeen, ...fresh.map(p => p.pickNo));
+  const teamIds = new Set(state.teams.map(t => t.teamId));
+  const seen = (raw || []).filter(p => p.player_id && num(p.pick_no) > state.draft.lastPickSeen && teamIds.has(String(p.roster_id)));
+  const fresh = [];
+  for (const p of seen) {
+    const pid = String(p.player_id);
+    // the same as a sync: the crosswalk, else the pick's own metadata (a player newer than players.json)
+    const info = state.players[pid] || index.player(pid) || playerFromPick(pid, p.metadata);
+    if (!info) continue;   // a non-fantasy pick (IDP, punter): left out, as in a sync
+    state.players[pid] = info;
+    const pick = { pickNo: num(p.pick_no), round: num(p.round), teamId: String(p.roster_id), playerId: pid, isKeeper: !!p.is_keeper, amount: num(p.metadata?.amount) };
+    state.draft.picks.push(pick); fresh.push(pick);
+  }
+  // past every pick read, left-out ones too, so none is read twice
+  if (seen.length) state.draft.lastPickSeen = Math.max(state.draft.lastPickSeen, ...seen.map(p => num(p.pick_no)));
   return fresh;
+}
+
+/** A player from a draft pick's own metadata (Sleeper puts name, position and team there), or null if not a fantasy position. */
+function playerFromPick(pid, md) {
+  if (!md || !POS[md.position]) return null;
+  return { name: `${md.first_name || ''} ${md.last_name || ''}`.trim() || pid, pos: POS[md.position], nflTeam: md.team || '', ids: { sleeper: pid, espn: null, fantasycalc: null, gsis: null } };
+}
+
+/** A Sleeper draft's status now, as LeagueState names it (for live polling). */
+export async function sleeperDraftStatus(draftId, { fetchJson = defaultFetchJson } = {}) {
+  const d = await fetchJson(`/draft/${draftId}`);
+  return d?.status === 'complete' ? 'complete' : (d?.status === 'drafting' || d?.status === 'paused') ? 'drafting' : 'pre_draft';
 }
