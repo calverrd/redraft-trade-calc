@@ -16,7 +16,8 @@ Sources (all public):
 players.json  { updated, sources, fields: [name, pos, team, espn, fc, gsis], count, p: { sleeperId: [...] } }
   Every Sleeper player at QB / RB / WR / TE / K, plus the 32 team defenses (keyed by team abbreviation, pos "DST").
   Retired players are kept: an old league's draft picks and a stale roster can still hold them.
-values_redraft.json  { updated, source, params, fields: [sleeperId, value, trend30, adp], formats: { "1qb-ppr1": [...] } }
+values_redraft.json  { updated, source, params, fields: [sleeperId, value, trend30, adp], formats: { "1qb-ppr1": [...] },
+                       dynasty: { "1qb-ppr1": [[sleeperId, value], ...] } }   (dynasty: FantasyCalc dynasty values, same formats)
 
 Offline testing: set SLEEPER_PLAYERS_FILE, DP_IDS_FILE and FC_FILES_DIR (holding fc-<format>.json raw responses) to
 read local copies instead of the network. A failed or too-small download keeps the previous output file and makes the
@@ -37,6 +38,10 @@ from datetime import datetime, timezone
 SLEEPER_URL = "https://api.sleeper.app/v1/players/nfl"
 DP_URL = "https://raw.githubusercontent.com/dynastyprocess/data/master/files/db_playerids.csv"
 FC_URL = "https://api.fantasycalc.com/values/current?isDynasty=false&numQbs={qbs}&numTeams=12&ppr={ppr}&includeAdp=true"
+# Dynasty values: only for the Keepers tab's next-year and year-after values (the old keeper page's blend, kept:
+# next year = 0.6 redraft + 0.4 dynasty, the year after = 0.35 redraft + 0.65 dynasty). Same caching and terms as above.
+FC_DYN_URL = "https://api.fantasycalc.com/values/current?isDynasty=true&numQbs={qbs}&numTeams=12&ppr={ppr}"
+MIN_FC_DYN_ROWS = 200   # the dynasty site's own floor for FantasyCalc dynasty lists (scripts/fetch-fc-cache.mjs MIN_PLAYERS)
 FORMATS = [(1, 0, "1qb-ppr0"), (1, 0.5, "1qb-ppr05"), (1, 1, "1qb-ppr1"), (2, 0, "sf-ppr0"), (2, 0.5, "sf-ppr05"), (2, 1, "sf-ppr1")]
 POS = {"QB": "QB", "RB": "RB", "WR": "WR", "TE": "TE", "K": "K", "DEF": "DST"}
 # Sanity floors: a response smaller than this is treated as broken and the previous file is kept. Hand-set:
@@ -193,19 +198,41 @@ def main() -> int:
             failed.append(f"FantasyCalc {key}: {e}")
         if not os.environ.get("FC_FILES_DIR") and i < len(FORMATS) - 1:
             time.sleep(FC_DELAY_S)
+    # dynasty values (optional: a failed format keeps its previous rows; the redraft values never wait on them)
+    dyn = {}
+    for i, (qbs, ppr, key) in enumerate(FORMATS):
+        try:
+            raw = json.loads(read_local_or(FC_DYN_URL.format(qbs=qbs, ppr=ppr), "FC_FILES_DIR", f"fc-dyn-{key}.json"))
+            rows, _ = build_fc(raw)
+            if len(rows) < MIN_FC_DYN_ROWS:
+                raise RuntimeError(f"only {len(rows)} valued players")
+            dyn[key] = [[r[0], r[1]] for r in rows]
+        except FileNotFoundError:
+            pass   # offline test without dynasty files
+        except Exception as e:   # noqa: BLE001
+            failed.append(f"FantasyCalc dynasty {key}: {e}")
+        if not os.environ.get("FC_FILES_DIR"):
+            time.sleep(FC_DELAY_S)
     vpath = os.path.join(out_dir, "values_redraft.json")
     if formats:
         prev = {}
         if len(formats) < len(FORMATS) and os.path.exists(vpath):
             with open(vpath) as f:
                 prev = json.load(f).get("formats", {})
-        merged = {}
+        prev_dyn = {}
+        if len(dyn) < len(FORMATS) and os.path.exists(vpath):
+            with open(vpath) as f:
+                prev_dyn = json.load(f).get("dynasty", {})
+        merged, merged_dyn = {}, {}
         for _, _, k in FORMATS:   # a failed format keeps its previous rows
             if formats.get(k) or prev.get(k):
                 merged[k] = formats.get(k) or prev.get(k)
+            if dyn.get(k) or prev_dyn.get(k):
+                merged_dyn[k] = dyn.get(k) or prev_dyn.get(k)
         write_json(vpath, {"updated": now, "source": "fantasycalc.com (redraft values, cached; see footer attribution)",
                            "params": {"isDynasty": False, "numTeams": 12, "formats": [f[2] for f in FORMATS]},
-                           "fields": ["sleeperId", "value", "trend30", "adp"], "formats": merged})
+                           "fields": ["sleeperId", "value", "trend30", "adp"], "formats": merged,
+                           **({"dynasty": merged_dyn} if merged_dyn else {})})
 
     try:
         sleeper = json.loads(read_local_or(SLEEPER_URL, "SLEEPER_PLAYERS_FILE"))
@@ -232,7 +259,7 @@ def main() -> int:
     except Exception as e:   # noqa: BLE001
         failed.append(f"players: {e}")
 
-    print(f"values_redraft.json: {', '.join(f'{k} {len(v)}' for k, v in formats.items()) or 'not written'}")
+    print(f"values_redraft.json: {', '.join(f'{k} {len(v)}' for k, v in formats.items()) or 'not written'}; dynasty: {', '.join(f'{k} {len(v)}' for k, v in dyn.items()) or 'none fetched'}")
     if formats and not any(r[3] is not None for v in formats.values() for r in v):
         print("NOTE: FantasyCalc sends maybeAdp but it is empty for every player (expected outside draft season); the draft tabs (Phase 4) need it")
     for f in failed:

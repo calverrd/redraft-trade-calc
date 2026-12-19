@@ -32,7 +32,7 @@ const BASE = `http://127.0.0.1:${server.address().port}/`;
 let pass = 0; const fails = [];
 const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
 const sleeper = F.sleeperBodies(), espn = JSON.stringify(F.espnRaw());
-const TABS = ['league', 'calc', 'chart', 'buysell', 'waivers', 'draft', 'preseason'];
+const TABS = ['league', 'calc', 'chart', 'keepers', 'buysell', 'waivers', 'draft', 'preseason'];
 
 const browser = await chromium.launch();
 for (const width of [1280, 390]) {
@@ -151,6 +151,28 @@ for (const width of [1280, 390]) {
   const other = await selA.locator('option').nth(2).getAttribute('value');
   await selA.selectOption(other);
   ok(await countItems('B') === 0 && await countItems('A') === beforeA && beforeA > 0, `${width}: changing Side A's team clears Side B, keeps Side A`, `${beforeA} -> ${await countItems('A')}, B ${await countItems('B')}`);
+  // Keepers
+  await page.goto(`${BASE}#keepers`);
+  await page.waitForSelector('section[aria-label="Pick ownership"]');
+  const boards = page.locator('section[data-team]');
+  ok(await boards.count() === 10, `${width}: keeper board for all 10 teams`);
+  const keptCounts = await page.locator('[data-kept]').evaluateAll(els => els.map(e => Number(e.dataset.kept)));
+  ok(keptCounts.every(n => n <= 1), `${width}: no team over its 1 keeper`, keptCounts.join());
+  ok(await page.isVisible('section[aria-label="Keeper crunch"]') && await page.isVisible('section[aria-label="Rental sellers"]'), `${width}: Keeper crunch and Rental sellers`);
+  ok(await page.locator('section[aria-label="Pick ownership"] tbody tr').count() === 10 && await page.locator('section[aria-label="Pick ownership"] td[data-picks="2"]').count() === 1 && await page.locator('section[aria-label="Pick ownership"] td[data-picks="0"]').count() === 1, `${width}: pick grid shows the traded 2027 2nd (one 2, one 0)`);
+  // tick an unkept, eligible player on the first board: he's locked in and his team now keeps him
+  const firstBoard = boards.first();
+  const box = firstBoard.locator('input[type=checkbox]:not(:checked):not([disabled])').first();
+  if (await box.count()) {
+    const label = await box.getAttribute('aria-label');
+    await page.locator(`input[aria-label="${label}"]`).click();   // by name: the board redraws after each click
+    await page.waitForSelector(`input[aria-label="${label}"]:checked`);
+    ok((await page.textContent('#view')).includes('Clear 1 lock'), `${width}: ticking a player locks him in and the board recalculates`);
+    await page.click('text=Clear 1 lock');
+    ok(!(await page.textContent('#view')).includes('Clear 1 lock'), `${width}: locks can be cleared`);
+  } else ok(false, `${width}: an eligible unkept player to tick`);
+  await noNaN('keepers'); await noSide('keepers');
+
   // Buy & Sell
   await page.goto(`${BASE}#buysell`);
   await page.waitForSelector('section[aria-label="Buy Low"]');

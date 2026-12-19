@@ -1,0 +1,41 @@
+# Change report: Keepers tab (the keeper prototype, ported)
+
+Status: built and committed locally Dec 19, 2026; **not pushed** (waiting for the Gemini pass and the owner's OK).
+Asked for by the owner with screenshots of `legacy/keeper.html` (Keeper board, Keeper crunch, Rental sellers, pick
+ownership).
+
+## What was built
+
+| File | What it does |
+| --- | --- |
+| `assets/js/engines/keeper.js` | The prototype's engine, ported: cost clock (`baseClock`, `costSeq`), pick values from the pool left after keepers (`pickCurve`), keeper selection with same-round collisions (`selectKeepers`), the three-pass settle (`solve`), crunch and rental lists. Adapted to LeagueState; auction keeper leagues priced in dollars (price + $5 a year; the prototype was snake-only). |
+| `assets/js/views/keepers.js` | New Keepers tab: the four screens, lock checkboxes (saved per league on the device), a "Clear locks" button (new), league rules (saved per league; defaults = the prototype's, i.e. the owner's league). |
+| `assets/js/adapters/sleeper.js` | `keeperHistory` (keeper leagues): rostered players' draft round, price, times kept (this draft and the one before, through `previous_league_id`) and resets (waiver / free-agent adds after the draft, from transactions). |
+| `assets/js/adapters/espn.js` | `keeperHistory` from this season's draft only (ESPN's league read has no earlier drafts or transactions); the page says so. |
+| `assets/js/state/schema.json`, `CLAUDE.md` | Optional `keeperHistory` block; schema rule and the new tab recorded. |
+| `scripts/build_redraft_data.py` | Also caches FantasyCalc **dynasty** values (6 formats, same caching and terms) under `dynasty` in `values_redraft.json`; a failed format keeps its previous rows and never blocks the redraft values. |
+| `tests/engines/check_keepers.mjs` | 45 checks, incl. **parity with the prototype itself**: its ENGINE block is read out of `legacy/keeper.html` and run on the same league; same keepers, same surplus for every player, same keeper rounds (collisions included), at 1 and 3 keepers per team. |
+
+## Values and hand-set numbers (all the prototype's)
+Next year = 0.6 x FantasyCalc redraft + 0.4 x dynasty; the year after = 0.35 / 0.65 (judgement there, not fitted).
+Keeper score = Yr+1 surplus + 0.5 x Yr+2 surplus. Rules default to the prototype's: max 2 years, cost one round
+earlier than drafted but never later than Rd 9, waiver adds count as Rd 10, Round 1 draftees can't be kept (rule B),
+a drop / re-add resets to the waiver cost. Pick value at each slot = the average of the 5 pool players around it.
+Projected next-draft order: worst record first, ties by fewer points for. Auction (new): $5 a year (the spec's
+example), value per dollar = the draftable pool's next-year value / every team's budget.
+
+## Checks
+- `check_keepers.mjs` 45/45; Phase 1 139 (keeper history: 9 new), Phase 2 90, Phase 3 52, browser 150 (Keepers tab:
+  10 boards, no team over K, the traded pick in the grid, ticking locks in and recalculates, clearing locks, phone
+  width), syntax.
+- Break tests: cost clock off by one round (7 fails), keeper limit off (11), collision check removed (1, after a test
+  was added for it: the first version of the hand-built league accepted either outcome).
+- Live gate: keeper checks on keeper leagues (scores are numbers, no team over K, next season's picks add up); dry
+  run passes.
+
+## Known limits
+- ESPN: years already kept count from this season only; drops / re-adds unknown.
+- The prototype's per-player cost overrides and its trade-value "modes" (in-season / deadline / offseason weights)
+  aren't ported; the Trade Calc keeps its own keeper surplus (one year, market value) for now. Using this engine's
+  keeper score there is the natural next step.
+- TE-premium FantasyCalc files (the prototype's te+ / te++) aren't cached; TEP leagues use the plain format.

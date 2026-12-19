@@ -85,6 +85,29 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     const r = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW });
     ok(r.state.matchups.find(m => m.week === 3 && m.teamId === '1').points === 123.45, "sleeper: a commissioner's score override (custom_points) is used");
   }
+  {
+    // keeper history: a prior season's draft (kept there too), a free-agent add after this draft (reset), one before it (no reset)
+    const b = F.sleeperBodies(), L = F.SLEEPER_LEAGUE, D = F.SLEEPER_DRAFT;
+    const pk = b[`/draft/${D}/picks`];
+    const keeperPid = pk[0].player_id, resetPid = pk[1].player_id, earlyPid = pk[2].player_id;
+    b[`/league/${L}`] = { ...b[`/league/${L}`], previous_league_id: '700000000000000001' };
+    b[`/draft/${D}`] = { ...b[`/draft/${D}`], start_time: 1000 };
+    b['/league/700000000000000001'] = { league_id: '700000000000000001', season: '2025', draft_id: '700000000000000002', previous_league_id: null };
+    b['/draft/700000000000000002'] = { draft_id: '700000000000000002', status: 'complete' };
+    b['/draft/700000000000000002/picks'] = [{ player_id: keeperPid, round: 2, roster_id: 1, is_keeper: true }];
+    b[`/league/${L}/transactions/3`] = [{ status: 'complete', type: 'free_agent', adds: { [resetPid]: 2 }, status_updated: 2000 }, { status: 'complete', type: 'waiver', adds: { [earlyPid]: 3 }, status_updated: 500 }];
+    const r = await syncSleeper(L, { fetchJson: F.stubFetchJson(b), index, now: NOW });
+    const kh = r.state.keeperHistory;
+    ok(bothValid(r.state, 'sleeper-keeper-history'), 'keeper history: the state still validates (both validators)', validate(r.state, schema).slice(0, 3).join('; '));
+    ok(kh && kh.draftSeason === 2026 && kh.players[keeperPid].kept === 2 && kh.players[keeperPid].round === 1, 'keeper history: kept in this draft and the one before = kept twice');
+    ok(kh.players[resetPid].reset === true && kh.players[resetPid].kept === 0 && kh.players[earlyPid].reset === false, 'keeper history: a free-agent add after the draft resets; one before it does not');
+    const rostered = new Set(r.state.teams.flatMap(t => [...t.roster, ...t.ir]));
+    ok(Object.keys(kh.players).every(id => rostered.has(id)) && !kh.players['8888'], 'keeper history: rostered players only');
+    const plain = await syncSleeper(L, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: NOW });
+    ok(plain.state.keeperHistory.players[keeperPid].kept === 1, 'keeper history: kept this season only = kept once');
+    const red = await syncSleeper(L, { fetchJson: F.stubFetchJson(Object.assign(F.sleeperBodies(), { [`/league/${L}`]: { ...F.sleeperBodies()[`/league/${L}`], settings: { ...F.sleeperBodies()[`/league/${L}`].settings, type: 0, max_keepers: 0 } } })), index, now: NOW });
+    ok(red.state.mode === 'redraft' && !('keeperHistory' in red.state), 'redraft league: no keeper history');
+  }
   // live polling: only picks after lastPickSeen
   const s2 = clone(state); s2.draft.picks = s2.draft.picks.slice(0, 5); s2.draft.lastPickSeen = 5;
   const fresh = await pollSleeperDraft(s2, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index });
@@ -142,6 +165,12 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     ok(withW.matchups.some(m => m.starters.some(id => withW.players[id]?.pos === 'K' || withW.players[id]?.pos === 'DST')), 'espn: past weeks\' kickers and defenses are now in the lineups');
     const sp = await syncEspn(F.ESPN_LEAGUE, 2026, { index, now: NOW, fetchFn: async url => (url.endsWith('scoringPeriodId=5') ? { ok: false, status: 500 } : { ok: true, status: 200, json: async () => (url.includes('scoringPeriodId') ? weeks[Number(url.split('=').pop())] : bare) }) });
     ok(sp.warnings.some(w => /Week\(s\) 5 couldn't be read/.test(w)) && sp.state.matchups.filter(m => m.week === 5).every(m => m.starters.length === 0) && sp.state.matchups.filter(m => m.week === 6).every(m => m.starters.length === 8), 'espn: a past week that fails is named in the warnings; the others fill in');
+  }
+  {
+    const kh = state.keeperHistory;
+    const keeperPick = state.draft.picks.find(p => p.isKeeper);
+    ok(kh && kh.draftSeason === 2026 && kh.players[keeperPick.playerId].kept === 1 && kh.players[keeperPick.playerId].amount === keeperPick.amount, 'espn: keeper history from this season\'s draft (keepers kept once, auction prices)');
+    ok(Object.values(kh.players).every(x => x.reset === false), 'espn: drops / re-adds unknown, never marked');
   }
   ok(state.settings.scoring.rec === 1 && state.settings.scoring.bonus_rec_te === 0.5 && state.settings.scoring.pass_yd === 0.04, 'espn: scoring mapped, TE premium as bonus_rec_te 0.5');
   ok(warnings.some(w => /stat ids 80/.test(w)), 'espn: unmapped scoring rule reported');
@@ -279,6 +308,7 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   fs.appendFileSync(path.join(dir, 'dp.csv'), 'NA,555001,00-0000006,Rookie Kicker,PK\nNA,555002,,Same Name,WR\nNA,555003,,Same Name,WR\nNA,555004,,Old Name,WR\nNA,800003,,Taken Id,WR\n');
   const fcRows = n => Array.from({ length: n }, (_, i) => ({ player: { id: 70000 + i, name: `Built Player ${i}`, sleeperId: String(1001 + i), position: 'WR' }, value: 9000 - i, trend30Day: i % 7 - 3, maybeAdp: i < 100 ? i + 1.26 : null }));
   for (const k of ['1qb-ppr0', '1qb-ppr05', '1qb-ppr1', 'sf-ppr0', 'sf-ppr05', 'sf-ppr1']) fs.writeFileSync(path.join(fc, `fc-${k}.json`), JSON.stringify(fcRows(300)));
+  for (const k of ['1qb-ppr1', 'sf-ppr1']) fs.writeFileSync(path.join(fc, `fc-dyn-${k}.json`), JSON.stringify(fcRows(260).map(r => ({ ...r, value: r.value + 500 }))));   // dynasty: two formats only
   const env = { ...process.env, SLEEPER_PLAYERS_FILE: path.join(dir, 'sleeper.json'), DP_IDS_FILE: path.join(dir, 'dp.csv'), FC_FILES_DIR: fc };
   const run = () => { try { execFileSync('python3', ['-I', `${ROOT}/scripts/build_redraft_data.py`, out], { env, stdio: 'pipe' }); return 0; } catch (e) { return e.status; } };
   ok(run() === 0, 'builder: runs on made-up inputs');
@@ -299,6 +329,7 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   { const e = Object.values(pj.p).map(r => r[3]).filter(Boolean); ok(new Set(e).size === e.length, 'builder: no ESPN id on two players'); }
   ok(Object.keys(vj.formats).length === 6 && vj.formats['1qb-ppr1'][0].join() === '1001,9000,-3,1.3' && vj.formats['1qb-ppr1'][150][3] === null, 'builder: 6 formats, rows [sleeperId, value, trend30, adp]');
   ok(makeIndex(pj).sleeperFromEspn('800002') === '1003', "builder output works as the adapters' index");
+  ok(vj.dynasty && Object.keys(vj.dynasty).join() === '1qb-ppr1,sf-ppr1' && vj.dynasty['1qb-ppr1'][0].join() === '1001,9500', 'builder: dynasty values cached as [sleeperId, value] for the formats it got');
   // a broken FantasyCalc format keeps the old rows and fails the run
   fs.writeFileSync(path.join(fc, 'fc-sf-ppr1.json'), JSON.stringify(fcRows(20)));
   ok(run() === 1, 'builder: a too-small FantasyCalc list makes the run fail');

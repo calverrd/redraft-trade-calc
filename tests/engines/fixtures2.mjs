@@ -34,7 +34,10 @@ export function valuesJson() {
   rows.length = 190;
   const formats = {};
   for (const k of ['1qb-ppr0', '1qb-ppr05', '1qb-ppr1', 'sf-ppr0', 'sf-ppr05', 'sf-ppr1']) formats[k] = rows.map(r => (k.startsWith('sf') && Number(r[0]) % 8 === 1 ? [r[0], r[1] * 1.6, r[2], r[3]] : r));
-  return { updated: '2026-12-18T12:00:00Z', source: 'test', params: {}, fields: ['sleeperId', 'value', 'trend30', 'adp'], formats };
+  // dynasty values: younger-looking players (every 3rd) worth more next year, the rest less
+  const dynasty = {};
+  for (const k of Object.keys(formats)) dynasty[k] = formats[k].map(r => [r[0], Math.round(r[1] * (Number(r[0]) % 3 === 0 ? 1.5 : 0.7))]);
+  return { updated: '2026-12-18T12:00:00Z', source: 'test', params: {}, fields: ['sleeperId', 'value', 'trend30', 'adp'], formats, dynasty };
 }
 
 /** A usage.json (scripts/build_usage.py's format) for the made-up QB/RB/WR/TE players: 13 games each except a few. */

@@ -16,6 +16,8 @@ import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '..
 import { optimalLineup } from '../../assets/js/engines/lineup.js';
 import { mispricing } from '../../assets/js/engines/mispricing.js';
 import { freeAgents, waiverBoards } from '../../assets/js/engines/waivers.js';
+import { buildKeeperCtx, solve as solveKeepers, boardLists } from '../../assets/js/engines/keeper.js';
+import { marketFormat } from '../../assets/js/engines/trade.js';
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const ROS = readJson(process.env.ROS_JSON || 'data/projections_ros.json');
 const VALUES = readJson(process.env.VALUES_JSON || 'data/values_redraft.json');
@@ -94,6 +96,18 @@ function report(label, state, warnings, leftOutRaw = []) {
       ['phase 3: K / DST streamers are listed in a league that starts them (Schedule Edge projections)', !t.proj.kdst || !t.proj.nextWeek || !state.settings.starterSlots.some(x => x.count > 0 && (x.eligible.includes('K') || x.eligible.includes('DST')))
         || wb.some(b => b.streamers.K.length + b.streamers.DST.length > 0), t.proj.kdst ? '' : 'no kdst.json for this season'],
       ['phase 3: FAAB bids within 0-100% of the remaining budget', wb.every(b => b.bids.every(x => b.faab ? x.pct >= 0 && x.pct <= 100 && x.dollars <= b.remaining : x.pct === null)), '']);
+    // Keepers tab on a keeper league
+    if (state.mode === 'keeper') {
+      const kc = buildKeeperCtx({ state, values: VALUES, format: marketFormat(state.settings), names: id => index.player(id) });
+      const kr = solveKeepers(kc), bl = boardLists(kc, kr);
+      const perTeam = kc.teams.map(tm => tm.players.filter(id => kr.kept.has(id)).length);
+      const grid = Array.from({ length: kc.T }, (_, i) => kc.teams.reduce((a, tm) => a + (kc.owned[tm.teamId][i + 1] || []).length, 0));
+      console.log(`   keepers: ${kc.auction ? 'auction' : 'snake'}, ${kc.K} per team, history for ${Object.keys(state.keeperHistory?.players || {}).length} players (draft ${state.keeperHistory?.draftSeason ?? 'none'}), dynasty values ${VALUES?.dynasty ? 'yes' : 'no'}; kept per team ${perTeam.join(',')}; crunch ${bl.crunch.length}, rental sellers ${bl.rentals.length}`);
+      checks.push(
+        ['keepers: every keeper score is a number', [...kr.values.values()].every(v => Number.isFinite(v.score) && v.score >= 0), ''],
+        ['keepers: no team keeps more than its limit', perTeam.every(n => n <= kc.K), perTeam.join(',')],
+        ['keepers: next season\'s picks add up (one per team in every round)', grid.every(n => n === kc.teams.length), grid.join(',')]);
+    }
   } catch (e) { checks.push(['phase 2/3: engines ran', false, e.message]); }
   for (const [name, pass, why] of checks) { console.log(`   ${pass ? 'PASS' : 'FAIL'} ${name}${pass || !why ? '' : `: ${why}`}`); if (!pass) failed++; }
 }

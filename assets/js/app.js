@@ -2,6 +2,7 @@
 import * as league from './views/league.js';
 import * as calc from './views/calc.js';
 import * as chart from './views/chart.js';
+import * as keepers from './views/keepers.js';
 import * as buysell from './views/buysell.js';
 import * as waivers from './views/waivers.js';
 import { placeholder } from './views/placeholder.js';
@@ -10,6 +11,7 @@ const TABS = {
   league: el => league.render(el),
   calc: el => calc.render(el),
   chart: el => chart.render(el),
+  keepers: el => keepers.render(el),
   buysell: el => buysell.render(el),
   waivers: el => waivers.render(el),
   draft: el => placeholder(el, 'Live Draft', 'Phase 4', 'Snake best-available board and auction pricing with live inflation.'),

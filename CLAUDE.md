@@ -23,7 +23,7 @@ Build a **100% redraft- and keeper-focused** fantasy football web app on GitHub 
 
 ```text
 /
-├── index.html                  # Single-page shell with tab routing (#league, #calc, #chart, #buysell, #waivers, #draft, #preseason)
+├── index.html                  # Single-page shell with tab routing (#league, #calc, #chart, #keepers, #buysell, #waivers, #draft, #preseason)
 ├── assets/
 │   ├── js/
 │   │   ├── state/leagueState.js        # Unified LeagueState schema, validator + localStorage persistence
@@ -191,6 +191,7 @@ Canonical example lives in `assets/js/state/leagueState.example.json`; `schema.j
 * **ESPN players with no Sleeper match** are kept under the key `espn:<espnId>` with `ids.sleeper: null`, so the state stays complete; each sync's warnings count them. Engines must treat these as normal players.
 * **ESPN member ids are hashed** (`espn-<8 hex>`) before they go in `ownerIds`: an ESPN member id is the same GUID as that member's `SWID` cookie.
 * **Partial flex slots** are named `RB_WR_FLEX` and `WR_TE_FLEX` (`FLEX` is RB/WR/TE, `SF` is QB/RB/WR/TE). Engines read `eligible`, never the name.
+* **Keeper history** (optional `keeperHistory`, keeper leagues): for rostered players in the latest completed draft, `round`, `amount`, `kept` (0-2: kept in that draft, and in the one before) and `reset` (dropped and re-added after it). Sleeper reads the last two seasons' drafts and this season's transactions; ESPN has this season's draft only. Used by the Keepers tab (`engines/keeper.js`, ported from `legacy/keeper.html`).
 * **Non-fantasy positions** (IDP, punters) are left out of rosters, IR, matchups, draft picks and keepers with a sync warning; unsupported starter slots are listed in the warnings. Adapters also return each left-out id as `non_fantasy` or `unknown`; the live gate fails on any it can't confirm as non-fantasy.
 
 ---
@@ -247,6 +248,7 @@ Canonical example lives in `assets/js/state/leagueState.example.json`; `schema.j
 | --- | --- |
 | **`#league` (League Page)** | Standings (divisions if set), All-Play record from `matchups`, Monte Carlo playoff odds using `settings.playoffs`, remaining SOS. Top-level **Weekly / ROS** toggle: *Weekly* = optimal lineup / start-sit; *ROS* = power rankings + Weeks 15–17 playoff schedule matrix. |
 | **`#calc` (Trade Calc)** | Redraft / Keeper toggle, side-by-side trade evaluator, fairness meter, keeper surplus badges, and next-year pick or auction-dollar selector. |
+| **`#keepers` (Keepers)** | Added Dec 19 (owner): the keeper prototype's board (`legacy/keeper.html`), ported: Keeper board with lockable keepers and keeper score (Yr+1 surplus + 1/2 Yr+2 surplus), Keeper crunch, Rental sellers, next-season pick ownership grid. Keeper leagues only. Needs FantasyCalc dynasty values (cached in `values_redraft.json` under `dynasty`). |
 | **`#chart` (Trade Chart)** | Searchable, filterable tiered value chart showing overall/positional rank, blended redraft value, 30-day trend (`trend30Day`), and ROS PPG. |
 | **`#buysell` (Buy & Sell)** | Ranked Buy Low / Sell High cards driven by the Redraft Mispricing Score, with expandable Role Forecaster & xFP breakdown. |
 | **`#waivers` (Waiver Wire)** | Filters synced league free agents into **Role Forecaster Stashes**, **Weekly Streamers** (QB/TE/K/DST), and suggested **FAAB %** of the team's `faabRemaining` (relative to its `faabBudget`), scaled to positional need. Rolling/reverse-standings leagues show priority instead of FAAB. |

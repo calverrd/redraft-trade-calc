@@ -5,59 +5,183 @@
   "description": "Normalized league contract (CLAUDE.md section 2). Every view reads only this. Validated by leagueState.js (a small built-in validator) and cross-checked in tests by Ajv.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "syncedAt", "platform", "leagueId", "season", "currentWeek", "mode", "draftType",
-               "settings", "players", "teams", "matchups", "tradedPicks", "draft"],
+  "required": [
+    "schemaVersion",
+    "syncedAt",
+    "platform",
+    "leagueId",
+    "season",
+    "currentWeek",
+    "mode",
+    "draftType",
+    "settings",
+    "players",
+    "teams",
+    "matchups",
+    "tradedPicks",
+    "draft"
+  ],
   "definitions": {
-    "playerId": { "type": "string", "minLength": 1 },
-    "position": { "type": "string", "enum": ["QB", "RB", "WR", "TE", "K", "DST"] },
-    "nonNeg": { "type": "number", "minimum": 0 },
-    "int0": { "type": "integer", "minimum": 0 },
-    "costType": { "type": "string", "enum": ["round", "dollars"] }
+    "playerId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "position": {
+      "type": "string",
+      "enum": [
+        "QB",
+        "RB",
+        "WR",
+        "TE",
+        "K",
+        "DST"
+      ]
+    },
+    "nonNeg": {
+      "type": "number",
+      "minimum": 0
+    },
+    "int0": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "costType": {
+      "type": "string",
+      "enum": [
+        "round",
+        "dollars"
+      ]
+    }
   },
   "properties": {
-    "schemaVersion": { "type": "integer", "enum": [1] },
-    "syncedAt": { "type": "string", "minLength": 10 },
-    "platform": { "type": "string", "enum": ["sleeper", "espn", "manual"] },
-    "leagueId": { "type": "string", "minLength": 1 },
-    "season": { "type": "integer", "minimum": 2000, "maximum": 2100 },
-    "currentWeek": { "type": "integer", "minimum": 0, "maximum": 23 },
-    "mode": { "type": "string", "enum": ["redraft", "keeper"] },
-    "draftType": { "type": "string", "enum": ["snake", "auction"] },
-
+    "schemaVersion": {
+      "type": "integer",
+      "enum": [
+        1
+      ]
+    },
+    "syncedAt": {
+      "type": "string",
+      "minLength": 10
+    },
+    "platform": {
+      "type": "string",
+      "enum": [
+        "sleeper",
+        "espn",
+        "manual"
+      ]
+    },
+    "leagueId": {
+      "type": "string",
+      "minLength": 1
+    },
+    "season": {
+      "type": "integer",
+      "minimum": 2000,
+      "maximum": 2100
+    },
+    "currentWeek": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 23
+    },
+    "mode": {
+      "type": "string",
+      "enum": [
+        "redraft",
+        "keeper"
+      ]
+    },
+    "draftType": {
+      "type": "string",
+      "enum": [
+        "snake",
+        "auction"
+      ]
+    },
     "settings": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["numTeams", "scoring", "starterSlots", "benchSlots", "irSlots", "playoffs", "divisions", "waivers", "keeper", "auction"],
+      "required": [
+        "numTeams",
+        "scoring",
+        "starterSlots",
+        "benchSlots",
+        "irSlots",
+        "playoffs",
+        "divisions",
+        "waivers",
+        "keeper",
+        "auction"
+      ],
       "properties": {
-        "numTeams": { "type": "integer", "minimum": 2, "maximum": 32 },
+        "numTeams": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 32
+        },
         "scoring": {
           "type": "object",
           "description": "Sleeper scoring_settings key names; values are points per unit.",
-          "additionalProperties": { "type": "number" }
+          "additionalProperties": {
+            "type": "number"
+          }
         },
         "starterSlots": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["slot", "count", "eligible"],
+            "required": [
+              "slot",
+              "count",
+              "eligible"
+            ],
             "properties": {
-              "slot": { "type": "string", "minLength": 1 },
-              "count": { "$ref": "#/definitions/int0" },
-              "eligible": { "type": "array", "minItems": 1, "items": { "$ref": "#/definitions/position" } }
+              "slot": {
+                "type": "string",
+                "minLength": 1
+              },
+              "count": {
+                "$ref": "#/definitions/int0"
+              },
+              "eligible": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/definitions/position"
+                }
+              }
             }
           }
         },
-        "benchSlots": { "$ref": "#/definitions/int0" },
-        "irSlots": { "$ref": "#/definitions/int0" },
+        "benchSlots": {
+          "$ref": "#/definitions/int0"
+        },
+        "irSlots": {
+          "$ref": "#/definitions/int0"
+        },
         "playoffs": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["teams", "startWeek", "byes"],
+          "required": [
+            "teams",
+            "startWeek",
+            "byes"
+          ],
           "properties": {
-            "teams": { "$ref": "#/definitions/int0" },
-            "startWeek": { "type": "integer", "minimum": 0, "maximum": 23 },
-            "byes": { "$ref": "#/definitions/int0" }
+            "teams": {
+              "$ref": "#/definitions/int0"
+            },
+            "startWeek": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 23
+            },
+            "byes": {
+              "$ref": "#/definitions/int0"
+            }
           }
         },
         "divisions": {
@@ -65,165 +189,473 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["id", "name"],
-            "properties": { "id": { "type": "string" }, "name": { "type": "string" } }
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
           }
         },
         "waivers": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["type", "budget"],
+          "required": [
+            "type",
+            "budget"
+          ],
           "properties": {
-            "type": { "type": "string", "enum": ["faab", "rolling", "reverse_standings"] },
-            "budget": { "$ref": "#/definitions/nonNeg" }
+            "type": {
+              "type": "string",
+              "enum": [
+                "faab",
+                "rolling",
+                "reverse_standings"
+              ]
+            },
+            "budget": {
+              "$ref": "#/definitions/nonNeg"
+            }
           }
         },
         "keeper": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["keepersPerTeam", "costType", "costRule", "maxYearsKept"],
+          "required": [
+            "keepersPerTeam",
+            "costType",
+            "costRule",
+            "maxYearsKept"
+          ],
           "properties": {
-            "keepersPerTeam": { "$ref": "#/definitions/int0" },
-            "costType": { "$ref": "#/definitions/costType" },
-            "costRule": { "type": "string" },
-            "maxYearsKept": { "type": ["integer", "null"], "minimum": 0 }
+            "keepersPerTeam": {
+              "$ref": "#/definitions/int0"
+            },
+            "costType": {
+              "$ref": "#/definitions/costType"
+            },
+            "costRule": {
+              "type": "string"
+            },
+            "maxYearsKept": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 0
+            }
           }
         },
         "auction": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["budget", "minBid"],
-          "properties": { "budget": { "$ref": "#/definitions/nonNeg" }, "minBid": { "$ref": "#/definitions/nonNeg" } }
-        }
-      }
-    },
-
-    "players": {
-      "type": "object",
-      "additionalProperties": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["name", "pos", "nflTeam", "ids"],
-        "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "pos": { "$ref": "#/definitions/position" },
-          "nflTeam": { "type": "string" },
-          "ids": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["sleeper"],
-            "properties": {
-              "sleeper": { "type": ["string", "null"] },
-              "espn": { "type": ["string", "null"] },
-              "fantasycalc": { "type": ["integer", "null"] },
-              "gsis": { "type": ["string", "null"] }
+          "required": [
+            "budget",
+            "minBid"
+          ],
+          "properties": {
+            "budget": {
+              "$ref": "#/definitions/nonNeg"
+            },
+            "minBid": {
+              "$ref": "#/definitions/nonNeg"
             }
           }
         }
       }
     },
-
-    "teams": {
-      "type": "array",
-      "minItems": 2,
-      "items": {
+    "players": {
+      "type": "object",
+      "additionalProperties": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["teamId", "name", "ownerIds", "division", "record", "pf", "pa", "faabBudget", "faabRemaining",
-                     "auctionBudget", "roster", "ir", "keepers"],
+        "required": [
+          "name",
+          "pos",
+          "nflTeam",
+          "ids"
+        ],
         "properties": {
-          "teamId": { "type": "string", "minLength": 1 },
-          "name": { "type": "string" },
-          "ownerIds": { "type": "array", "items": { "type": "string" } },
-          "division": { "type": ["string", "null"] },
-          "record": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "pos": {
+            "$ref": "#/definitions/position"
+          },
+          "nflTeam": {
+            "type": "string"
+          },
+          "ids": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["wins", "losses", "ties"],
-            "properties": { "wins": { "$ref": "#/definitions/int0" }, "losses": { "$ref": "#/definitions/int0" }, "ties": { "$ref": "#/definitions/int0" } }
-          },
-          "pf": { "type": "number" },
-          "pa": { "type": "number" },
-          "faabBudget": { "$ref": "#/definitions/nonNeg" },
-          "faabRemaining": { "type": "number" },
-          "auctionBudget": { "$ref": "#/definitions/nonNeg" },
-          "roster": { "type": "array", "items": { "$ref": "#/definitions/playerId" } },
-          "ir": { "type": "array", "items": { "$ref": "#/definitions/playerId" } },
-          "keepers": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["playerId", "forSeason", "costType", "cost", "yearsKept"],
-              "properties": {
-                "playerId": { "$ref": "#/definitions/playerId" },
-                "forSeason": { "type": "integer", "minimum": 2000, "maximum": 2100 },
-                "costType": { "$ref": "#/definitions/costType" },
-                "cost": { "$ref": "#/definitions/nonNeg" },
-                "yearsKept": { "$ref": "#/definitions/int0" }
+            "required": [
+              "sleeper"
+            ],
+            "properties": {
+              "sleeper": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "espn": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "fantasycalc": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "gsis": {
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             }
           }
         }
       }
     },
-
+    "teams": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "teamId",
+          "name",
+          "ownerIds",
+          "division",
+          "record",
+          "pf",
+          "pa",
+          "faabBudget",
+          "faabRemaining",
+          "auctionBudget",
+          "roster",
+          "ir",
+          "keepers"
+        ],
+        "properties": {
+          "teamId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "ownerIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "division": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "record": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "wins",
+              "losses",
+              "ties"
+            ],
+            "properties": {
+              "wins": {
+                "$ref": "#/definitions/int0"
+              },
+              "losses": {
+                "$ref": "#/definitions/int0"
+              },
+              "ties": {
+                "$ref": "#/definitions/int0"
+              }
+            }
+          },
+          "pf": {
+            "type": "number"
+          },
+          "pa": {
+            "type": "number"
+          },
+          "faabBudget": {
+            "$ref": "#/definitions/nonNeg"
+          },
+          "faabRemaining": {
+            "type": "number"
+          },
+          "auctionBudget": {
+            "$ref": "#/definitions/nonNeg"
+          },
+          "roster": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/playerId"
+            }
+          },
+          "ir": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/playerId"
+            }
+          },
+          "keepers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "playerId",
+                "forSeason",
+                "costType",
+                "cost",
+                "yearsKept"
+              ],
+              "properties": {
+                "playerId": {
+                  "$ref": "#/definitions/playerId"
+                },
+                "forSeason": {
+                  "type": "integer",
+                  "minimum": 2000,
+                  "maximum": 2100
+                },
+                "costType": {
+                  "$ref": "#/definitions/costType"
+                },
+                "cost": {
+                  "$ref": "#/definitions/nonNeg"
+                },
+                "yearsKept": {
+                  "$ref": "#/definitions/int0"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "matchups": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["week", "matchupId", "teamId", "points", "starters", "starterPoints"],
+        "required": [
+          "week",
+          "matchupId",
+          "teamId",
+          "points",
+          "starters",
+          "starterPoints"
+        ],
         "properties": {
-          "week": { "type": "integer", "minimum": 1, "maximum": 23 },
-          "matchupId": { "type": "integer", "minimum": 0 },
-          "teamId": { "type": "string", "minLength": 1 },
-          "points": { "type": "number" },
-          "starters": { "type": "array", "items": { "$ref": "#/definitions/playerId" } },
-          "starterPoints": { "type": "array", "items": { "type": "number" } }
+          "week": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 23
+          },
+          "matchupId": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "teamId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "points": {
+            "type": "number"
+          },
+          "starters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/playerId"
+            }
+          },
+          "starterPoints": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
         }
       }
     },
-
     "tradedPicks": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["season", "round", "originalTeamId", "ownerTeamId"],
+        "required": [
+          "season",
+          "round",
+          "originalTeamId",
+          "ownerTeamId"
+        ],
         "properties": {
-          "season": { "type": "integer", "minimum": 2000, "maximum": 2100 },
-          "round": { "type": "integer", "minimum": 1 },
-          "originalTeamId": { "type": "string", "minLength": 1 },
-          "ownerTeamId": { "type": "string", "minLength": 1 }
+          "season": {
+            "type": "integer",
+            "minimum": 2000,
+            "maximum": 2100
+          },
+          "round": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "originalTeamId": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ownerTeamId": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
-
     "draft": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["draftId", "type", "status", "rounds", "slotToTeam", "lastPickSeen", "picks"],
+      "required": [
+        "draftId",
+        "type",
+        "status",
+        "rounds",
+        "slotToTeam",
+        "lastPickSeen",
+        "picks"
+      ],
       "properties": {
-        "draftId": { "type": "string" },
-        "type": { "type": "string", "enum": ["snake", "auction"] },
-        "status": { "type": "string", "enum": ["pre_draft", "drafting", "complete"] },
-        "rounds": { "$ref": "#/definitions/int0" },
-        "slotToTeam": { "type": "object", "additionalProperties": { "type": "string", "minLength": 1 } },
-        "lastPickSeen": { "$ref": "#/definitions/int0" },
+        "draftId": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "snake",
+            "auction"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pre_draft",
+            "drafting",
+            "complete"
+          ]
+        },
+        "rounds": {
+          "$ref": "#/definitions/int0"
+        },
+        "slotToTeam": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "lastPickSeen": {
+          "$ref": "#/definitions/int0"
+        },
         "picks": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["pickNo", "round", "teamId", "playerId", "isKeeper", "amount"],
+            "required": [
+              "pickNo",
+              "round",
+              "teamId",
+              "playerId",
+              "isKeeper",
+              "amount"
+            ],
             "properties": {
-              "pickNo": { "type": "integer", "minimum": 1 },
-              "round": { "type": "integer", "minimum": 1 },
-              "teamId": { "type": "string", "minLength": 1 },
-              "playerId": { "$ref": "#/definitions/playerId" },
-              "isKeeper": { "type": "boolean" },
-              "amount": { "$ref": "#/definitions/nonNeg" }
+              "pickNo": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "round": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "teamId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "playerId": {
+                "$ref": "#/definitions/playerId"
+              },
+              "isKeeper": {
+                "type": "boolean"
+              },
+              "amount": {
+                "$ref": "#/definitions/nonNeg"
+              }
+            }
+          }
+        }
+      }
+    },
+    "keeperHistory": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional (Keepers tab). For rostered players in the latest completed draft: round, price, times kept (0-2, from that draft and the one before) and whether he was dropped and picked up again after it (a reset). A rostered player with no entry was not drafted (a waiver pickup).",
+      "required": [
+        "draftSeason",
+        "players"
+      ],
+      "properties": {
+        "draftSeason": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 2000
+        },
+        "players": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "round",
+              "amount",
+              "kept",
+              "reset"
+            ],
+            "properties": {
+              "round": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "amount": {
+                "$ref": "#/definitions/nonNeg"
+              },
+              "kept": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 2
+              },
+              "reset": {
+                "type": "boolean"
+              }
             }
           }
         }

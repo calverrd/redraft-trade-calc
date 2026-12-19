@@ -220,7 +220,58 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
       picks: keepPicks
     }
   };
+  if (mode === 'keeper') {
+    try {
+      const rostered = new Set(teams.flatMap(t => [...t.roster, ...t.ir]));
+      state.keeperHistory = await sleeperKeeperHistory({ league, draft, picks, fetchJson, rostered, currentWeek });
+    } catch { warnings.push("keeper history couldn't be read (the Keepers tab uses this season's draft only)"); }
+  }
   return { state, warnings, leftOut };
+}
+
+/**
+ * Keeper history for the Keepers tab (ported from the old keeper page's baseClock inputs): for each rostered player
+ * in the latest completed draft, his round, price, times kept (1 if kept in that draft, 2 if kept in the one before
+ * too) and whether he was dropped and picked up again after it (a waiver / free-agent add after the draft resets his
+ * cost; a later trade keeps the reset). Drafts: this league's, then up to two earlier seasons through
+ * previous_league_id. Any request that fails just leaves that part out.
+ */
+export async function sleeperKeeperHistory({ league, draft, picks, fetchJson, rostered, currentWeek }) {
+  const drafts = [{ league, draft, picks }];
+  let prevId = league.previous_league_id;
+  for (let i = 0; i < 2 && prevId && prevId !== '0'; i++) {
+    try {
+      const l = await fetchJson(`/league/${prevId}`);
+      if (!l || !l.draft_id) break;
+      const [d, p] = await Promise.all([fetchJson(`/draft/${l.draft_id}`), fetchJson(`/draft/${l.draft_id}/picks`).catch(() => [])]);
+      drafts.push({ league: l, draft: d, picks: p || [] });
+      prevId = l.previous_league_id;
+    } catch { break; }
+  }
+  const done = drafts.filter(x => x.draft && x.draft.status === 'complete');
+  const d0 = done[0], d1 = done[1];
+  if (!d0) return { draftSeason: null, players: {} };
+  const byPid = list => new Map((list || []).filter(p => p.player_id).map(p => [String(p.player_id), p]));
+  const m0 = byPid(d0.picks), m1 = byPid(d1?.picks);
+  // resets: waiver / free-agent adds after the latest completed draft (only this league's own transactions)
+  const reset = new Set();
+  if (d0.league.league_id === league.league_id) {
+    const start = num(d0.draft.start_time) || num(d0.draft.last_picked) || 0;
+    const weeks = Math.min(18, Math.max(1, currentWeek || 1));
+    const tx = await Promise.all(Array.from({ length: weeks }, (_, i) => fetchJson(`/league/${league.league_id}/transactions/${i + 1}`).catch(() => [])));
+    for (const list of tx) for (const t of list || []) {
+      if (t.status !== 'complete' || !t.adds) continue;
+      if ((t.status_updated || t.created || 0) <= start) continue;
+      if (t.type === 'waiver' || t.type === 'free_agent') for (const pid of Object.keys(t.adds)) reset.add(String(pid));
+    }
+  }
+  const players = {};
+  for (const pid of rostered) {
+    const p0 = m0.get(pid); if (!p0 || !(num(p0.round) >= 1)) continue;
+    const kept = p0.is_keeper ? (m1.get(pid)?.is_keeper ? 2 : 1) : 0;
+    players[pid] = { round: num(p0.round), amount: Math.max(0, num(p0.metadata?.amount)), kept, reset: reset.has(pid) };
+  }
+  return { draftSeason: parseInt(d0.league.season, 10) || null, players };
 }
 
 /** Live-draft polling: only picks after draft.lastPickSeen are added (CLAUDE.md schema rules). Returns the new picks. */

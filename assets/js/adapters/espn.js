@@ -234,6 +234,14 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
       picks
     }
   };
+  // Keepers tab: this season's draft only (ESPN's league read has no earlier drafts or drop / re-add history), so
+  // "times kept" is 1 for this season's keepers and resets aren't known
+  if (state.mode === 'keeper' && (dd.drafted || picks.length)) {
+    const rostered = new Set(state.teams.flatMap(t => [...t.roster, ...t.ir]));
+    const kp = {};
+    for (const p of picks) if (rostered.has(p.playerId) && p.round >= 1) kp[p.playerId] = { round: p.round, amount: Math.max(0, p.amount), kept: p.isKeeper ? 1 : 0, reset: false };
+    state.keeperHistory = { draftSeason: season, players: kp };
+  }
   return { state, warnings, leftOut };
 }
 
