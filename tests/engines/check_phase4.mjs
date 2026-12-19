@@ -3,7 +3,7 @@
 // positive VORP), keeper inflation on made-up keeper rosters with uneven budgets (top-heavy and flat), live inflation
 // and per-team cash, and the board logic (snake order, keepers on the board, needs, best available, drain list).
 import fs from 'node:fs';
-import { ALPHA, poolSize, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../../assets/js/engines/auction.js';
+import { ALPHA, poolSize, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation, flatShares } from '../../assets/js/engines/auction.js';
 import { snakeTeam, applyNewPicks, boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../../assets/js/engines/draft.js';
 import { buildValueTable } from '../../assets/js/engines/trade.js';
 import { DEFAULT_SETTINGS, totalRosterSpots } from '../../assets/js/engines/vorp.js';
@@ -74,6 +74,20 @@ for (const [label, tbl, settings, st] of [['made-up league', table, state.settin
   // a keeper from outside the pool: the players left are still N - keepers, so the money still adds up
   const Ko = keeperInflation(B, [{ id: rows[39].id, cost: 3 }], 'top'), leftO = [...Ko.inflated].filter(([, v]) => v > 0).map(([, v]) => v);
   ok(leftO.length === N - 1 && Math.abs(sum(leftO) - (total - 3)) <= 1e-6, 'a keeper from outside the top N: N - 1 players left, and they add up');
+
+  // deflation (overpriced keepers): flat mode never goes under the minimum bid, and the full amount still comes off
+  const pricey = [{ id: rows[2].id, cost: 120 }, { id: rows[4].id, cost: 90 }];   // both inside the pool, far over their price
+  const Df = keeperInflation(B, pricey, 'flat'), Dt = keeperInflation(B, pricey, 'top');
+  const leftD = [...B.pool].filter(id => !pricey.some(k => k.id === id));
+  ok(Df.factor < 1 && leftD.every(id => Df.inflated.get(id) >= 1 - 1e-9) && leftD.every(id => Dt.inflated.get(id) >= 1 - 1e-9), 'deflation: no price under the minimum bid (flat and top-heavy)', Df.factor.toFixed(3));
+  ok(Math.abs(sum(leftD.map(id => Df.inflated.get(id))) - (total - 210)) <= 1e-6, 'deflation, flat: the players left still add up to the budget minus what keepers cost');
+  const fs = flatShares([['a', 1], ['b', 10], ['c', 10]], -12);
+  ok(fs.get('a') === -1 && fs.get('b') === -5.5 && fs.get('c') === -5.5, 'flat deflation: a cheap player gives only what he has; the rest is spread');
+  ok(flatShares([['a', 2], ['b', 2]], 6).get('a') === 3, 'flat inflation: the same extra for each');
+  // keepers costing more than all the money left: every price floors at the minimum bid
+  const absurd = keeperInflation(B, [{ id: rows[0].id, cost: 5000 }], 'top');
+  ok(absurd.factor === 0 && [...B.pool].filter(id => id !== rows[0].id).every(id => absurd.inflated.get(id) === 1), 'keepers over the whole budget: prices floor at the minimum bid');
+  ok([...keeperInflation(B, [{ id: rows[0].id, cost: 5000 }], 'flat').inflated].filter(([id]) => id !== rows[0].id && B.pool.has(id)).every(([, v]) => v >= 1 - 1e-9), 'same in flat mode');
 
   // ---------- Layer 2: live inflation and each team's cash ----------
   const picks = [{ pickNo: 1, teamId: 'a', playerId: rows[1].id, amount: 60 }, { pickNo: 2, teamId: 'b', playerId: rows[2].id, amount: 40 }, { pickNo: 3, teamId: 'a', playerId: rows[25].id, amount: 2 }];

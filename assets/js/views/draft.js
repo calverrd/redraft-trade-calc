@@ -5,7 +5,7 @@
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC } from './dom.js';
 import { getModel, fmt, myTeam, teamName } from '../model.js';
-import { save } from '../state/leagueState.js';
+import { save, load } from '../state/leagueState.js';
 import { marketFormat } from '../engines/trade.js';
 import { buildKeeperCtx, solve } from '../engines/keeper.js';
 import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js';
@@ -203,6 +203,10 @@ export async function render(el) {
       } else if (state.platform === 'espn') {
         added = await pollEspnDraft(state, { index });
       }
+      // the tab was left, or the league re-synced, while this read was out: its copy is stale, so don't save or draw
+      if (!el.isConnected) { clearInterval(timer); return; }
+      const stored = load()?.state;
+      if (stored && (stored.leagueId !== state.leagueId || stored.syncedAt !== state.syncedAt)) { clearInterval(timer); return; }
       const was = pollFailed; pollFailed = false;
       if (added.length || state.draft.status === 'complete') { try { save(state); } catch { /* not remembered */ } }
       if (added.length || state.draft.status === 'complete' || was) draw();

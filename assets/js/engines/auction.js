@@ -80,14 +80,32 @@ export function keeperInflation(B, keepers, mode = 'top') {
   const reserves = Math.max(0, N - kept.size) * minBid;
   // TotalDiscretionaryBase - KeeperDiscretionaryBase = the discretionary base of the players still to be bought
   const left = remainingPool(B, kept), room = left.reduce((a, id) => a + disc(B, id), 0);
-  const factor = room > 0 ? (totalBudget - keeperCost - reserves) / room : 1;
+  // never below 0: keepers costing more than the money left can't push prices under the minimum bid
+  const factor = room > 0 ? Math.max(0, (totalBudget - keeperCost - reserves) / room) : 1;
   const extra = (factor - 1) * room, above = left.filter(id => disc(B, id) > 0), inLeft = new Set(left);
+  const flat = flatShares(above.map(id => [id, disc(B, id)]), extra);
   const inflated = new Map();
   for (const [id] of base) {
     const d = disc(B, id);
-    inflated.set(id, kept.has(id) || !inLeft.has(id) ? 0 : mode === 'flat' ? minBid + d + (d > 0 ? extra / above.length : 0) : minBid + d * factor);
+    inflated.set(id, kept.has(id) || !inLeft.has(id) ? 0 : mode === 'flat' ? minBid + d + (flat.get(id) || 0) : minBid + d * factor);
   }
   return { factor, inflated, keeperCost, reserves, extra };
+}
+
+/** Flat mode's share of the extra dollars per player. Inflation (extra > 0): the same amount each. Deflation (extra < 0):
+ *  the same amount off each, but never more than a player has above the minimum bid; what a cheap player can't give
+ *  is spread over the rest, so the total still comes off and nobody drops under the minimum. */
+export function flatShares(items, extra) {
+  const out = new Map();
+  if (!items.length || !extra) return out;
+  if (extra > 0) { for (const [id] of items) out.set(id, extra / items.length); return out; }
+  let need = -extra, active = [...items].sort((a, b) => a[1] - b[1]);
+  while (active.length) {
+    const each = need / active.length;
+    if (active[0][1] >= each) { for (const [id] of active) out.set(id, -each); return out; }
+    const [id, d] = active.shift(); out.set(id, -d); need -= d;   // he goes to the minimum bid
+  }
+  return out;
 }
 
 /** Layer 2, live in-draft inflation (spec), recomputed after every new pick: LiveInflation = (RemainingLeagueCash -

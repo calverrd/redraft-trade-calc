@@ -111,6 +111,16 @@ So the board keeps ADP as the backbone. The model only nudges a player, at most 
   - Test: a 1.5 s response, three polls due, never more than one in flight, still six picks.
 - **A redraft league whose draft is done opens on its board**, not on the empty "Next draft" plan.
 
+## Gemini's other Phase 4 notes
+
+These three reached me only as a list, so each was checked against the code.
+
+| Note | Finding | Fix |
+| --- | --- | --- |
+| A poll still out when the tab is left (or the league re-syncs) overwrites the saved league | Real: the poll saved its copy when it came back | After the network call, a poll whose tab is gone, or whose league no longer matches the saved one (league ID or sync time), stops without saving or drawing. Test: a 1.5 s poll out when the tab is left; the saved `lastPickSeen` doesn't change (fails without the guard) |
+| ESPN `draftId: ""` stops polling | Not in this code: the ESPN adapter always sets `draftId` to `<leagueId>-<season>`, so an ESPN draft (even before it starts) is polled | None |
+| Flat-mode deflation can go under the minimum bid | Real: overpriced keepers made flat mode take the same dollars off everyone, so cheap players went under $1. Keepers costing more than all the money left could do the same in top-heavy mode | Flat deflation takes at most what each player has above the minimum and spreads the rest (`flatShares`), so the total still comes off. The keeper factor never goes below 0, so prices floor at the minimum bid. Tests: overpriced in-pool keepers (no price under $1 in either mode, totals still match), `flatShares` by hand, keepers over the whole budget (+6 checks, 62 in all) |
+
 ## Tests
 
 - **`tests/engines/check_preseason.mjs` (45 checks):**
@@ -125,7 +135,7 @@ So the board keeps ADP as the backbone. The model only nudges a player, at most 
   - Boards and tiers; the look-back result and box; RB-only view; nudge ≤ a round; K list; late filter; search; position by round.
   - The league's own lineup; keeper marked, counted and hidden.
   - No sideways scroll, no page errors.
-- **`check_draft_page.mjs`:** +5 checks (the slow poll and the redraft default), 34 in all.
+- **`check_draft_page.mjs`:** +8 checks (the slow poll, the redraft default, a stale poll after leaving the tab), 37 in all.
 - **Break tests:**
   - No cap: 6 failures.
   - Hide-kept filter removed: 2 failures.
@@ -137,12 +147,12 @@ So the board keeps ADP as the backbone. The model only nudges a player, at most 
 | phase1 | 146 |
 | phase2 | 105 |
 | phase3 | 52 |
-| phase4 | 56 |
+| phase4 | 62 |
 | keepers | 54 |
 | preseason | 45 + 19 |
 | shell | 218 |
 | stats | 30 |
-| draft page | 34 |
+| draft page | 37 |
 | preseason page | 36 |
 | syntax | 5 scripts |
 | report | 23 |

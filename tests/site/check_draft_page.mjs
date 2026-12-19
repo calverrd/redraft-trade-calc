@@ -120,7 +120,11 @@ for (const width of [1280, 390]) {
     const u = new URL(route.request().url());
     if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
     if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: TW_STUB });
-    if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''); const b = p === dPath ? draftBody() : p === pPath ? picksBody() : body[p]; return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' }); }
+    if (u.hostname === 'api.sleeper.app') {
+      const p = u.pathname.replace(/^\/v1/, '');
+      if (p === pPath && slowMs) { const ms = slowMs; inFlight++; return new Promise(res => setTimeout(res, ms)).then(() => { inFlight--; return route.fulfill({ contentType: 'application/json', body: JSON.stringify(picksBody()) }); }); }
+      const b = p === dPath ? draftBody() : p === pPath ? picksBody() : body[p]; return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' });
+    }
     return route.abort();
   });
   const page = await ctx.newPage();
@@ -128,7 +132,15 @@ for (const width of [1280, 390]) {
   await page.goto(`${BASE}#league`); await page.fill('#f-league', L); await page.click('form button[type=submit]');
   await page.waitForSelector('#view h3:text-is("League synced")');
   await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-draft-status]');
+  // a slow poll is still out when the tab is left: its (now stale) copy isn't saved when it comes back
+  const before = await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state')).draft.lastPickSeen);
+  shown = 6; slowMs = 1500;
+  await page.clock.runFor(10500); await page.waitForTimeout(100);
+  ok(inFlight === 1, 'the slow poll is out when the tab is left', String(inFlight));
   await page.goto(`${BASE}#chart`); await page.waitForSelector('#view h2');
+  await page.waitForTimeout(2500); slowMs = 0;
+  ok(inFlight === 0, 'and it came back', String(inFlight));
+  ok(await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state')).draft.lastPickSeen) === before, 'a poll still out when the tab is left doesn\'t save its stale copy', String(before));
   const reads = pickReads;
   await page.clock.runFor(10500); await page.clock.runFor(10500); await page.waitForTimeout(200);
   ok(pickReads <= reads + 1, 'leaving the Draft tab stops polling (at most the one already due)', `${reads} -> ${pickReads}`);
