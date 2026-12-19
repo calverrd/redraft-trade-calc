@@ -147,8 +147,9 @@ export function espnToState(raw, { index, now = new Date() }) {
   const matchups = [];
   for (const g of raw.schedule || []) {
     const week = num(g.matchupPeriodId);
-    // through the current week, plus the rest of the regular season's schedule (rows with no points yet)
-    if (!(week >= 1) || week > Math.max(currentWeek, 1, currentWeek > 0 ? num(sched.matchupPeriodCount) : 0)) continue;
+    // through the current week, plus the rest of the regular season's schedule (rows with no points yet); none before
+    // Week 1 (as with Sleeper)
+    if (currentWeek === 0 || !(week >= 1) || week > Math.max(currentWeek, num(sched.matchupPeriodCount))) continue;
     for (const side of [g.home, g.away]) {
       if (!side || !teamIds.has(String(side.teamId))) continue;
       const ents = (side.rosterForMatchupPeriod || side.rosterForCurrentScoringPeriod)?.entries || [];

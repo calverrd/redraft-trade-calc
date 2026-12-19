@@ -144,6 +144,13 @@ for (const width of [1280, 390]) {
   await page.click('button[aria-pressed]:text-is("Redraft")');
   ok(!(await page.textContent('section[aria-label="Side A"]')).includes('2027 1st') && !(await page.isVisible('select[aria-label="Next year\'s picks"]')), `${width}: Redraft mode hides picks`);
   await noNaN('calc redraft');
+  // changing Side A's team clears Side B (its players came from A's old team) and keeps Side A's (from B's team)
+  const countItems = side => page.locator(`section[aria-label="Side ${side}"] ul li`).count();
+  const beforeA = await countItems('A');
+  const selA = page.locator('section[aria-label="Side A"] select[aria-label="Side A team"]');
+  const other = await selA.locator('option').nth(2).getAttribute('value');
+  await selA.selectOption(other);
+  ok(await countItems('B') === 0 && await countItems('A') === beforeA && beforeA > 0, `${width}: changing Side A's team clears Side B, keeps Side A`, `${beforeA} -> ${await countItems('A')}, B ${await countItems('B')}`);
   await page.goto(`${BASE}#league`);
   await page.waitForSelector('#view h3:text-is("League synced")');
 

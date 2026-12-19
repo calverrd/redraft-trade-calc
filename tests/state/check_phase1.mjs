@@ -124,6 +124,10 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     const r2 = espnToState(raw2, { index, now: NOW });
     ok(r2.leftOut.some(x => x.id === '990003' && x.reason === 'non_fantasy') && !r2.state.teams[0].roster.includes('espn:990003') && unresolvedIds(r2.state).length === 0, 'espn: a rostered IDP is left out as non_fantasy');
   }
+  {
+    const r0 = espnToState({ ...clone(raw), scoringPeriodId: 0 }, { index, now: NOW });
+    ok(r0.state.matchups.length === 0, 'espn: before Week 1 no matchup rows are kept');
+  }
   ok(state.settings.scoring.rec === 1 && state.settings.scoring.bonus_rec_te === 0.5 && state.settings.scoring.pass_yd === 0.04, 'espn: scoring mapped, TE premium as bonus_rec_te 0.5');
   ok(warnings.some(w => /stat ids 80/.test(w)), 'espn: unmapped scoring rule reported');
   ok(state.draftType === 'auction' && state.mode === 'keeper' && state.settings.keeper.keepersPerTeam === 2, 'espn: auction keeper league');

@@ -88,9 +88,15 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219 } = {}) {
   const P = state.settings.playoffs, teams = state.teams.map(t => t.teamId);
   const sched = remainingSchedule(state), sc = teamScoring(state);
   const weeks = Object.keys(sched);
+  // status: 'final' once the regular season is over; 'preseason' before Week 1; 'no_schedule' mid-season with no
+  // remaining pairings to simulate (odds not shown); else 'simulated'
+  const final = state.currentWeek > fantasyWeeks(state.settings).regEnd;
+  const status = final ? 'final' : weeks.length ? 'simulated' : state.currentWeek === 0 ? 'preseason' : 'no_schedule';
+  if (status === 'preseason' || status === 'no_schedule')
+    return { odds: Object.fromEntries(teams.map(id => [id, { playoff: null, bye: null, avgSeed: null }])), weeksLeft: 0, sims: 0, final: false, status };
   const base = Object.fromEntries(state.teams.map(t => [t.teamId, { w: t.record.wins + t.record.ties / 2, pf: t.pf }]));
   const out = Object.fromEntries(teams.map(id => [id, { playoff: 0, bye: 0, seedSum: 0 }]));
-  const n = weeks.length ? sims : 1;   // nothing left to play: one "simulation" is the final table
+  const n = final ? 1 : sims;   // regular season over: one "simulation" (no games) is the final table
   const rnd = mulberry32(seed);
   for (let s = 0; s < n; s++) {
     const cur = Object.fromEntries(teams.map(id => [id, { w: base[id].w, pf: base[id].pf }]));
@@ -107,7 +113,7 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219 } = {}) {
     });
   }
   for (const o of Object.values(out)) { o.playoff /= n; o.bye /= n; o.avgSeed = o.seedSum / n; delete o.seedSum; }
-  return { odds: out, weeksLeft: weeks.length, sims: n, final: weeks.length === 0 };
+  return { odds: out, weeksLeft: weeks.length, sims: n, final, status };
 }
 
 /** Power rankings: each roster's best-lineup projection per remaining fantasy week, with the week-by-week matrix for

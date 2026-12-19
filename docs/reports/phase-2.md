@@ -17,9 +17,9 @@ real leagues; it runs after the push.
 | `assets/js/views/chart.js` | Trade Chart: search, position and owner filters, tiers, overall / position rank, value, 30-day trend, ROS PPG, owner. |
 | `assets/js/views/calc.js` | Trade Calc: Redraft / Keeper toggle, two sides by team, roster quick-add, next-year picks (snake) or dollars (auction), keeper surplus badges, fairness meter, lineup impact, settings. |
 | `assets/js/views/leagueDash.js` | League page below the sync box: standings (all-play, luck, playoff %, bye %, SOS), Weekly / ROS toggle (best lineup next week; power rankings + playoff weeks). |
-| `tests/engines/check_phase2.mjs` | 87 offline checks (the gate's unit tests and more). |
+| `tests/engines/check_phase2.mjs` | 90 offline checks (the gate's unit tests and more). |
 | `tests/engines/fixtures2.mjs` | Made-up projections and market values matching the made-up test league. |
-| `tests/site/check_shell.mjs` | Now 106 browser checks at 1280 and 390 wide, incl. every new view with a synced league. |
+| `tests/site/check_shell.mjs` | Now 108 browser checks at 1280 and 390 wide, incl. every new view with a synced league. |
 | `tests/state/check_live.mjs` | Live gate: Phase 2 engine checks on each real league. |
 
 ### Phase 1 code touched (needs review as part of this phase)
@@ -72,7 +72,7 @@ real leagues; it runs after the push.
 5. **Seeds** by wins then points for; division winners don't get automatic spots (said on the page).
 
 ## Checks
-- `check_phase2.mjs` 87/87; `check_phase1.mjs` 117/117; `check_shell.mjs` 106/106; syntax check passes.
+- `check_phase2.mjs` 90/90; `check_phase1.mjs` 118/118; `check_shell.mjs` 108/108; syntax check passes (after Gemini's fixes).
 - Break tests (each must fail, each did): FLEX/SF filled by slot name instead of `eligible` (1 fail); TE premium
   ignored (2); no keeper pick shift (3); K/DST replacement at 0 (2).
 - Real data (no league, 1QB and SF): 603 valued players, none NaN; FLEX starts go 9 WR / 3 RB; in SF all 12 SF
@@ -80,6 +80,18 @@ real leagues; it runs after the push.
 - Live-gate dry run on the made-up league (network stubbed): all Phase 2 checks pass.
 - Screenshots at 1280 and 390 (Tailwind built locally, since its CDN is blocked here): no sideways scroll, no
   errors.
+
+## Gemini review (Dec 19, 2026): confirmed with fixes, all fixed
+
+| Finding | Fix | Test (fails on the old code) |
+| --- | --- | --- |
+| Trade Calc: changing a side's team cleared that side's items, leaving the other side holding the old team's players | Clears the other side (whose items came from the changed team); this side's items come from the unchanged team and stay | Browser check at 1280 and 390 |
+| ESPN before Week 1 kept Week 1's rows | No matchup rows before Week 1 (as with Sleeper) | Phase 1 check |
+| Before Week 1 the standings said "Regular season over" and gave 0-0 teams seeds | Odds carry a status: `final` only once the current week is past the regular season; `preseason` and `no_schedule` show no odds and say why | 4 engine checks |
+
+Gemini couldn't check the styled layout (the browser test stubs Tailwind) or rerun the real-data check (the data files
+weren't in the bundle); both were done here with screenshots and the real files, and the live gate runs on the
+owner's leagues after the push.
 
 ## Known limits
 - Projections cover QB/RB/WR/TE; scoring rules the model has no column for (first downs, yardage bonuses...) are

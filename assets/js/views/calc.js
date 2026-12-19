@@ -52,7 +52,8 @@ export async function render(el) {
     if (teams.length) {
       const sel = h('select', { class: 'border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900 max-w-[60%]', 'aria-label': `Side ${i ? 'B' : 'A'} team` },
         teams.map(t => h('option', { value: t.teamId, selected: t.teamId === side.teamId }, `${t.name}${t.teamId === mine ? ' (you)' : ''}`)));
-      sel.addEventListener('change', () => { side.teamId = sel.value; side.items = []; draw(); });
+      // this side's items come from the OTHER team (unchanged); the other side's items came from this side's old team
+      sel.addEventListener('change', () => { side.teamId = sel.value; S.sides[1 - i].items = []; draw(); });
       head.append(sel);
     }
     card.append(head);

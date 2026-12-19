@@ -109,8 +109,10 @@ export async function renderDash(el) {
   drawToggle(); drawBody();
   box.append(
     h('h2', { class: 'text-lg font-semibold' }, 'Standings'),
-    h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, od.final
+    h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, od.status === 'final'
       ? 'Regular season over: the playoff field is set.'
+      : od.status === 'preseason' ? "The season hasn't started: playoff odds appear after Week 1."
+      : od.status === 'no_schedule' ? "The rest of the schedule isn't available, so playoff odds can't be simulated. Sync again to refresh it."
       : `Playoff odds from ${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left (each team's average score this season and the league's spread); seeds by wins, then points for. Division winners aren't given automatic spots.`),
     stTable,
     h('div', { class: 'mt-6 flex flex-wrap items-center gap-3' }, toggle, h('label', { class: 'flex items-center gap-2 text-sm' }, 'Your team', teamSel)),
