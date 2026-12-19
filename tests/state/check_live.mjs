@@ -14,9 +14,12 @@ import { syncEspn } from '../../assets/js/adapters/espn.js';
 import { buildValueTable } from '../../assets/js/engines/trade.js';
 import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../../assets/js/engines/leagueMath.js';
 import { optimalLineup } from '../../assets/js/engines/lineup.js';
+import { mispricing } from '../../assets/js/engines/mispricing.js';
+import { freeAgents, waiverBoards } from '../../assets/js/engines/waivers.js';
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
 const ROS = readJson(process.env.ROS_JSON || 'data/projections_ros.json');
 const VALUES = readJson(process.env.VALUES_JSON || 'data/values_redraft.json');
+const USAGE = readJson(process.env.USAGE_JSON || 'data/usage.json');
 
 const schema = JSON.parse(fs.readFileSync(new URL('../../assets/js/state/schema.json', import.meta.url), 'utf8'));
 const ajv = new Ajv({ allErrors: true, strict: false }).compile(schema);
@@ -74,7 +77,20 @@ function report(label, state, warnings, leftOutRaw = []) {
       ['phase 2: playoff odds add up to the playoff spots (none before Week 1 or without a schedule)', od.status === 'preseason' || od.status === 'no_schedule' ? Object.values(od.odds).every(o => o.playoff === null) : Math.abs(sumP - Math.min(state.settings.playoffs.teams, state.teams.length)) < 1e-6, `${od.status} ${sumP}`],
       ['phase 2: kickers and defenses are valued in a league that starts them (needs past weeks\' lineups)', state.currentWeek <= 1 || !state.settings.starterSlots.some(x => x.count > 0 && (x.eligible.includes('K') || x.eligible.includes('DST'))) || kd.length > 0, `${kd.length} valued`],
       ['phase 2: power rankings and lineups are numbers', pr.rows.every(r => fin(r.perWeek) && r.matrix.every(c => c.pts == null || fin(c.pts))) && lineups.every(L => fin(L.total)), '']);
-  } catch (e) { checks.push(['phase 2: engines ran', false, e.message]); }
+    // Phase 3 gate on the real league: free agents exclude every rostered and IR player; Buy / Sell sort with no NaN
+    const taken = new Set(state.teams.flatMap(tm => [...tm.roster, ...tm.ir]));
+    const fa = freeAgents(state, t);
+    const wb = state.teams.map(tm => waiverBoards({ state, table: t, usage: USAGE, teamId: tm.teamId }));
+    const listed = wb.flatMap(b => [...b.stashes.map(x => x.r.id), ...Object.values(b.streamers).flat().map(x => x.r.id), ...b.bids.map(x => x.r.id)]);
+    const ms = mispricing({ table: t, usage: USAGE, scoring: state.settings.scoring });
+    const nums = ms.scored.flatMap(x => [x.score, x.valueGap, x.rf.pred, x.ex.xppg]);
+    console.log(`   phase 3: ${fa.length} free agents, ${listed.length} waiver listings across all teams; Buy & Sell scored ${ms.scored.length} (${ms.buy.length} buy, ${ms.sell.length} sell), left off ${ms.excluded.count}; usage through week ${USAGE?.throughWeek ?? 'none'}`);
+    checks.push(
+      ['phase 3: no rostered or IR player is a free agent or listed on Waivers', fa.every(r => !taken.has(r.id)) && listed.every(id => !taken.has(id)), ''],
+      ['phase 3: Buy / Sell scores are numbers and the boards sort cleanly', !!USAGE && ms.scored.length > 0 && nums.every(Number.isFinite)
+        && ms.buy.every((x, i) => i === 0 || ms.buy[i - 1].valueGap >= x.valueGap) && ms.sell.every((x, i) => i === 0 || ms.sell[i - 1].valueGap <= x.valueGap), USAGE ? '' : 'no usage.json'],
+      ['phase 3: FAAB bids within 0-100% of the remaining budget', wb.every(b => b.bids.every(x => b.faab ? x.pct >= 0 && x.pct <= 100 && x.dollars <= b.remaining : x.pct === null)), '']);
+  } catch (e) { checks.push(['phase 2/3: engines ran', false, e.message]); }
   for (const [name, pass, why] of checks) { console.log(`   ${pass ? 'PASS' : 'FAIL'} ${name}${pass || !why ? '' : `: ${why}`}`); if (!pass) failed++; }
 }
 

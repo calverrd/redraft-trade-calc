@@ -9,12 +9,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import * as F from '../state/fixtures.mjs';
-import { rosJson, valuesJson } from '../engines/fixtures2.mjs';
+import { rosJson, valuesJson, usageJson } from '../engines/fixtures2.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
 const players = JSON.stringify(F.playersJson());
-const DATA = { '/data/projections_ros.json': JSON.stringify(rosJson()), '/data/values_redraft.json': JSON.stringify(valuesJson()) };   // made-up, matching the fixture league
+const DATA = { '/data/projections_ros.json': JSON.stringify(rosJson()), '/data/values_redraft.json': JSON.stringify(valuesJson()), '/data/usage.json': JSON.stringify(usageJson()) };   // made-up, matching the fixture league
 let failPlayers = 0;   // > 0: the next N players.json requests get a 503
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -151,6 +151,28 @@ for (const width of [1280, 390]) {
   const other = await selA.locator('option').nth(2).getAttribute('value');
   await selA.selectOption(other);
   ok(await countItems('B') === 0 && await countItems('A') === beforeA && beforeA > 0, `${width}: changing Side A's team clears Side B, keeps Side A`, `${beforeA} -> ${await countItems('A')}, B ${await countItems('B')}`);
+  // Buy & Sell
+  await page.goto(`${BASE}#buysell`);
+  await page.waitForSelector('section[aria-label="Buy Low"]');
+  ok(await page.locator('section[aria-label="Buy Low"] li').count() > 0 && await page.locator('section[aria-label="Sell High"] li').count() > 0, `${width}: Buy Low and Sell High boards have players`);
+  await page.locator('section[aria-label="Buy Low"] summary').first().click();
+  ok((await page.textContent('section[aria-label="Buy Low"]')).includes('Role Forecast'), `${width}: a card opens to its Role Forecast and expected-points breakdown`);
+  ok((await page.textContent('#view')).includes('Left off'), `${width}: players missing an input are counted`);
+  await noNaN('buysell'); await noSide('buysell');
+
+  // Waivers: nothing listed may be on a roster or IR (the gate, on the page)
+  await page.goto(`${BASE}#waivers`);
+  await page.waitForSelector('[data-fa-count]');
+  const st = JSON.parse(await page.evaluate(() => localStorage.getItem('rtc_league_state')));
+  const takenNames = new Set(st.teams.flatMap(t => [...t.roster, ...t.ir]).map(id => st.players[id]?.name).filter(Boolean));
+  const listed = await page.locator('#view td span.font-medium, #view li span.font-medium').allTextContents();
+  ok(listed.length > 10 && listed.every(n => !takenNames.has(n)), `${width}: Waivers lists only free agents (none rostered or on IR)`, listed.filter(n => takenNames.has(n)).slice(0, 3).join());
+  const teamSel = page.locator('#view select[aria-label="Your team"]');
+  await teamSel.selectOption(await teamSel.locator('option').last().getAttribute('value'));   // the weakest made-up roster
+  ok((await page.textContent('#view')).includes('Bids for your team') && /\d+% · \$\d+/.test(await page.textContent('#view')), `${width}: FAAB league shows bids as % and $`);
+  ok(await page.isVisible('section[aria-label="K streamers"]') && (await page.textContent('#view')).includes('Role Forecaster stashes'), `${width}: streamers and stashes`);
+  await noNaN('waivers'); await noSide('waivers');
+
   await page.goto(`${BASE}#league`);
   await page.waitForSelector('#view h3:text-is("League synced")');
 

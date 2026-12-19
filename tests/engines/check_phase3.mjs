@@ -1,0 +1,94 @@
+// Phase 3 gate, offline, on made-up data: node tests/engines/check_phase3.mjs
+// Free agents exclude every rostered and IR player; Buy / Sell scores are finite and sort cleanly; the Role Forecast
+// port, league scoring of box totals, expected points and the FAAB rule.
+import { roleForecast, boxPoints, expectedPpg, mispricing, ROLE_W, ROLE_W2, MIN_GAMES, BOARD_CUT, TD_FLAG } from '../../assets/js/engines/mispricing.js';
+import { freeAgents, waiverBoards, FAAB_PCT_PER_POINT } from '../../assets/js/engines/waivers.js';
+import { buildValueTable } from '../../assets/js/engines/trade.js';
+import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
+import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
+import { makeIndex } from '../../assets/js/adapters/players.js';
+import * as F from '../state/fixtures.mjs';
+import { rosJson, valuesJson, usageJson, USAGE_BOX } from './fixtures2.mjs';
+
+let pass = 0; const fails = [];
+const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${extra ? ` (${extra})` : ''}`); };
+const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
+
+// ---------- Role Forecast (port of dynasty-trade-calc UTIL_W / UTIL_W2) ----------
+{
+  const s = [70, 0.5, 0.1, 0.05, 15], l = [80, 0.6, 0.12, 0.04, 18];
+  const v1 = m => ROLE_W.RB.b0 + ROLE_W.RB.w.reduce((t, w, i) => t + w * m[i], 0);
+  const want = ROLE_W2.RB.c + ROLE_W2.RB.a * v1(l) + ROLE_W2.RB.b * v1(s);
+  const rf = roleForecast('RB', { s: { g: 10, m: s }, l4: { g: 4, m: l } });
+  ok(near(rf.pred, want) && near(rf.score, 100 * want / ROLE_W2.RB.top) && near(rf.move, 100 * (v1(l) - v1(s)) / ROLE_W.RB.top), 'Role Forecast = c + a v1(last 4) + b v1(season), 0-100 on the 99th-percentile top');
+  ok(ROLE_W.WR.w[2] === 21.65826 && ROLE_W2.TE.b === 0.7084 && ROLE_W.RB.top === 20.89, 'weights are the dynasty site\'s N59 / N60 values');
+  ok(roleForecast('QB', { s: { g: 10, m: s }, l4: { g: 4, m: l } }) === null && roleForecast('RB', { s: { g: MIN_GAMES - 1, m: s }, l4: { g: 3, m: l } }) === null && roleForecast('WR', null) === null, 'no forecast for QBs, under 4 games, or no usage');
+  ok(roleForecast('TE', { s: { g: 5, m: [0, 0, 0, 0, 0] }, l4: { g: 4, m: [0, 0, 0, 0, 0] } }).pred >= 0, 'forecast never below 0');
+}
+
+// ---------- league scoring of box totals, expected points ----------
+{
+  const box = USAGE_BOX.map(k => ({ rec: 50, cy: 600, ctd: 4, fl: 1, cfd: 30 }[k] || 0));
+  ok(near(boxPoints(box, USAGE_BOX, 'TE', { rec: 1, bonus_rec_te: 0.5, rec_yd: 0.1, rec_td: 6, fum_lost: -2 }), 50 + 25 + 60 + 24 - 2), '1.5 TEP: a TE\'s catches score rec + bonus_rec_te');
+  ok(near(boxPoints(box, USAGE_BOX, 'WR', { rec: 1, bonus_rec_te: 0.5, rec_yd: 0.1, rec_td: 6, rec_fd: 0.5 }), 50 + 60 + 24 + 15), 'a WR gets no TE bonus; first downs score when the league scores them');
+  const usage = { x: ['xfp', 'rec_x', 'ptd_x', 'int_x', 'td_x'], box: USAGE_BOX };
+  const u = { s: { g: 10, xg: 10, box, x: [150, 40, 0, 0, 5], td: 4 } };
+  const full = expectedPpg(u, usage, 'WR', { rec: 1 }), half = expectedPpg(u, usage, 'WR', { rec: 0.5 });
+  ok(near(full.xppg, 15) && near(half.xppg, (150 - 0.5 * 40) / 10), 'expected PPG: full PPR as is; half PPR takes 0.5 off each expected catch');
+  ok(full.td === 4 && full.tdx === 5, 'actual vs expected TDs');
+  const q = expectedPpg({ s: { g: 10, xg: 10, box, x: [200, 0, 15, 6, 20], td: 20 } }, usage, 'QB', { pass_td: 6, pass_int: -1 });
+  ok(near(q.xppg, (200 + 2 * 15 + 1 * 6) / 10), 'expected PPG: a 6-point pass TD and -1 INT league moves a QB\'s xFP');
+  ok(expectedPpg({ s: { g: 3, xg: 0, box, x: [0, 0, 0, 0, 0], td: 0 } }, usage, 'WR', { rec: 1 }) === null, 'no expected points: null, not NaN');
+}
+
+// ---------- the fixture league ----------
+const index = makeIndex(F.playersJson());
+const { state } = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: new Date('2026-12-18T12:00:00Z') });
+const table = buildValueTable({ ros: rosJson(), values: valuesJson(), names: id => index.player(id), settings: state.settings, state });
+const usage = usageJson();
+{
+  // GATE: free agents exclude every rostered and IR player
+  const fa = freeAgents(state, table), faIds = new Set(fa.map(r => r.id));
+  const taken = state.teams.flatMap(t => [...t.roster, ...t.ir]);
+  const ir = state.teams.flatMap(t => t.ir);
+  ok(ir.length > 0 && taken.length > 0, 'the fixture league has rostered and IR players');
+  ok(taken.every(id => !faIds.has(id)), 'GATE: no rostered or IR player is a free agent', taken.filter(id => faIds.has(id)).slice(0, 3).join());
+  ok(table.rows.filter(r => !taken.includes(r.id)).length === fa.length, 'every other player in the table is a free agent');
+  const weakest = state.teams.at(-1).teamId;   // the made-up league's weakest roster: free agents can help it
+  const b = waiverBoards({ state, table, usage, teamId: weakest });
+  ok(b.bids.length > 0, 'the weakest team gets bids', String(b.bids.length));
+  const listed = [...b.stashes.map(x => x.r.id), ...Object.values(b.streamers).flat().map(x => x.r.id), ...b.bids.map(x => x.r.id)];
+  ok(listed.length > 0 && listed.every(id => !taken.includes(id)), 'GATE: stashes, streamers and bids list free agents only');
+  ok(b.bids.every((x, i) => i === 0 || b.bids[i - 1].gain >= x.gain) && b.bids.every(x => Number.isFinite(x.gain) && x.gain > 0), 'bids sorted by lineup gain, all positive numbers');
+  ok(b.faab && b.bids.every(x => x.pct >= 0 && x.pct <= 100 && x.dollars <= b.remaining && near(x.pct, Math.min(100, Math.round(x.perWeek * FAAB_PCT_PER_POINT)))), 'FAAB bid = 4% per point a week, 0-100%, never above the remaining budget');
+  ok(Object.values(b.streamers).every(l => l.every((x, i) => i === 0 || l[i - 1].next >= x.next)), 'streamers sorted by next week\'s projection');
+  ok(b.stashes.every(x => ['RB', 'WR', 'TE'].includes(x.r.pos) && Number.isFinite(x.rf.pred)), 'stashes are RB / WR / TE with a Role Forecast');
+  const rolling = { ...state, settings: { ...state.settings, waivers: { type: 'rolling', budget: 0 } } };
+  const br = waiverBoards({ state: rolling, table, usage, teamId: weakest });
+  ok(!br.faab && br.bids.length > 0 && br.bids.every((x, i) => x.pct === null && x.priority === i + 1), 'rolling waivers: a claim order instead of FAAB');
+  ok(waiverBoards({ state, table, usage: null, teamId: state.teams[0].teamId }).stashes.length === 0, 'no usage file: no stashes, no error');
+}
+{
+  // GATE: Buy / Sell scores sort cleanly with zero NaN
+  const res = mispricing({ table, usage, scoring: state.settings.scoring });
+  ok(res.scored.length > 50, `scored ${res.scored.length} players`);
+  const nums = res.scored.flatMap(x => [x.score, x.pMarket, x.pProd, x.implied, x.valueGap, x.rf.pred, x.ex.xppg]);
+  ok(nums.every(Number.isFinite), 'GATE: every score and input is a finite number (no NaN)');
+  ok(res.buy.length > 0 && res.sell.length > 0, 'both boards have players');
+  ok(res.buy.every((x, i) => x.score >= BOARD_CUT && (i === 0 || res.buy[i - 1].valueGap >= x.valueGap)), 'GATE: Buy Low sorted by value gap, all 10+ points under their production');
+  ok(res.sell.every((x, i) => x.score <= -BOARD_CUT && (i === 0 || res.sell[i - 1].valueGap <= x.valueGap)), 'GATE: Sell High sorted by value gap, all 10+ points over their production');
+  ok(res.scored.every(x => x.score >= -100 && x.score <= 100 && x.pMarket >= 0 && x.pMarket <= 100), 'scores within -100..100');
+  ok(res.excluded.why['QB (no Role Forecast)'] > 0 && res.excluded.why['no usage this season'] > 0 && res.excluded.why[`fewer than ${MIN_GAMES} games`] > 0, 'players missing an input are left off and counted by reason', JSON.stringify(res.excluded.why));
+  ok(!res.scored.some(x => x.row.pos === 'QB' || x.row.pos === 'K'), 'no QB or K on the boards');
+  const infl = res.scored.find(x => x.ex.td - x.ex.tdx >= TD_FLAG), unl = res.scored.find(x => x.ex.td - x.ex.tdx <= -TD_FLAG);
+  ok(infl && infl.flags.some(f => /TD-inflated/.test(f.text)) && unl && unl.flags.some(f => /TD-unlucky/.test(f.text)), 'TD regression flags both ways');
+  ok(res.scored.some(x => x.flags.some(f => /role rising/.test(f.text))) && res.scored.some(x => x.flags.some(f => /role shrinking/.test(f.text))), 'role rising and shrinking flags');
+  const none = mispricing({ table, usage: null, scoring: state.settings.scoring });
+  ok(none.scored.length === 0 && none.buy.length === 0, 'no usage file: empty boards, no error');
+  const def = mispricing({ table: buildValueTable({ ros: rosJson(), values: valuesJson(), names: id => index.player(id), settings: DEFAULT_SETTINGS }), usage, scoring: DEFAULT_SETTINGS.scoring });
+  ok(def.scored.every(x => Number.isFinite(x.score)), 'no league synced: default scoring, still no NaN');
+}
+
+console.log(fails.length ? `FAILED:\n${fails.map(f => `  ${f}`).join('\n')}` : '');
+console.log(`${pass} passed, ${fails.length} failed`);
+process.exit(fails.length ? 1 : 0);

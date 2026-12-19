@@ -1,4 +1,5 @@
-# Builds data/players.json and data/values_redraft.json and commits them, once a day and by hand.
+# Builds data/players.json, data/values_redraft.json, data/projections_ros.json and data/usage.json and commits them,
+# once a day and by hand.
 # Daily because Sleeper asks for its player list to be fetched at most once a day, and FantasyCalc's terms want each
 # query refreshed at most every 3 hours (fantasycalc.com/terms-of-usage). 09:17 UTC = 3:17 am Central (4:17 am
 # during daylight time): after the night's roster moves, before anyone checks in the morning, and off the top of the
@@ -14,7 +15,7 @@ concurrency: { group: data-commit, cancel-in-progress: false }
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -27,6 +28,15 @@ jobs:
           cp data/projections_ros.json /tmp/ros_prev.json 2>/dev/null || true
           python3 scripts/proj/build_ros.py data/projections_ros.json
           if [ -f data/projections_ros.json ]; then python3 tests/proj/check_ros_output.py data/projections_ros.json || { cp /tmp/ros_prev.json data/projections_ros.json 2>/dev/null || git checkout -- data/projections_ros.json 2>/dev/null || rm -f data/projections_ros.json; exit 1; }; fi
+      - name: Season usage for Buy & Sell and Waivers (scripts/build_stats.py, copied from dynasty-trade-calc, then build_usage.py)
+        # the current season only; a failed build keeps yesterday's usage.json (build_usage.py writes nothing on a bad result)
+        if: success() || failure()
+        run: |
+          pip install -q pandas
+          SEASON=$(python3 -c "from datetime import date; d = date.today(); print(d.year if d.month >= 8 else d.year - 1)")
+          FETCH_FIRST=$SEASON python3 scripts/fetch_nflverse.py /tmp/nflverse_raw
+          STATS_FIRST=$SEASON python3 scripts/build_stats.py /tmp/nflverse_raw /tmp/stats
+          python3 scripts/build_usage.py /tmp/stats/$SEASON.json data/usage.json
       - name: Commit
         # also after a partial failure: the builder writes each file only if its own download passed, so whatever
         # was rebuilt is good to commit, while the run still shows red for the part that failed
@@ -36,6 +46,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/players.json data/values_redraft.json
           git add data/projections_ros.json 2>/dev/null || true
+          git add data/usage.json 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Data: players.json and values_redraft.json"
           git pull --rebase -q origin main   # a push made during the run would otherwise reject this one
           git push

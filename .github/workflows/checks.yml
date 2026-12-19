@@ -18,6 +18,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node tests/state/check_phase1.mjs
       - run: node tests/engines/check_phase2.mjs
+      - run: node tests/engines/check_phase3.mjs
       - run: node tests/site/check_shell.mjs
       - run: node tests/site/check_syntax.mjs .
       - run: pip install numpy pandas scikit-learn

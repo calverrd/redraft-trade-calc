@@ -1,0 +1,78 @@
+# Phase 3 change report: Buy & Sell, Waiver Wire
+
+Status: built and committed locally Dec 19, 2026; **not pushed** (waiting for the Gemini pass and the owner's OK).
+Gate (CLAUDE.md §5): the free-agent filter excludes every rostered (and IR) player in synced Sleeper / ESPN leagues;
+Buy / Sell scores sort cleanly with zero NaN. Both pass offline (engine tests and the browser), and the live gate now
+checks both on the owner's real leagues (runs after the push).
+
+## What was built
+
+| File | What it does |
+| --- | --- |
+| `scripts/fetch_nflverse.py`, `scripts/build_stats.py` | Copied from dynasty-trade-calc (commit e9be521). Changes: current season only (`FETCH_FIRST`, `STATS_FIRST`), no draft-picks file. Same logic otherwise: snap counts via PFR ids, snap-only games added, special-teams-only rows dropped, ffopportunity expected points and expected TDs, play-by-play fumbles. |
+| `scripts/build_usage.py` | New: the season stats file -> `data/usage.json` (606 players through week 15, 196 KB): Role Forecast inputs (season and last 4), box-score totals, expected points and expected vs actual TDs. Writes nothing below 300 players. |
+| `assets/js/engines/mispricing.js` | Role Forecast (ported), league scoring of box totals, expected PPG in league scoring, the Redraft Mispricing Score and the two boards. |
+| `assets/js/engines/waivers.js` | Free agents, stashes, streamers, bids (FAAB % or claim order). |
+| `assets/js/views/buysell.js`, `views/waivers.js` | The two tabs. |
+| `.github/workflows/build-data.yml` | Builds `data/usage.json` daily (failed build keeps yesterday's file). |
+| `tests/engines/check_phase3.mjs` | 33 offline checks (the gate and more); `tests/proj/test_build_usage.py` 10 checks. |
+| `tests/site/check_shell.mjs` | 128 browser checks, incl. both tabs with a synced league and the gate on the page. |
+| `tests/state/check_live.mjs` | Live gate: Phase 3 checks on each real league. |
+
+## Reused from dynasty-trade-calc (read-only)
+- **Role Forecast** (index.html `UTIL_W` / `UTIL_W2`; its NUMBERS.md N59 / N60, METHODS.md §3): next-4-games PPR PPG
+  from snap %, rush share, target share, air-yard share and PPG, last 4 games and season blended. Tested there held
+  out by season (misses RB 3.39, WR 3.16, TE 2.45 PPG; beats xFP/G at every position). **Port check:** run on the
+  dynasty site's own 2026 stats file, the dynasty page's functions (extracted from its index.html) and this port
+  agree on all 435 RB / WR / TE within 0.0016 PPG (rounding).
+- **Expected points in league scoring** (its `xfpLeague`): ffopportunity xFP moved to the league's catch, TE-premium,
+  pass-TD and INT values; compared with actual points on the same partial scoring.
+- **Box-score scoring map** (its `STATS_LINEAR`), the role-riser cut (8 points on the 0-100 scale, its Weekly Report).
+
+## The Redraft Mispricing Score
+Per position (RB / WR / TE): production percentile = the average of his percentiles on rest-of-season PPG (league
+scoring), the Role Forecast and expected PPG (league scoring); score = production percentile - market percentile
+(FantasyCalc redraft). Boards: a gap of 10+ points, **ordered by value**: the market value of a player at his
+production percentile minus his own. Found on real data: ordered by the raw percentile gap, the Buy board led with
+players worth almost nothing on the market (Cade Otton, market 14); ordered by value it leads with Jakobi Meyers and
+Chris Olave (both TD-unlucky), and Sell with Saquon Barkley, Tee Higgins and Christian Watson (TD-inflated).
+Flags: TD-inflated / unlucky (2+ TDs off expected), over / under-producing opportunity (2+ PPG off expected), role
+rising / shrinking. QBs are left off (no Role Forecast) and counted with every other excluded player.
+**Not backtested**: equal weights, a ranking rule. A backtest would need past market values (the dynasty repo has
+fc-history.json) and is the obvious next lab.
+
+## Hand-set numbers (CLAUDE.md §0)
+
+| Number | Where | Source |
+| --- | --- | --- |
+| Role Forecast weights | `ROLE_W`, `ROLE_W2` | Dynasty site N59 / N60 (fitted there; N59 not exactly reproducible there, R33). |
+| Min games 4 | `MIN_GAMES` | The forecast's last-4-games read needs 4. |
+| Role move 8 | `ROLE_MOVE` | Dynasty site's role-riser cut. |
+| TD flag 2, opportunity flag 2 PPG | `TD_FLAG`, `OPP_FLAG` | Judgement, not fitted. |
+| Board cut 10 points, 25 per board | `BOARD_CUT`, `BOARD_SIZE` | Judgement; display. |
+| Equal weights on the 3 production reads | `mispricing` | Judgement (not backtested). |
+| FAAB 4% of remaining per point a week, cap 100% | `FAAB_PCT_PER_POINT` | Judgement: a weekly starter-level upgrade (8-12 pts) = about a third of the budget. Not fitted. |
+| 15 stashes, 5 streamers per position, 15 bids | `waivers.js` | Display. |
+| usage.json minimum 300 players | `build_usage.py` | Sanity floor (a week has ~450 with Sleeper ids). |
+
+## Checks
+- `check_phase3.mjs` 33/33; `test_build_usage.py` 10/10; `check_phase2.mjs` 90/90; `check_phase1.mjs` 129/129;
+  `check_shell.mjs` 128/128.
+- Break tests (each must fail, each did): IR left out of the free-agent filter (3 fails); Buy board order flipped (1);
+  Role Forecast blend weights swapped (1); TE premium dropped from box scoring (1).
+- Found by the tests: the made-up league gave Team 1 no bids (its roster is the best), so the bid checks had passed
+  on an empty list; tests now use the weakest team and require bids. The made-up data had no mispricing at all, so
+  the Buy board was empty; some made-up players now break out in both projections and usage.
+- Real data (default 12-team PPR): 157 players scored, 33 left off (31 QBs, 1 no usage, 1 under 4 games), no NaN.
+- Live-gate dry run on the made-up league: Phase 3 checks pass.
+- Screenshots at 1280 and 390 (Tailwind built locally): no sideways scroll, no errors.
+
+## Known limits
+- **K / DST streamers** come from the league's own starts, so free-agent kickers and defenses (rarely started) are
+  often missing. The dynasty site's K / DST streaming model (`scripts/proj/build_streamers.py`, seed copy here,
+  not wired) is the fix: next step.
+- Weekly streamers use the ROS model's per-game rate for next week (no matchup).
+- Expected points can trail box scores by a day (ffopportunity publishes after the games); those games are left out
+  of expected PPG.
+- The ESPN past-week fix (kickers / defenses in ESPN leagues) is committed separately and confirmed by Gemini; it
+  isn't pushed yet either.

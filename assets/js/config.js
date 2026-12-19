@@ -5,3 +5,4 @@ export const ESPN_WORKER_URL = '';
 export const PLAYERS_URL = './data/players.json';
 export const ROS_URL = './data/projections_ros.json';
 export const VALUES_URL = './data/values_redraft.json';
+export const USAGE_URL = './data/usage.json';

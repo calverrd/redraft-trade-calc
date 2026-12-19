@@ -5,7 +5,7 @@ import { loadIndex } from './adapters/players.js';
 import { load } from './state/leagueState.js';
 import { buildValueTable } from './engines/trade.js';
 import { DEFAULT_SETTINGS } from './engines/vorp.js';
-import { PLAYERS_URL, ROS_URL, VALUES_URL } from './config.js';
+import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL } from './config.js';
 
 const cache = {};
 function once(key, f) { return (cache[key] ||= f().catch(e => { delete cache[key]; throw e; })); }
@@ -16,6 +16,9 @@ export const playersIndex = () => once('players', () => loadIndex(PLAYERS_URL));
 const optional = (key, url) => once(key, () => json(url).catch(() => null));
 
 let tableKey = '', tableVal = null;
+/** Season usage (Buy & Sell, Waivers); null when it isn't there. */
+export const getUsage = () => optional('usage', USAGE_URL);
+
 /** {state|null, settings, table, ros, values, index}. */
 export async function getModel() {
   const [index, ros, values] = await Promise.all([playersIndex(), optional('ros', ROS_URL), optional('values', VALUES_URL)]);

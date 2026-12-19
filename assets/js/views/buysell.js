@@ -1,0 +1,66 @@
+// Buy & Sell: Buy Low / Sell High boards from the Redraft Mispricing Score (engines/mispricing.js), each card with an
+// expandable Role Forecast and expected-points breakdown.
+import { h } from './dom.js';
+import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js';
+import { mispricing, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js';
+
+export async function render(el) {
+  el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Buy & Sell'));
+  const status = h('p', { class: 'text-sm text-slate-500 dark:text-slate-400', role: 'status' }, 'Loading…');
+  el.append(status);
+  let m, usage;
+  try { [m, usage] = await Promise.all([getModel(), getUsage()]); } catch (e) { status.textContent = `Couldn't load the player data (${e.message}). Try again in a moment.`; status.className = 'text-sm text-red-600'; return; }
+  status.remove();
+  if (!usage) { el.append(h('p', { class: 'text-sm' }, "This season's usage data isn't available yet, so the boards can't be built.")); return; }
+  const { state, settings, table } = m;
+  const res = mispricing({ table, usage, scoring: settings.scoring });
+  const mine = myTeam(state);
+  let filter = 'all';
+
+  el.append(h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' },
+    `Players whose trade market (FantasyCalc redraft) disagrees with their production: rest-of-season points, the Role Forecast and expected points, ranked against their position${state ? ', in your league\'s scoring' : ''}. Usage through week ${usage.throughWeek}.`));
+  const sel = state ? h('select', { class: 'mt-3 border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900', 'aria-label': 'Whose players' },
+    h('option', { value: 'all' }, 'All players'), h('option', { value: 'mine' }, 'My team'), h('option', { value: 'others' }, 'Other teams'), h('option', { value: 'fa' }, 'Free agents')) : null;
+  const boards = h('div', { class: 'mt-4 grid gap-4 md:grid-cols-2' });
+
+  const keep = x => filter === 'all' || (filter === 'mine' && x.row.owner === mine) || (filter === 'others' && x.row.owner && x.row.owner !== mine) || (filter === 'fa' && !x.row.owner);
+  function card(x, kind) {
+    const r = x.row;
+    const flags = x.flags.filter(f => f.kind === kind);
+    return h('li', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2' },
+      h('details', {},
+        h('summary', { class: 'cursor-pointer list-none' },
+          h('div', { class: 'flex items-baseline justify-between gap-2' },
+            h('span', { class: 'font-medium' }, `${r.name} `, h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${r.pos}${r.posRank} · ${r.nflTeam || 'FA'}${state ? ` · ${r.owner ? teamName(state, r.owner) : 'free agent'}` : ''}`)),
+            h('span', { class: `tabular-nums text-sm font-semibold ${kind === 'buy' ? 'text-emerald-600' : 'text-red-600'}`, title: 'Production percentile minus market percentile, at his position' }, `${x.score > 0 ? '+' : ''}${fmt(x.score)}`)),
+          flags.length ? h('ul', { class: 'mt-1 text-xs text-slate-600 dark:text-slate-300 list-disc pl-4' }, flags.map(f => h('li', {}, f.text))) : null),
+        h('dl', { class: 'mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs' },
+          [['Market value', `${fmt(x.market)} (${fmt(x.pMarket)} pct)`],
+            ['Production pct', fmt(x.pProd)],
+            ['Produces like', `a ${fmt(x.implied)} player (${x.valueGap >= 0 ? '+' : ''}${fmt(x.valueGap)})`],
+            ['ROS PPG', fmt(x.ros, 1)],
+            ['Role Forecast', `${fmt(x.rf.pred, 1)} PPR PPG (${fmt(x.rf.score)}/100)`],
+            ['Role, last 4 vs season', `${x.rf.move >= 0 ? '+' : ''}${fmt(x.rf.move)} pts`],
+            ['Expected PPG', `${fmt(x.ex.xppg, 1)} vs ${fmt(x.ex.par, 1)} actual`],
+            ['TDs', `${x.ex.td} on ${fmt(x.ex.tdx, 1)} expected`],
+            ['Games', String(x.u.s.g)]].flatMap(([k, v]) => [h('dt', { class: 'text-slate-500 dark:text-slate-400' }, k), h('dd', { class: 'tabular-nums' }, v)]))));
+  }
+  function draw() {
+    const buy = res.buy.filter(keep), sell = res.sell.filter(keep);
+    const board = (title, list, kind, empty) => h('section', { 'aria-label': title },
+      h('h3', { class: 'font-semibold mb-2' }, title),
+      list.length ? h('ol', { class: 'space-y-2' }, list.map(x => card(x, kind))) : h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, empty));
+    boards.replaceChildren(
+      board('Buy Low', buy, 'buy', 'No buy-low players here.'),
+      board('Sell High', sell, 'sell', 'No sell-high players here.'));
+  }
+  sel?.addEventListener('change', () => { filter = sel.value; draw(); });
+  const ex = res.excluded;
+  el.append(sel || h('span'), boards,
+    h('ul', { class: 'mt-4 text-xs text-slate-500 dark:text-slate-400 list-disc pl-5 space-y-0.5' },
+      h('li', {}, `Score = his production percentile (the average of rest-of-season PPG, the Role Forecast and expected PPG) minus his market percentile, among ${res.scored.length} RBs, WRs and TEs. Boards show gaps of ${BOARD_CUT}+ points, ordered by value: the market value of a player at his production percentile minus his own. A ranking rule with equal weights, not a backtested forecast.`),
+      h('li', {}, `Role Forecast: the dynasty calculator's tested forecast of the next 4 games' PPR points from snap, rush, target and air-yard shares and PPG (held out: misses of RB 3.4, WR 3.2, TE 2.5 PPG). "Role rising / shrinking" = last 4 games ${ROLE_MOVE}+ points off his season on its 0-100 scale.`),
+      h('li', {}, 'Expected PPG: ffopportunity expected points, moved to your catch, TE-premium, pass-TD and interception values; compared with actual points on the same scoring. TD flags: 2+ touchdowns off expected.'),
+      ex.count ? h('li', {}, `Left off (${ex.count}): ${Object.entries(ex.why).map(([k, n]) => `${k} ${n}`).join(', ')}. QBs have no Role Forecast.`) : null));
+  draw();
+}

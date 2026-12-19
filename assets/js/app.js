@@ -2,14 +2,16 @@
 import * as league from './views/league.js';
 import * as calc from './views/calc.js';
 import * as chart from './views/chart.js';
+import * as buysell from './views/buysell.js';
+import * as waivers from './views/waivers.js';
 import { placeholder } from './views/placeholder.js';
 
 const TABS = {
   league: el => league.render(el),
   calc: el => calc.render(el),
   chart: el => chart.render(el),
-  buysell: el => placeholder(el, 'Buy & Sell', 'Phase 3', 'Buy Low / Sell High boards from role, expected points and touchdown regression.'),
-  waivers: el => placeholder(el, 'Waivers', 'Phase 3', 'League free agents: stashes, weekly streamers and FAAB suggestions.'),
+  buysell: el => buysell.render(el),
+  waivers: el => waivers.render(el),
   draft: el => placeholder(el, 'Live Draft', 'Phase 4', 'Snake best-available board and auction pricing with live inflation.'),
   preseason: el => placeholder(el, 'Pre-Season', 'Phase 4', 'League-custom draft rankings, sleepers, breakouts and busts.')
 };
