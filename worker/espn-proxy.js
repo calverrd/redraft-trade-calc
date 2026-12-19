@@ -7,7 +7,7 @@
 // Worker refuses everything.
 
 const ESPN = 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons';
-const OK_VIEWS = new Set(['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail']);
+const OK_VIEWS = new Set(['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail', 'mMatchupScore', 'mScoreboard']);
 
 export default {
   async fetch(request, env) {
@@ -24,7 +24,10 @@ export default {
     const views = (Array.isArray(b.views) ? b.views : []).filter(v => OK_VIEWS.has(v));
     if (!/^\d{1,12}$/.test(leagueId) || !/^20\d\d$/.test(season) || !views.length) return new Response('bad request', { status: 400, headers: cors });
 
-    const url = `${ESPN}/${season}/segments/0/leagues/${leagueId}?` + views.map(v => `view=${v}`).join('&');
+    // optional: one scoring week (a past week's lineups), 1-25
+    const sp = b.scoringPeriodId == null ? '' : String(b.scoringPeriodId);
+    if (sp && !/^([1-9]|1\d|2[0-5])$/.test(sp)) return new Response('bad request', { status: 400, headers: cors });
+    const url = `${ESPN}/${season}/segments/0/leagues/${leagueId}?` + views.map(v => `view=${v}`).join('&') + (sp ? `&scoringPeriodId=${sp}` : '');
     const headers = { accept: 'application/json' };
     const s2 = typeof b.espn_s2 === 'string' ? b.espn_s2 : '', swid = typeof b.swid === 'string' ? b.swid : '';
     // cookie values can't carry ; or line breaks into the header

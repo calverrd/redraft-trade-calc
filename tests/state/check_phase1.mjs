@@ -128,6 +128,21 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     const r0 = espnToState({ ...clone(raw), scoringPeriodId: 0 }, { index, now: NOW });
     ok(r0.state.matchups.length === 0, 'espn: before Week 1 no matchup rows are kept');
   }
+  {
+    // ESPN's main read only carries the current week's lineups; past weeks come from their own reads
+    const bare = clone(raw);
+    for (const g of bare.schedule) for (const side of [g.home, g.away]) if (side && g.matchupPeriodId < 14) delete side.rosterForMatchupPeriod;
+    const without = espnToState(clone(bare), { index, now: NOW }).state;
+    ok(without.matchups.filter(m => m.week < 14).every(m => m.starters.length === 0), 'espn: without the week reads, past weeks have no lineups (the gap)');
+    const weeks = {};
+    for (const g of raw.schedule) if (g.matchupPeriodId < 14) (weeks[g.matchupPeriodId] ||= { schedule: [] }).schedule.push({ id: g.id, matchupPeriodId: g.matchupPeriodId,
+      home: { teamId: g.home.teamId, rosterForCurrentScoringPeriod: g.home.rosterForMatchupPeriod }, away: g.away && { teamId: g.away.teamId, rosterForCurrentScoringPeriod: g.away.rosterForMatchupPeriod } });
+    const withW = espnToState(clone(bare), { index, now: NOW, weeks }).state;
+    ok(withW.matchups.filter(m => m.week < 14).every(m => m.starters.length === 8 && m.starterPoints.length === 8) && JSON.stringify(withW.matchups) === JSON.stringify(state.matchups), 'espn: past weeks\' lineups filled from their own reads, same as a full read');
+    ok(withW.matchups.some(m => m.starters.some(id => withW.players[id]?.pos === 'K' || withW.players[id]?.pos === 'DST')), 'espn: past weeks\' kickers and defenses are now in the lineups');
+    const sp = await syncEspn(F.ESPN_LEAGUE, 2026, { index, now: NOW, fetchFn: async url => (url.endsWith('scoringPeriodId=5') ? { ok: false, status: 500 } : { ok: true, status: 200, json: async () => (url.includes('scoringPeriodId') ? weeks[Number(url.split('=').pop())] : bare) }) });
+    ok(sp.warnings.some(w => /Week\(s\) 5 couldn't be read/.test(w)) && sp.state.matchups.filter(m => m.week === 5).every(m => m.starters.length === 0) && sp.state.matchups.filter(m => m.week === 6).every(m => m.starters.length === 8), 'espn: a past week that fails is named in the warnings; the others fill in');
+  }
   ok(state.settings.scoring.rec === 1 && state.settings.scoring.bonus_rec_te === 0.5 && state.settings.scoring.pass_yd === 0.04, 'espn: scoring mapped, TE premium as bonus_rec_te 0.5');
   ok(warnings.some(w => /stat ids 80/.test(w)), 'espn: unmapped scoring rule reported');
   ok(state.draftType === 'auction' && state.mode === 'keeper' && state.settings.keeper.keepersPerTeam === 2, 'espn: auction keeper league');
@@ -151,7 +166,8 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   const calls = [];
   const fetchFn = async (url, opts) => { calls.push({ url, opts }); return { ok: true, status: 200, json: async () => F.espnRaw() }; };
   const { state } = await syncEspn(F.ESPN_LEAGUE, 2026, { index, creds: { espn_s2: S2, swid: SWID }, workerUrl: 'https://proxy.example.workers.dev', fetchFn, now: NOW });
-  ok(calls.length === 1 && calls[0].url === 'https://proxy.example.workers.dev' && calls[0].opts.method === 'POST', 'private ESPN: one request, to the Worker');
+  ok(calls.length === 14 && calls.every(c => c.url === 'https://proxy.example.workers.dev' && c.opts.method === 'POST'), 'private ESPN: the league plus 13 past weeks, every request to the Worker');
+  ok(calls.slice(1).every((c, i) => JSON.parse(c.opts.body).scoringPeriodId === i + 1 && JSON.parse(c.opts.body).views.join() === 'mMatchupScore,mScoreboard'), 'private ESPN: past weeks asked for one scoring week each');
   const sent = JSON.parse(calls[0].opts.body);
   ok(sent.espn_s2 === S2 && sent.swid === SWID && sent.views.length === 5, 'private ESPN: cookies go only in the Worker request body');
   const store = F.memoryStorage();
@@ -167,7 +183,7 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   // public league: direct GET, no cookies anywhere
   const pub = [];
   await syncEspn(F.ESPN_LEAGUE, 2026, { index, fetchFn: async (url, opts) => { pub.push({ url, opts }); return { ok: true, status: 200, json: async () => F.espnRaw() }; } });
-  ok(pub.length === 1 && pub[0].url.startsWith('https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/9000001?view=mSettings') && !pub[0].opts, 'public ESPN: direct GET with the five views, no options');
+  ok(pub.length === 14 && pub.slice(1).every((c, i) => c.url.endsWith(`view=mMatchupScore&view=mScoreboard&scoringPeriodId=${i + 1}`) && !c.opts) && pub[0].url.startsWith('https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/9000001?view=mSettings') && !pub[0].opts, 'public ESPN: direct GET with the five views, then one GET per past week, no options');
   let e401 = '';
   try { await syncEspn(F.ESPN_LEAGUE, 2026, { index, fetchFn: async () => ({ ok: false, status: 401 }) }); } catch (e) { e401 = e.message; }
   ok(/private/.test(e401), 'public ESPN: a 401 says the league is private');
@@ -234,7 +250,10 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(r.status === 403, 'worker: with ALLOWED_ORIGIN unset, everything is refused (fails closed)');
   r = await worker.fetch(req({ leagueId: '123', season: 2026, views: ['mSettings'] }, null), env);
   ok(r.status === 403, 'worker: a request with no Origin header is refused');
-  ok(seen.length === 1, 'worker: refused requests never reach ESPN');
+  r = await worker.fetch(req({ leagueId: '123', season: 2026, views: ['mMatchupScore', 'mScoreboard'], scoringPeriodId: 7 }), env);
+  ok(r.status === 200 && seen.at(-1).url.endsWith('view=mMatchupScore&view=mScoreboard&scoringPeriodId=7'), 'worker: forwards one past week (scoringPeriodId)');
+  for (const bad of [0, 26, '7&x=1', -1, 1.5]) { const before = seen.length; r = await worker.fetch(req({ leagueId: '123', season: 2026, views: ['mScoreboard'], scoringPeriodId: bad }), env); ok(r.status === 400 && seen.length === before, `worker: refuses scoringPeriodId ${JSON.stringify(bad)}`); }
+  ok(seen.length === 2, 'worker: refused requests never reach ESPN');
   globalThis.fetch = realFetch;
   const src = fs.readFileSync(`${ROOT}/worker/espn-proxy.js`, 'utf8');
   ok(!/console\.|\.put\(|caches\./.test(src), 'worker: no logging, storage or cache calls in the source');

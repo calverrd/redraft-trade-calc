@@ -11,8 +11,12 @@ import { playoffByes } from './sleeper.js';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];
-export const espnUrl = (leagueId, season) =>
-  `${HOST}/apis/v3/games/ffl/seasons/${season}/segments/0/leagues/${leagueId}?` + VIEWS.map(v => `view=${v}`).join('&');
+// One past week's lineups and points: the same request espn-api makes for a week's box scores (scoringPeriodId = the
+// week; each matchup side then carries rosterForCurrentScoringPeriod with that week's starters and their points).
+export const WEEK_VIEWS = ['mMatchupScore', 'mScoreboard'];
+export const espnUrl = (leagueId, season, views = VIEWS, scoringPeriodId = null) =>
+  `${HOST}/apis/v3/games/ffl/seasons/${season}/segments/0/leagues/${leagueId}?` + views.map(v => `view=${v}`).join('&') +
+  (scoringPeriodId ? `&scoringPeriodId=${scoringPeriodId}` : '');
 
 // ESPN lineup slot ids -> LeagueState starter slots (espn-api's POSITION_MAP). 20 = bench, 21 = IR.
 const SLOT_MAP = {
@@ -43,7 +47,7 @@ export function hashMemberId(guid) {
 }
 
 /** Fetch the raw league JSON. creds = { espn_s2, swid } for a private league, else omitted. */
-export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn = globalThis.fetch } = {}) {
+export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn = globalThis.fetch, views = VIEWS, scoringPeriodId = null } = {}) {
   const id = String(leagueId).trim();
   if (!/^\d+$/.test(id)) throw new Error('An ESPN league ID is all digits.');
   const viaWorker = async body => {
@@ -55,18 +59,18 @@ export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetc
     return r.json();
   };
   if (creds && (creds.espn_s2 || creds.swid)) {
-    return viaWorker({ leagueId: id, season, views: VIEWS, espn_s2: creds.espn_s2, swid: creds.swid });
+    return viaWorker({ leagueId: id, season, views, scoringPeriodId, espn_s2: creds.espn_s2, swid: creds.swid });
   }
   let r;
-  try { r = await fetchFn(espnUrl(id, season)); }
-  catch (e) { return viaWorker({ leagueId: id, season, views: VIEWS }); }   // a browser block (CORS): same request through the proxy, no cookies
+  try { r = await fetchFn(espnUrl(id, season, views, scoringPeriodId)); }
+  catch (e) { return viaWorker({ leagueId: id, season, views, scoringPeriodId }); }   // a browser block (CORS): same request through the proxy, no cookies
   if (r.status === 401 || r.status === 403) throw new Error('This ESPN league is private. Add its espn_s2 and SWID cookies to sync it.');
   if (!r.ok) throw new Error(`ESPN: HTTP ${r.status}`);
   return r.json();
 }
 
 /** Pure: raw ESPN league JSON -> { state, warnings }. */
-export function espnToState(raw, { index, now = new Date() }) {
+export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
   const warnings = [];
   const s = raw.settings || {};
   const season = num(raw.seasonId);
@@ -150,9 +154,13 @@ export function espnToState(raw, { index, now = new Date() }) {
     // through the current week, plus the rest of the regular season's schedule (rows with no points yet); none before
     // Week 1 (as with Sleeper)
     if (currentWeek === 0 || !(week >= 1) || week > Math.max(currentWeek, num(sched.matchupPeriodCount))) continue;
+    // a past week's own read (syncEspn) has the lineups the main read leaves out; single-week periods only
+    const wk = weeks[week]?.schedule?.find(x => x.id === g.id && num(x.matchupPeriodId) === week);
     for (const side of [g.home, g.away]) {
       if (!side || !teamIds.has(String(side.teamId))) continue;
-      const ents = (side.rosterForMatchupPeriod || side.rosterForCurrentScoringPeriod)?.entries || [];
+      const own = (side.rosterForMatchupPeriod || side.rosterForCurrentScoringPeriod)?.entries;
+      const fromWeek = wk ? [wk.home, wk.away].find(x => x && String(x.teamId) === String(side.teamId)) : null;
+      const ents = (own && own.length ? own : (fromWeek?.rosterForCurrentScoringPeriod || fromWeek?.rosterForMatchupPeriod)?.entries) || [];
       const starters = [], sp = [];
       for (const e of ents) {
         if (NOT_STARTING.has(e.lineupSlotId)) continue;
@@ -227,8 +235,17 @@ export function espnToState(raw, { index, now = new Date() }) {
   return { state, warnings, leftOut };
 }
 
-/** Fetch + convert. creds are used for this one request and not kept. */
+/** Fetch + convert. creds are used for this sync's requests and not kept. Past weeks (1 .. current - 1) are read one
+ *  at a time for their lineups (the main read only has the current week's); a week that fails is listed in the
+ *  warnings and the sync goes on without it. */
 export async function syncEspn(leagueId, season, { index, creds, workerUrl, fetchFn, now } = {}) {
   const raw = await fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn });
-  return espnToState(raw, { index, now });
+  const cw = Math.max(0, Math.min(23, num(raw.scoringPeriodId)));
+  const list = Array.from({ length: Math.max(0, cw - 1) }, (_, i) => i + 1);
+  const got = await Promise.all(list.map(w => fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn, views: WEEK_VIEWS, scoringPeriodId: w }).catch(() => null)));
+  const weeks = {}, missed = [];
+  list.forEach((w, i) => { if (got[i]) weeks[w] = got[i]; else missed.push(w); });
+  const out = espnToState(raw, { index, now, weeks });
+  if (missed.length) out.warnings.push(`Week(s) ${missed.join(', ')} couldn't be read, so their lineups are missing (kicker and defense values use the other weeks)`);
+  return out;
 }
