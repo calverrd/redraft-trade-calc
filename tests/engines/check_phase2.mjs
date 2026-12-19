@@ -129,6 +129,20 @@ const table = buildValueTable({ ros, values, names, settings, state });
     const sur = i => keeperSurplus({ id: i, table, state: st0, settings, vals: nyv, vpd: 1, rule: KEEPER_RULE_DEFAULT, discount: 0 });
     const kid = [...table.market.keys()].find(i => dyn.has(i) && Math.abs(dyn.get(i) - table.market.get(i).value) > 100 && sur(i).keepable && table.nextYear.get(i) - sur(i).costValue > 50);
     ok(kid && near(sur(kid).value, table.nextYear.get(kid) - sur(kid).costValue, 1e-6), 'keeper surplus = next-year value (the blend) minus his keeper cost', kid); }
+  // Gemini, Dec 19: dynasty-only players, a values file with no dynasty block, a QB-TE with no redraft value
+  { const fmt = table.format, mk = values.formats[fmt], dynRows = values.dynasty?.[fmt] || [];
+    const proj = table.proj.players, skillIds = mk.map(r => String(r[0])).filter(i => proj[i] && ['QB', 'RB', 'WR', 'TE'].includes(proj[i].pos));
+    const outId = '1005', dropId = skillIds[3];   // made-up: one player off both lists now (out), one off the redraft list only
+    const v2 = { ...values, formats: { ...values.formats, [fmt]: mk.filter(r => ![outId, dropId].includes(String(r[0]))) },
+      dynasty: { ...values.dynasty, [fmt]: [...dynRows.filter(r => ![outId, dropId].includes(String(r[0]))), [outId, 7000], [dropId, 6000]] } };
+    const rosNo = { ...ros, players: Object.fromEntries(Object.entries(ros.players).filter(([i]) => i !== outId)) };
+    const t2 = buildValueTable({ ros: rosNo, values: v2, names, settings, state });
+    ok(t2.nextYear.get(outId) === 7000 && t2.byId.has(outId) && t2.byId.get(outId).value === 0, 'dynasty-only, no projection (out now): in the table (tradeable), 0 this season, his dynasty value next season');
+    const dr = t2.byId.get(dropId);
+    ok(dr && dr.market === null && near(dr.value, Math.round(((1 - t2.pointsWeight) * 6000 + t2.pointsWeight * dr.scaledVorp) * 10) / 10, 0.051), 'a QB-TE off the redraft list: his dynasty value stands in for the market, points part faded');
+    const t3 = buildValueTable({ ros, values: { ...values, dynasty: undefined }, names, settings, state });
+    const [mid, mm] = [...t3.market][0];
+    ok(t3.nextYear.get(mid) === mm.value, 'no dynasty values at all: next season = the redraft value'); }
   ok(table.rows.every((r, i) => i === 0 || table.rows[i - 1].value >= r.value) && table.rows[0].rank === 1, 'sorted best first with ranks');
   const qb = table.rows.filter(r => r.pos === 'QB');
   ok(qb[0].posRank === 1 && qb[1].posRank === 2, 'position ranks');

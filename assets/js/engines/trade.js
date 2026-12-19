@@ -71,7 +71,8 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
   for (const [id, m] of market) nextYear.set(id, VALUE_BLEND.y1.r * m.value + VALUE_BLEND.y1.d * (dyn.get(id) ?? m.value));
   for (const [id, d] of dyn) if (!nextYear.has(id)) nextYear.set(id, d);   // dynasty only (e.g. injured now): his dynasty value
 
-  const ids = new Set([...Object.keys(proj.players), ...market.keys()]);
+  // dynasty-only players (no redraft value now, e.g. injured) are in the table too, so the Trade Calc can trade them
+  const ids = new Set([...Object.keys(proj.players), ...market.keys(), ...dyn.keys()]);
   const rows = [];
   for (const id of ids) {
     const p = proj.players[id], m = market.get(id);
@@ -79,7 +80,13 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
     const posn = p?.pos || info?.pos;
     if (!posn) continue;
     const scaled = p ? Math.max(0, v.vorp[id]) * k : null;
-    const value = m && p ? (1 - wP) * m.value + wP * scaled : (m ? m.value : scaled);
+    // This season's value (Gemini, Dec 19): market + the faded points part. A QB-TE with no redraft value but a dynasty
+    // value uses that as his market stand-in (so two games of points aren't his whole value late in the season); with
+    // no projection either (out for now) he has no value this season, and his next season shows as keeper surplus.
+    // K / D/ST have no market value: points alone, the spec's fallback (not faded; a known trade-off, see the report).
+    const d = dyn.get(id), skill = ['QB', 'RB', 'WR', 'TE'].includes(p?.pos || info?.pos);
+    const mv = m ? m.value : (skill && d ? d : null);
+    const value = mv != null && p ? (1 - wP) * mv + wP * scaled : mv != null ? (m ? m.value : 0) : scaled;
     rows.push({
       id, name: info?.name || id, pos: posn, nflTeam: p?.nflTeam || info?.nflTeam || '',
       value: round1(value), market: m?.value ?? null, trend: m?.trend ?? null,

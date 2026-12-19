@@ -108,6 +108,12 @@ ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 
   ok(odd.K === 1 && odd.rules.dollarIncrease === 0 && odd.rules.waiverRound === 30 && odd.rules.minRoundCost === DEFAULT_RULES.minRoundCost && odd.rules.firstRoundRule === 'B', 'typed rules are clamped (K 0 -> the league\'s 1, $-50 -> $0, Rd 99 -> 30, junk -> default)', JSON.stringify([odd.K, odd.rules]));
   const oddA = buildKeeperCtx({ state: auc, values, format, names: id => index.player(id), rules: { dollarIncrease: -50 } });
   ok(oddA.seqOf(first).every(c => c >= 40), 'auction: a negative increase can\'t make keepers cheaper than their price');
+  { // a player with a dynasty value but no redraft value: his dynasty value stands in (vy1 = vd, not 0.4 vd; Gemini, Dec 19)
+    const fmt = format, id0 = String(values.dynasty[fmt][0][0]);
+    const v2 = { ...values, formats: { ...values.formats, [fmt]: values.formats[fmt].filter(r => String(r[0]) !== id0) } };
+    const c2 = buildKeeperCtx({ state: auc, values: v2, format: fmt, names: id => index.player(id) });
+    ok(c2.byId.get(id0) && c2.byId.get(id0).vy1 === values.dynasty[fmt][0][1], 'Keepers: no redraft value -> next season = his dynasty value (same as the Trade Calc)');
+  }
   { // on the board: an undrafted RB on a team costs $20 to keep, any other undrafted player $15
     const ctxA = buildKeeperCtx({ state: auc, values, format, names: id => index.player(id) });
     const rostered = auc.teams.flatMap(t => t.roster), wv = rostered.filter(id => { ctxA.seqOf(id); const c = ctxA.clocks.get(id); return c && c.source === 'waiver'; });

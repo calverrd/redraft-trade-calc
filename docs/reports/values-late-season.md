@@ -35,3 +35,16 @@ round step and never shows round 0 (`max(1, min(latest round, waiver round + ste
   = next-year value minus keeper cost (break tests: fixed 0.5 weight, 2 fails; surplus from this season's value, 1 fail).
 - Browser 218: the undrafted hint follows a "3 rounds earlier" step (a 7th).
 - Phase 1 146, Phase 3 52, Keepers 52, Stats page 30, syntax.
+
+## Gemini review (Dec 19): confirmed with fixes, all fixed
+
+| Finding | Fix | Test (fails on the old code) |
+| --- | --- | --- |
+| Dynasty-only players (no redraft value or projection now, e.g. out injured) were in `nextYear` but not in the table, so the Trade Calc couldn't add them | They're in the table: 0 this season, their dynasty value next season (keeper surplus) | Phase 2: an "out" player is in the table at 0 with next season 7,000 (1 fail) |
+| The Trade Calc valued them at 1.0 x dynasty next season, the Keepers tab at 0.4 x dynasty (no redraft value counted as 0) | Keepers tab: no redraft value -> the dynasty value stands in (the mirror of the prototype's own fallback), so both give 1.0 x dynasty. The prototype parity test still passes | Keepers: next season = his dynasty value (1 fail) |
+| A QB-TE missing from FantasyCalc's redraft list got two games of stretched points as his whole value (Puka Nacua today: 4,683) | His dynasty value stands in for the market, with the faded points part on top (Puka Nacua: 5,917) | Phase 2: a made-up QB-TE off the redraft list (1 fail) |
+| No tests for dynasty-only players or a values file with no dynasty block | Added | Phase 2: no dynasty values -> next season = redraft value |
+
+Left as a documented trade-off (Gemini's option): kickers and defenses have no market value, so they keep their
+points-only value and don't fade. The K/DST discount question raised with the owner earlier is still open.
+Checks now: Phase 2 104, Keepers 53, browser 218; the live check on the real Sleeper keeper league passes.
