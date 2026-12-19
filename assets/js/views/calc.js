@@ -3,9 +3,12 @@
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
 import { h, ACC } from './dom.js';
 import { getModel, fmt, teamName, myTeam } from '../model.js';
-import { evaluateTrade, itemValue, keeperSurplus, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js';
+import { cleanRules } from '../engines/keeper.js';
+import { savedKeeperRules } from './keepers.js';
+import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
+const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"
 
 export async function render(el) {
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Trade Calc'));
@@ -18,14 +21,17 @@ export async function render(el) {
   const auction = state?.draftType === 'auction';
   const teams = state?.teams || [];
   const mine = myTeam(state);
+  // the league's keeper rules as set on the Keepers tab (Gemini, Dec 19: both tabs price a keeper the same way); the
+  // calc's own step setting starts from them
+  const rules = cleanRules(state ? savedKeeperRules(state.leagueId) : {});
   const S = {
     mode: state?.mode === 'keeper' ? 'keeper' : 'redraft', surplus: true,
-    strength: ADJ.defaultStrength, discount: FUTURE_DISCOUNT.default, rule: { ...KEEPER_RULE_DEFAULT },
+    strength: ADJ.defaultStrength, discount: FUTURE_DISCOUNT.default, rule: { ...KEEPER_RULE_DEFAULT, dollarIncrease: rules.dollarIncrease },
     sides: [{ teamId: mine, items: [] }, { teamId: teams.find(t => t.teamId !== mine)?.teamId || null, items: [] }]
   };
   const vals = nextYearValues(table), vpd = valuePerDollar({ vals, settings, state });
   const picks = state ? nextYearPicks(state, state.draft?.rounds || 15) : [];
-  const ctx = () => ({ table, settings, state, discount: S.discount, keeper: S.mode === 'keeper' && S.surplus, vals, vpd, rule: S.rule, strength: S.strength });
+  const ctx = () => ({ table, settings, state, discount: S.discount, keeper: S.mode === 'keeper' && S.surplus, vals, vpd, rule: S.rule, rules, strength: S.strength });
 
   // player search: "Name (POS, TEAM)" -> id
   const label = r => `${r.name} (${r.pos}${r.nflTeam ? `, ${r.nflTeam}` : ''})`;
@@ -89,9 +95,9 @@ export async function render(el) {
       const v = itemValue(it, c);
       let badge = null;
       if (it.kind === 'player' && S.mode === 'keeper' && S.surplus) {
-        const ks = keeperSurplus({ id: it.id, table, state, settings, vals, vpd, rule: S.rule, discount: S.discount });
+        const ks = keeperSurplus({ id: it.id, table, state, settings, vals, vpd, rule: S.rule, rules, discount: S.discount });
         badge = h('span', { class: `ml-1 text-xs rounded px-1 ${ks.value > 0 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`, title: 'Keeper surplus: next year\'s market value minus his keeper cost, discounted' },
-          `keeper ${ks.value > 0 ? `+${fmt(ks.value)}` : '+0'} · costs ${ks.costType === 'dollars' ? `$${ks.cost}` : `a ${ord(ks.cost)}`}`);
+          keeperBadge(ks, aOrd));
       }
       return h('li', { class: 'flex items-start justify-between gap-2' },
         h('span', {}, itemLabel(it), badge),
@@ -152,7 +158,7 @@ export async function render(el) {
         : h('select', { class: 'border rounded px-2 py-1 bg-white dark:bg-slate-900', 'aria-label': 'Keeper round rule' }, [0, -1, -2, -3].map(o => h('option', { value: o, selected: o === S.rule.roundOffset }, o === 0 ? 'the round he was drafted' : `${-o} round${o < -1 ? 's' : ''} earlier than drafted`)));
       rule.addEventListener('change', () => { if (auction) S.rule.dollarIncrease = Math.max(0, Number(rule.value) || 0); else S.rule.roundOffset = Number(rule.value); draw(); });
       kids.push(h('label', { class: 'flex flex-wrap items-center gap-2' }, auction ? 'A kept player costs his price plus $' : 'A kept player costs', rule,
-        h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, auction ? '(undrafted: the minimum bid plus that)' : '(undrafted: the last round)')));
+        h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, auction ? `(undrafted: $${rules.waiverDollars}, an RB $${rules.waiverDollarsRB}; up to ${rules.maxKeepYears} years; rules on the Keepers tab)` : `(never later than ${aOrd(rules.minRoundCost)}; undrafted: ${aOrd(Math.min(rules.minRoundCost, rules.waiverRound - 1))}; up to ${rules.maxKeepYears} years; rules on the Keepers tab)`)));
     }
     kids.push(h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' },
       `The value adjustment credits the side getting the best single player, so two good players don't automatically beat one great one. ×${ADJ.defaultStrength} is the default for FantasyCalc-based values (from the dynasty calculator's backtest).`

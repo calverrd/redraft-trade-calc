@@ -64,3 +64,11 @@ drafted in round 10, so he costs a 9th).
 Checked: the live check on the real Sleeper keeper league passes locally (3 per team, crunch 6, rental sellers 5). The
 ESPN league can't be reached from this workspace (ESPN isn't on its allowed list), so the auction league is checked by
 the live gate on GitHub after the push.
+
+### Gemini review of the league rules (Dec 19): confirmed with fixes, all fixed
+
+| Finding | Fix | Test (fails on the old code) |
+| --- | --- | --- |
+| The Trade Calc still said "costs a 1st" for players who can't be kept, and its settings text still described the old undrafted rule | Badge: "keeper: can't be kept" (`keeperBadge` in `engines/trade.js`); settings text from the league rules ("never later than a 9th; undrafted: a 9th" / "undrafted: $15, an RB $20"), with the right article ("an 8th") | Phase 2: badge text |
+| The Trade Calc ignored rules edited on the Keepers tab | `cleanRules` (the Keepers tab's clamping, now shared, `engines/keeper.js`) on the league's saved rules (`savedKeeperRules` in `views/keepers.js`); passed to `keeperSurplus` / `itemValue` as `rules`; the calc's price-increase setting starts from the league's | Phase 2: a league waiver price reaches `keeperCost` and `keeperSurplus` (1 fail); browser: a saved "latest round = 8" shows in the Trade Calc |
+| `keeperCost` reported a dropped and re-added player as drafted | Returns the waiver / reset result | Phase 2: reset player = $15, drafted false (1 fail) |

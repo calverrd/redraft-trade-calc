@@ -241,6 +241,14 @@ for (const width of [1280, 390]) {
     ok(!!q && nm.includes(q), `${width}: a player tapped on the Stats page opens the Trade Chart searched for him`, `${q} / ${nm} / ${who}`);
   }
 
+  // Trade Calc reads the Keepers tab's saved rules for this league (Gemini, Dec 19)
+  {
+    await page.evaluate(lid => localStorage.setItem('rtc_keeper_rules', JSON.stringify({ [lid]: { minRoundCost: 8 } })), F.SLEEPER_LEAGUE);
+    await page.goto(`${BASE}#league`); await page.goto(`${BASE}#calc`);
+    ok(await page.waitForFunction(() => /never later than an 8th/.test(document.getElementById('view').textContent), null, { timeout: 8000 }).then(() => true, () => false), `${width}: Trade Calc uses the Keepers tab's saved rules`);
+    await page.evaluate(() => localStorage.removeItem('rtc_keeper_rules'));
+  }
+
   // Keepers
   await page.goto(`${BASE}#keepers`);
   await page.waitForSelector('section[aria-label="Pick ownership"]');

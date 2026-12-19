@@ -11,6 +11,8 @@ import { marketFormat } from '../engines/trade.js';
 
 const LS_RULES = 'rtc_keeper_rules', LS_LOCKS = 'rtc_keeper_locks';
 const getLS = (k, league) => { try { return JSON.parse(localStorage.getItem(k) || '{}')[league] || {}; } catch { return {}; } };
+/** This league's keeper rules as saved on the Keepers tab (the Trade Calc reads them too). */
+export const savedKeeperRules = leagueId => getLS(LS_RULES, leagueId);
 const setLS = (k, league, v) => { try { const all = JSON.parse(localStorage.getItem(k) || '{}'); all[league] = v; localStorage.setItem(k, JSON.stringify(all)); } catch { /* not remembered */ } };
 const POS_CLS = { QB: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 dark:border-rose-900', RB: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-900',
   WR: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-900', TE: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-900' };

@@ -154,14 +154,22 @@ export function solve(ctx) {
  * Build the context from LeagueState. values = values_redraft.json (formats + dynasty), format = the league's
  * FantasyCalc format key, names(id) -> {name, pos}, rules = DEFAULT_RULES overridden, locks = {pid: 'in' | 'out'}.
  */
-export function buildKeeperCtx({ state, values, format, names = () => null, rules: ruleIn = {}, locks = {} }) {
-  const rules = { ...DEFAULT_RULES, ...ruleIn };
+/** League keeper rules: the defaults with a league's saved edits on top, every number in range (a bad value falls back
+ *  to the default). Used by the Keepers tab and the Trade Calc, so both price a keeper the same way. */
+export function cleanRules(ruleIn = {}) {
+  const rules = { ...DEFAULT_RULES, ...(ruleIn || {}) };
   // every number within its range, whatever was typed (Gemini, Dec 19): a bad value falls back to the default
   const clamp = (k, lo, hi) => { const v = Math.round(Number(rules[k])); rules[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : DEFAULT_RULES[k]; };
   rules.maxKeepYears = Math.min(2, Math.max(1, Number(rules.maxKeepYears) || 2));   // values only reach two years out
   clamp('waiverRound', 1, 30); clamp('minRoundCost', 1, 30); clamp('dollarIncrease', 0, 50); clamp('waiverDollars', 1, 200); clamp('waiverDollarsRB', 1, 200);
   if (rules.K != null) { const k = Math.round(Number(rules.K)); rules.K = Number.isFinite(k) && k >= 1 ? Math.min(10, k) : null; }
   if (!['A', 'B'].includes(rules.firstRoundRule)) rules.firstRoundRule = DEFAULT_RULES.firstRoundRule;
+  rules.dropReset = rules.dropReset !== false;
+  return rules;
+}
+
+export function buildKeeperCtx({ state, values, format, names = () => null, rules: ruleIn = {}, locks = {} }) {
+  const rules = cleanRules(ruleIn);
   const N = state.settings.numTeams || state.teams.length;
   const T = state.draft?.rounds || 15;
   const auction = state.draftType === 'auction';

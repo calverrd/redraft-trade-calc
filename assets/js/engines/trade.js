@@ -139,26 +139,32 @@ export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction, rul
   const hist = state?.keeperHistory || null;
   const clock = hist ? baseClock(id, hist, rules)
     : pick ? { R: pick.round, kept: 0, source: 'drafted', amount: pick.amount ?? null } : { R: rules.waiverRound, kept: 0, source: 'waiver', amount: null };
-  const drafted = clock.source !== 'waiver' && clock.source !== 'reset';
+  const drafted = clock.source !== 'waiver' && clock.source !== 'reset';   // a dropped and re-added player counts as a waiver add
   const yearsLeft = clock.kept < rules.maxKeepYears;
   if (auction) {
     const pos = state?.players?.[id]?.pos || '';
     const cost = drafted && clock.amount != null ? clock.amount + rule.dollarIncrease : (pos === 'RB' ? rules.waiverDollarsRB : rules.waiverDollars);
-    return { costType: 'dollars', cost, drafted: !!pick, keepable: yearsLeft };
+    return { costType: 'dollars', cost, drafted, keepable: yearsLeft };
   }
   const cost = Math.max(1, Math.min(clock.R + rule.roundOffset, rules.minRoundCost));
-  return { costType: 'round', cost, drafted: !!pick, keepable: yearsLeft && legalRound(clock.R + rule.roundOffset, rules) };
+  return { costType: 'round', cost, drafted, keepable: yearsLeft && legalRound(clock.R + rule.roundOffset, rules) };
 }
 
 /** Keeper surplus: next year's market value minus what keeping him costs, discounted for the year's wait; never below
  *  zero (a player who costs more than he's worth just isn't kept). */
-export function keeperSurplus({ id, table, state, settings, vals, vpd, rule, discount = FUTURE_DISCOUNT.default, slot }) {
+export function keeperSurplus({ id, table, state, settings, vals, vpd, rule, rules, discount = FUTURE_DISCOUNT.default, slot }) {
   const m = table.market.get(id)?.value ?? 0;
   const auction = (state?.draftType || 'snake') === 'auction';
-  const c = keeperCost({ id, state, rule, auction });
+  const c = keeperCost({ id, state, rule, auction, ...(rules ? { rules } : {}) });
   const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
   const costValue = auction ? c.cost * vpd : at(vals, pickRank(c.cost, slot ?? (n + 1) / 2, n, k));
   return { ...c, value: c.keepable === false ? 0 : Math.max(0, m - costValue) * (1 - discount), costValue };
+}
+
+/** The Trade Calc's keeper badge text for a keeperSurplus result. */
+export function keeperBadge(ks, aOrd = n => `Rd ${n}`) {   // aOrd: "a 9th" / "an 8th"
+  if (ks.keepable === false) return "keeper: can't be kept";
+  return `keeper ${ks.value > 0 ? `+${Math.round(ks.value).toLocaleString()}` : '+0'} · costs ${ks.costType === 'dollars' ? `$${ks.cost}` : aOrd(ks.cost)}`;
 }
 
 // ---------- evaluating a trade ----------
@@ -171,7 +177,7 @@ export function itemValue(item, ctx) {
   if (item.kind === 'dollars') return dollarValue({ dollars: item.amount, vpd, discount });
   const r = table.byId.get(item.id);
   const base = r ? r.value : 0;
-  return keeper ? base + keeperSurplus({ id: item.id, table, state, settings, vals, vpd, rule, discount }).value : base;
+  return keeper ? base + keeperSurplus({ id: item.id, table, state, settings, vals, vpd, rule, rules: ctx.rules, discount }).value : base;
 }
 
 // ---------- the value adjustment (ported from dynasty-trade-calc, read-only source, commit e9be521) ----------

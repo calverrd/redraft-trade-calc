@@ -3,7 +3,8 @@
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
 import { scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
 import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
-import { valueAdjustment, ADJ, marketFormat, buildValueTable, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
+import { DEFAULT_RULES as KEEPER_LEAGUE_RULES } from '../../assets/js/engines/keeper.js';
+import { valueAdjustment, ADJ, marketFormat, buildValueTable, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
 import { teamScoring, SPREAD_STAND_IN, standings, allPlay, playoffOdds, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
@@ -160,6 +161,13 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(keeperCost({ id: 'x', state: auc, auction: true }).cost === 35 && keeperCost({ id: 'y', state: auc, auction: true }).cost === 15 && keeperCost({ id: 'z', state: auc, auction: true }).cost === 20, 'auction keeper cost: price + $5; a waiver add $15, an RB $20 (owner\'s league)');
   const hist = { ...auc, keeperHistory: { players: { x: { round: 1, amount: 30, kept: 2, reset: false } } } };
   ok(keeperCost({ id: 'x', state: hist, auction: true }).keepable === false, 'a player already kept twice can\'t be kept again');
+  // Gemini, Dec 19: a dropped and re-added player is priced and reported as a waiver add; the Keepers tab's saved rules
+  // reach the Trade Calc; the badge says when a player can't be kept
+  const reset = { ...auc, keeperHistory: { players: { x: { round: 3, amount: 30, kept: 0, reset: true } } } };
+  ok(keeperCost({ id: 'x', state: reset, auction: true }).drafted === false && keeperCost({ id: 'x', state: reset, auction: true }).cost === 15, 'dropped and re-added: a waiver add ($15), drafted false');
+  ok(keeperCost({ id: 'y', state: auc, auction: true, rules: { ...KEEPER_LEAGUE_RULES, waiverDollars: 10 } }).cost === 10, "the league's own waiver price is used when given");
+  ok(keeperSurplus({ id: 'y', table, state: { ...auc, draftType: 'auction' }, settings, vals: [1], vpd: 1, rule: KEEPER_RULE_DEFAULT, rules: { ...KEEPER_LEAGUE_RULES, waiverDollars: 10 } }).cost === 10, 'keeperSurplus passes the league rules on');
+  ok(keeperBadge({ keepable: false, value: 0, costType: 'round', cost: 1 }) === "keeper: can't be kept" && /costs Rd 9/.test(keeperBadge({ keepable: true, value: 5, costType: 'round', cost: 9 })), 'badge: "can\'t be kept" for an unkeepable player');
   ok(KEEPER_RULE_DEFAULT.roundOffset === -1 && KEEPER_RULE_DEFAULT.dollarIncrease === 5, 'keeper rule defaults documented');
   const nv = nextYearValues(table), vpd = valuePerDollar({ vals: nv, settings, state });
   ok(Number.isFinite(vpd) && vpd > 0 && near(dollarValue({ dollars: 10, vpd, discount: 0.2 }), 10 * vpd * 0.8), 'auction dollars: value per dollar x amount, discounted');
