@@ -72,7 +72,7 @@ function report(label, state, warnings, leftOutRaw = []) {
       ['phase 2: every player value is a finite number >= 0', t.rows.length > 0 && t.rows.every(r => fin(r.value) && r.value >= 0), ''],
       ['phase 2: standings, all-play and SOS are numbers', standings(state).length === state.teams.length && Object.values(ap).every(a => fin(a.luck) && fin(a.pct)) && Object.values(sos).every(x => x.oppAvg == null || fin(x.oppAvg)), ''],
       ['phase 2: playoff odds add up to the playoff spots (none before Week 1 or without a schedule)', od.status === 'preseason' || od.status === 'no_schedule' ? Object.values(od.odds).every(o => o.playoff === null) : Math.abs(sumP - Math.min(state.settings.playoffs.teams, state.teams.length)) < 1e-6, `${od.status} ${sumP}`],
-      ['phase 2: kickers and defenses are valued in a league that starts them (needs past weeks\' lineups)', !state.settings.starterSlots.some(x => x.count > 0 && (x.eligible.includes('K') || x.eligible.includes('DST'))) || kd.length > 0, `${kd.length} valued`],
+      ['phase 2: kickers and defenses are valued in a league that starts them (needs past weeks\' lineups)', state.currentWeek <= 1 || !state.settings.starterSlots.some(x => x.count > 0 && (x.eligible.includes('K') || x.eligible.includes('DST'))) || kd.length > 0, `${kd.length} valued`],
       ['phase 2: power rankings and lineups are numbers', pr.rows.every(r => fin(r.perWeek) && r.matrix.every(c => c.pts == null || fin(c.pts))) && lineups.every(L => fin(L.total)), '']);
   } catch (e) { checks.push(['phase 2: engines ran', false, e.message]); }
   for (const [name, pass, why] of checks) { console.log(`   ${pass ? 'PASS' : 'FAIL'} ${name}${pass || !why ? '' : `: ${why}`}`); if (!pass) failed++; }

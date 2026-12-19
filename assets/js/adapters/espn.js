@@ -14,6 +14,8 @@ export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail
 // One past week's lineups and points: the same request espn-api makes for a week's box scores (scoringPeriodId = the
 // week; each matchup side then carries rosterForCurrentScoringPeriod with that week's starters and their points).
 export const WEEK_VIEWS = ['mMatchupScore', 'mScoreboard'];
+// past-week reads in flight at once: a judgement call (small enough to avoid a burst, 4 round trips late in the season)
+export const WEEK_BATCH = 4;
 export const espnUrl = (leagueId, season, views = VIEWS, scoringPeriodId = null) =>
   `${HOST}/apis/v3/games/ffl/seasons/${season}/segments/0/leagues/${leagueId}?` + views.map(v => `view=${v}`).join('&') +
   (scoringPeriodId ? `&scoringPeriodId=${scoringPeriodId}` : '');
@@ -242,7 +244,11 @@ export async function syncEspn(leagueId, season, { index, creds, workerUrl, fetc
   const raw = await fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn });
   const cw = Math.max(0, Math.min(23, num(raw.scoringPeriodId)));
   const list = Array.from({ length: Math.max(0, cw - 1) }, (_, i) => i + 1);
-  const got = await Promise.all(list.map(w => fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn, views: WEEK_VIEWS, scoringPeriodId: w }).catch(() => null)));
+  // 4 at a time rather than all at once (Gemini, Dec 19: a burst of 17 reads could draw rate limits)
+  const got = [];
+  for (let i = 0; i < list.length; i += WEEK_BATCH) {
+    got.push(...await Promise.all(list.slice(i, i + WEEK_BATCH).map(w => fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn, views: WEEK_VIEWS, scoringPeriodId: w }).catch(() => null))));
+  }
   const weeks = {}, missed = [];
   list.forEach((w, i) => { if (got[i]) weeks[w] = got[i]; else missed.push(w); });
   const out = espnToState(raw, { index, now, weeks });
