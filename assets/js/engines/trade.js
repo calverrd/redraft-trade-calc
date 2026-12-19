@@ -4,14 +4,20 @@
 // the league's own scoring and slots). VORP is put on FantasyCalc's scale first: it's multiplied so the players above
 // replacement add up to the same total as the same number of FantasyCalc's top players.
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
-import { buildProjections, computeVorp, totalRosterSpots } from './vorp.js';
+import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js';
 import { rosLineupPoints } from './lineup.js';
-import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound } from './keeper.js';
+import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND } from './keeper.js';
 
 // Blend weight on the market value (the rest goes to scaled VORP). 0.5 is an even split chosen as the starting point:
 // FantasyCalc is what other managers will pay, VORP is what the player is projected to add to a lineup, and neither
 // has been backtested against the other for trade value yet. Document any change here.
 export const W_MARKET = 0.5;
+// (owner, Dec 19) The points part covers only the weeks left, so it fades as the season ends: its weight is
+// (1 - W_MARKET) x (fantasy weeks left / the league's last fantasy week), linear by judgement. Week 1: the full 0.5;
+// Week 15 with Weeks 16-17 left in a Week-17 league: 0.5 x 2/17 = 0.06, so values lean on the market. (Before: a fixed
+// 0.5, which stretched two games of points over replacement onto the 0-10,000 scale: Josh Allen ~7,500 against a
+// market 4,863, Jaylen Waddle ~580 against 1,165.)
+export const pointsWeight = (weeksLeft, lastWeek) => (1 - W_MARKET) * Math.max(0, Math.min(1, lastWeek > 0 ? weeksLeft / lastWeek : 1));
 
 // Future uncertainty discount on next-year picks, auction dollars and keeper surplus: the spec's 15-25% range, with
 // the middle (20%) as the default.
@@ -57,6 +63,14 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
   const owner = new Map();
   for (const t of state?.teams || []) for (const id of [...t.roster, ...t.ir]) owner.set(id, t.teamId);
 
+  const wP = pointsWeight(proj.weeks?.length ?? 0, fantasyWeeks(settings).end);
+  // next season (keeper leagues): the Keepers tab's next-year value, VALUE_BLEND.y1 of FantasyCalc redraft and dynasty
+  // (a missing dynasty value: the redraft one stands in, as there); used for keeper surplus and next year's picks
+  const nextYear = new Map();
+  const dyn = new Map((values?.dynasty?.[fmt] || []).filter(r => r[1] > 0).map(r => [String(r[0]), r[1]]));
+  for (const [id, m] of market) nextYear.set(id, VALUE_BLEND.y1.r * m.value + VALUE_BLEND.y1.d * (dyn.get(id) ?? m.value));
+  for (const [id, d] of dyn) if (!nextYear.has(id)) nextYear.set(id, d);   // dynasty only (e.g. injured now): his dynasty value
+
   const ids = new Set([...Object.keys(proj.players), ...market.keys()]);
   const rows = [];
   for (const id of ids) {
@@ -65,7 +79,7 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
     const posn = p?.pos || info?.pos;
     if (!posn) continue;
     const scaled = p ? Math.max(0, v.vorp[id]) * k : null;
-    const value = m && p ? W_MARKET * m.value + (1 - W_MARKET) * scaled : (m ? m.value : scaled);
+    const value = m && p ? (1 - wP) * m.value + wP * scaled : (m ? m.value : scaled);
     rows.push({
       id, name: info?.name || id, pos: posn, nflTeam: p?.nflTeam || info?.nflTeam || '',
       value: round1(value), market: m?.value ?? null, trend: m?.trend ?? null,
@@ -76,7 +90,7 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
   rows.sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
   const posRank = {};
   rows.forEach((r, i) => { r.rank = i + 1; r.posRank = (posRank[r.pos] = (posRank[r.pos] || 0) + 1); });
-  return { rows, byId: new Map(rows.map(r => [r.id, r])), proj, vorp: v, format: fmt, scale: k, market };
+  return { rows, byId: new Map(rows.map(r => [r.id, r])), proj, vorp: v, format: fmt, scale: k, market, nextYear, pointsWeight: wP };
 }
 
 /** Tiers: a new tier starts where the drop from the player above is bigger than the mean drop plus one standard
@@ -91,8 +105,9 @@ export function tiers(rows, n = 200) {
 
 // ---------- next-year assets (keeper mode) ----------
 
-/** Next year's draft market: FantasyCalc redraft values, best first. */
-export const nextYearValues = table => [...table.market.values()].map(m => m.value).sort((a, b) => b - a);
+/** Next year's draft market: next-year values (the Keepers tab's blend), best first; FantasyCalc redraft alone when
+ *  the table has none. */
+export const nextYearValues = table => [...(table.nextYear?.size ? table.nextYear.values() : [...table.market.values()].map(m => m.value))].sort((a, b) => b - a);
 
 const at = (vals, rank) => {
   // value of the player at a (possibly fractional) overall rank, 1-based; past the list it's 0
@@ -153,7 +168,7 @@ export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction, rul
 /** Keeper surplus: next year's market value minus what keeping him costs, discounted for the year's wait; never below
  *  zero (a player who costs more than he's worth just isn't kept). */
 export function keeperSurplus({ id, table, state, settings, vals, vpd, rule, rules, discount = FUTURE_DISCOUNT.default, slot }) {
-  const m = table.market.get(id)?.value ?? 0;
+  const m = table.nextYear?.get(id) ?? table.market.get(id)?.value ?? 0;   // next season's value (the Keepers tab's blend)
   const auction = (state?.draftType || 'snake') === 'auction';
   const c = keeperCost({ id, state, rule, auction, ...(rules ? { rules } : {}) });
   const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;

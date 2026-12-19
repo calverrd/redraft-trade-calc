@@ -246,6 +246,9 @@ for (const width of [1280, 390]) {
     await page.evaluate(lid => localStorage.setItem('rtc_keeper_rules', JSON.stringify({ [lid]: { minRoundCost: 8 } })), F.SLEEPER_LEAGUE);
     await page.goto(`${BASE}#league`); await page.goto(`${BASE}#calc`);
     ok(await page.waitForFunction(() => /never later than an 8th/.test(document.getElementById('view').textContent), null, { timeout: 8000 }).then(() => true, () => false), `${width}: Trade Calc uses the Keepers tab's saved rules`);
+    // the undrafted round follows the calc's own step (Gemini, Dec 19): 3 rounds earlier from round 10 = a 7th
+    await page.evaluate(() => { const sel = document.querySelector('[aria-label="Keeper round rule"]'); if (sel) { sel.value = '-3'; sel.dispatchEvent(new Event('change')); } });
+    ok(/undrafted: a 7th/.test(await page.textContent('#view')), `${width}: Trade Calc undrafted hint follows its round step`);
     await page.evaluate(() => localStorage.removeItem('rtc_keeper_rules'));
   }
 

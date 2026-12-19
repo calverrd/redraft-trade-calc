@@ -4,7 +4,7 @@
 import { scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
 import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES } from '../../assets/js/engines/keeper.js';
-import { valueAdjustment, ADJ, marketFormat, buildValueTable, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
+import { valueAdjustment, ADJ, marketFormat, buildValueTable, pointsWeight, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
 import { teamScoring, SPREAD_STAND_IN, standings, allPlay, playoffOdds, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
@@ -117,7 +117,18 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const kd = table.rows.filter(r => r.pos === 'K' || r.pos === 'DST');
   ok(kd.length > 0 && kd.every(r => r.market === null && r.source === 'starts' && Number.isFinite(r.value)), 'K/DST: no market value, valued from VORP alone (league starts)');
   const both = table.rows.find(r => r.market != null && r.scaledVorp != null);
-  ok(both && near(both.value, Math.round((0.5 * both.market + 0.5 * both.scaledVorp) * 10) / 10, 0.051), 'blend: 0.5 market + 0.5 scaled VORP');
+  const wP = table.pointsWeight, left = table.proj.weeks.length, last = fantasyWeeks(settings).end;
+  ok(near(wP, 0.5 * left / last, 1e-9) && both && near(both.value, Math.round(((1 - wP) * both.market + wP * both.scaledVorp) * 10) / 10, 0.051), `blend: points weight 0.5 x weeks left / last week (${left}/${last}), the rest market`);
+  // (owner, Dec 19) the points part fades as the season ends: full 0.5 with the whole season left, 0 with none
+  ok(pointsWeight(17, 17) === 0.5 && near(pointsWeight(2, 17), 1 / 17, 1e-12) && pointsWeight(0, 17) === 0 && pointsWeight(5, 0) === 0.5, 'points weight: 0.5 at the start, 0.5 x 2/17 at Week 15, 0 at the end');
+  // next season's value (keeper surplus, next year's picks): the Keepers tab's blend of redraft and dynasty
+  { const fmt = table.format, dyn = new Map((values.dynasty?.[fmt] || []).map(r => [String(r[0]), r[1]])), [id, m] = [...table.market].find(([i]) => dyn.has(i)) || [];
+    ok(id && near(table.nextYear.get(id), 0.6 * m.value + 0.4 * dyn.get(id), 1e-9), 'next-year value = 0.6 redraft + 0.4 dynasty (the Keepers tab\'s)');
+    ok(nextYearValues(table)[0] === Math.max(...table.nextYear.values()), "next year's picks priced from next-year values");
+    const st0 = { ...state, keeperHistory: undefined }, nyv = nextYearValues(table);
+    const sur = i => keeperSurplus({ id: i, table, state: st0, settings, vals: nyv, vpd: 1, rule: KEEPER_RULE_DEFAULT, discount: 0 });
+    const kid = [...table.market.keys()].find(i => dyn.has(i) && Math.abs(dyn.get(i) - table.market.get(i).value) > 100 && sur(i).keepable && table.nextYear.get(i) - sur(i).costValue > 50);
+    ok(kid && near(sur(kid).value, table.nextYear.get(kid) - sur(kid).costValue, 1e-6), 'keeper surplus = next-year value (the blend) minus his keeper cost', kid); }
   ok(table.rows.every((r, i) => i === 0 || table.rows[i - 1].value >= r.value) && table.rows[0].rank === 1, 'sorted best first with ranks');
   const qb = table.rows.filter(r => r.pos === 'QB');
   ok(qb[0].posRank === 1 && qb[1].posRank === 2, 'position ranks');
