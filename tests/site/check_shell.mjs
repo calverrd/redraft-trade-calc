@@ -60,6 +60,7 @@ for (const width of [1280, 390]) {
     ok(!sideways, `${width}: #${t} has no sideways scroll`);
   }
   ok(await page.evaluate(() => document.documentElement.classList.contains('nl')), `${width}: New look applied`);
+  ok(/noindex/.test(await page.getAttribute('meta[name="robots"]', 'content') || ''), `${width}: page tells search engines not to list it (robots noindex)`);
   ok((await page.textContent('footer')).includes('FantasyCalc') && await page.getAttribute('footer a', 'href') === 'https://fantasycalc.com', `${width}: FantasyCalc attribution in the footer`);
 
   // Sleeper sync through the form; the player list fails once first, and a second Sync must recover
