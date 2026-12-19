@@ -36,6 +36,13 @@ future-week projections as they stood at each cutoff: `scripts/snapshot_sleeper_
 Not done yet: the first-downs input was included but not tested on its own (needs a full refit); ranges and tiers;
 playoff-weighted value.
 
+**Against the dynasty site's weekly model** (`vs_dynasty_2026.py`, `VS_DYNASTY_2026.md`): 2026 Weeks 13-15, 577 player-weeks,
+same players, PPR. The new model projected once after Week 12; the dynasty model and Sleeper projected each week fresh.
+Average miss: new 4.57, dynasty weekly 4.45, Sleeper 4.28, dynasty site's shipped blend 4.25. For **next week**, the
+weekly model (blended with Sleeper) is better and should stay the next-week number on both sites; the ROS model is
+for the rest of the season, which the dynasty site doesn't project today. Three weeks only: a first read.
+At a Week 12 cutoff (`HOLDOUT_2026_k12.md`) TE again ranks better but misses more on points: TE stays provisional.
+
 # Run 1 (Dec 18, 2026)
 
 Plan and pass rule: `docs/phase-2-ros-plan.md`, written before this ran. Code: `ros_lab.py`. Full tables: `RESULTS.md`.

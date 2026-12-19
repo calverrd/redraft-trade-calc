@@ -14,13 +14,14 @@ from scipy.stats import spearmanr
 
 DATA, PREDS, OUT = sys.argv[1:4]
 LAST = int(sys.argv[4]) if len(sys.argv) > 4 else 15
+ARGV = sys.argv[:]
 sys.argv = ["x", DATA, "unused", "unused", OUT]
 spec = importlib.util.spec_from_file_location("lab", __file__.replace("holdout_2026.py", "ros_lab.py"))
 L = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(L)
 L.SEASONS = list(range(2015, 2027))
 L.LAST_WEEK = LAST
-CUTS = [4, 6, 8, 10]
+CUTS = [int(x) for x in ARGV[5].split(",")] if len(ARGV) > 5 else [4, 6, 8, 10]
 
 df, tg = L.load()
 L.LAST_WEEK = 17
@@ -73,6 +74,7 @@ for fmt in ["PPR", "TEP6"]:
         av = np.clip(r.loc[m, ["p_avail", "avail_to"]].values @ a[:2] + a[2], .02, 1)
         pg = np.clip(r.loc[m, [f"pg_ens_{fmt}", f"std_pts_{fmt}"]].values @ c[:2] + c[2], 0, None)
         r.loc[m, f"final_{fmt}"] = pg * av
+        r.loc[m, f"pg_final_{fmt}"] = pg   # per game played (for week-by-week comparisons)
     r[f"y_{fmt}"] = r[f"ros_{fmt}"] / r.ros_team_games
     ev = pd.concat([g.sort_values("std_pts_PPR", ascending=False).head(L.POOL[p]) for (k, p), g in r.groupby(["k", "position"])])
     for pos in L.POS:
@@ -81,7 +83,7 @@ for fmt in ["PPR", "TEP6"]:
         ro = np.mean([spearmanr(g[f"final_{fmt}"], g[f"y_{fmt}"]).correlation for _, g in d.groupby("k")])
         rs = np.mean([spearmanr(g[f"b1_{fmt}"], g[f"y_{fmt}"]).correlation for _, g in d.groupby("k")])
         lines.append(f"| {fmt} | {pos} | {len(d)} | {mo:.2f} / {ms:.2f} | {ro:.3f} / {rs:.3f} | {'yes' if mo < ms and ro > rs else 'no'} |")
-r.to_csv(f"{OUT}/holdout_rows.csv.gz", index=False)
+r.to_csv(f"{OUT}/holdout_rows_k{'-'.join(map(str, CUTS))}.csv.gz", index=False)
 lines += ["", "One season, so no confidence intervals: this checks direction, not size."]
-open(f"{OUT}/HOLDOUT_2026.md", "w").write("\n".join(lines) + "\n")
+open(f"{OUT}/HOLDOUT_2026_k{'-'.join(map(str, CUTS))}.md" if CUTS != [4, 6, 8, 10] else f"{OUT}/HOLDOUT_2026.md", "w").write("\n".join(lines) + "\n")
 print("\n".join(lines))
