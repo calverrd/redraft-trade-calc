@@ -212,8 +212,13 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   for (let i = 0; i < 3200; i++) sleeper[String(1001 + i)] = { player_id: String(1001 + i), full_name: `Built Player ${i}`, position: ['QB', 'RB', 'WR', 'TE', 'K', 'LB'][i % 6], team: F.TEAMS[i % 32], espn_id: i % 4 ? 800000 + i : null, gsis_id: null };
   for (let i = 0; i < 1200; i++) sleeper[String(9001 + i)] = { player_id: String(9001 + i), full_name: `Extra ${i}`, position: 'WR', team: null };
   for (const t of F.TEAMS) sleeper[t] = { player_id: t, first_name: t, last_name: 'Defense', position: 'DEF', team: t };
+  sleeper['20001'] = { player_id: '20001', full_name: 'Two Way Star', position: 'CB', fantasy_positions: ['WR', 'CB'], team: 'JAX', espn_id: null };   // a CB/WR
+  sleeper['20002'] = { player_id: '20002', full_name: 'Rookie Kicker', position: 'K', team: 'GB', espn_id: null };      // no ESPN id anywhere but DP by name
+  sleeper['20003'] = { player_id: '20003', full_name: 'Same Name', position: 'WR', team: 'NE', espn_id: null };        // two DP rows share his name: no guess
+  sleeper['20004'] = { player_id: '20004', full_name: 'Pure Corner', position: 'CB', fantasy_positions: ['CB'], team: 'NE' };
   fs.writeFileSync(path.join(dir, 'sleeper.json'), JSON.stringify(sleeper));
-  fs.writeFileSync(path.join(dir, 'dp.csv'), 'sleeper_id,espn_id,gsis_id,name\n1001,777001,00-0000001,Built Player 0\n1005,NA,00-0000005,x\n');
+  fs.writeFileSync(path.join(dir, 'dp.csv'), 'sleeper_id,espn_id,gsis_id,name,position\n1001,777001,00-0000001,Built Player 0,QB\n1005,NA,00-0000005,x,QB\n');
+  fs.appendFileSync(path.join(dir, 'dp.csv'), 'NA,555001,00-0000006,Rookie Kicker,PK\nNA,555002,,Same Name,WR\nNA,555003,,Same Name,WR\n');
   const fcRows = n => Array.from({ length: n }, (_, i) => ({ player: { id: 70000 + i, name: `Built Player ${i}`, sleeperId: String(1001 + i), position: 'WR' }, value: 9000 - i, trend30Day: i % 7 - 3, maybeAdp: i < 100 ? i + 1.26 : null }));
   for (const k of ['1qb-ppr0', '1qb-ppr05', '1qb-ppr1', 'sf-ppr0', 'sf-ppr05', 'sf-ppr1']) fs.writeFileSync(path.join(fc, `fc-${k}.json`), JSON.stringify(fcRows(300)));
   const env = { ...process.env, SLEEPER_PLAYERS_FILE: path.join(dir, 'sleeper.json'), DP_IDS_FILE: path.join(dir, 'dp.csv'), FC_FILES_DIR: fc };
@@ -227,6 +232,10 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(pj.p['1001'][3] === '777001' && pj.p['1001'][5] === '00-0000001', 'builder: DynastyProcess fills a blank ESPN id and gsis id');
   ok(pj.p['1005'][3] === null && pj.p['1005'][5] === '00-0000005', "builder: DynastyProcess 'NA' treated as blank");
   ok(pj.p['1001'][4] === 70000, 'builder: FantasyCalc id joined by Sleeper id');
+  ok(pj.p['20001'] && pj.p['20001'][1] === 'WR', 'builder: a CB/WR two-way player is kept as a WR');
+  ok(!pj.p['20004'], 'builder: a pure CB is still left out');
+  ok(pj.p['20002'] && pj.p['20002'][3] === '555001' && pj.p['20002'][5] === '00-0000006', 'builder: rookie kicker gets his ESPN id by a unique name + position match');
+  ok(pj.p['20003'] && pj.p['20003'][3] === null, 'builder: two same-name candidates: no ESPN id guessed');
   ok(Object.keys(vj.formats).length === 6 && vj.formats['1qb-ppr1'][0].join() === '1001,9000,-3,1.3' && vj.formats['1qb-ppr1'][150][3] === null, 'builder: 6 formats, rows [sleeperId, value, trend30, adp]');
   ok(makeIndex(pj).sleeperFromEspn('800002') === '1003', "builder output works as the adapters' index");
   // a broken FantasyCalc format keeps the old rows and fails the run

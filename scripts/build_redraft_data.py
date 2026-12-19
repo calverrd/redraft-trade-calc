@@ -28,6 +28,7 @@ import csv
 import io
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -75,15 +76,41 @@ def clean(v) -> str | None:
     return None if v in (None, "", "NA", "None", "nan") else v
 
 
+DP_POS = {"QB": "QB", "RB": "RB", "WR": "WR", "TE": "TE", "PK": "K", "K": "K"}
+SUFFIX = {"jr", "sr", "ii", "iii", "iv", "v"}
+
+
+def norm_name(n: str) -> str:
+    """Lowercase, letters only, suffixes dropped: "D.J. Moore Jr." -> "djmoore"."""
+    words = re.sub(r"[^a-z ]", "", (n or "").lower().replace("-", " ")).split()
+    return "".join(w for w in words if w not in SUFFIX)
+
+
+def fantasy_pos(pl: dict) -> str | None:
+    """Sleeper's main position, or else the first fantasy position it lists (two-way players such as a CB/WR are
+    listed under their defensive position but score as WRs)."""
+    pos = POS.get(pl.get("position") or "")
+    if pos:
+        return pos
+    for fp in pl.get("fantasy_positions") or []:
+        if fp in POS and fp != "DEF":
+            return POS[fp]
+    return None
+
+
 def build_players(sleeper: dict, dp_rows: list[dict], fc_ids: dict[str, int]) -> dict:
-    dp = {}
+    dp, by_name = {}, {}
     for r in dp_rows:
         sid = clean(r.get("sleeper_id"))
         if sid:
             dp[sid] = r
+        # DynastyProcess rows with no Sleeper id yet (often rookies), by name + position, for a unique-match fallback
+        pos = DP_POS.get((r.get("position") or "").strip())
+        if pos and not sid and clean(r.get("espn_id")):
+            by_name.setdefault((norm_name(r.get("name") or ""), pos), []).append(r)
     out = {}
     for sid, pl in sleeper.items():
-        pos = POS.get(pl.get("position") or "")
+        pos = fantasy_pos(pl)
         if not pos:
             continue
         sid = str(sid)
@@ -91,8 +118,11 @@ def build_players(sleeper: dict, dp_rows: list[dict], fc_ids: dict[str, int]) ->
             name = f"{pl.get('first_name') or ''} {pl.get('last_name') or ''}".strip() or sid
             out[sid] = [name, "DST", sid, None, fc_ids.get(sid), None]
             continue
-        d = dp.get(sid, {})
         name = clean(pl.get("full_name")) or f"{pl.get('first_name') or ''} {pl.get('last_name') or ''}".strip() or sid
+        d = dp.get(sid)
+        if d is None:
+            cands = by_name.get((norm_name(name), pos), [])
+            d = cands[0] if len(cands) == 1 else {}   # only an unambiguous match; two same-name players get nothing
         espn = clean(str(pl["espn_id"])) if pl.get("espn_id") is not None else None
         out[sid] = [name, pos, pl.get("team") or "", espn or clean(d.get("espn_id")), fc_ids.get(sid),
                     clean(pl.get("gsis_id")) or clean(d.get("gsis_id"))]
