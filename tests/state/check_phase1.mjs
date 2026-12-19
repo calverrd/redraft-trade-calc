@@ -311,7 +311,7 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   sleeper['20002'] = { player_id: '20002', full_name: 'Rookie Kicker', position: 'K', team: 'GB', espn_id: null };      // no ESPN id anywhere but DP by name
   sleeper['20003'] = { player_id: '20003', full_name: 'Same Name', position: 'WR', team: 'NE', espn_id: null };        // two DP rows share his name: no guess
   sleeper['20004'] = { player_id: '20004', full_name: 'Pure Corner', position: 'CB', fantasy_positions: ['CB'], team: 'NE' };
-  sleeper['1002'].depth_chart_order = 1; sleeper['1002'].depth_chart_position = 'RB';
+  sleeper['1002'].depth_chart_order = 1; sleeper['1002'].depth_chart_position = 'RB'; sleeper['1002'].active = true; sleeper['1008'].active = true; sleeper['1008'].years_exp = 0;
   sleeper['1002'].injury_status = 'IR'; sleeper['1002'].injury_body_part = 'Knee'; sleeper['20004'].injury_status = 'Out';   // a CB's injury isn't listed
   sleeper['20005'] = { player_id: '20005', full_name: 'Old Name', position: 'WR', team: null, espn_id: null };         // retired WR...
   sleeper['20006'] = { player_id: '20006', full_name: 'Old Name', position: 'WR', team: 'MIA', espn_id: null };        // ...and a rookie with his name
@@ -342,8 +342,12 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   { const e = Object.values(pj.p).map(r => r[3]).filter(Boolean); ok(new Set(e).size === e.length, 'builder: no ESPN id on two players'); }
   ok(Object.keys(vj.formats).length === 6 && vj.formats['1qb-ppr1'][0].join() === '1001,9000,-3,1.3' && vj.formats['1qb-ppr1'][150][3] === null, 'builder: 6 formats, rows [sleeperId, value, trend30, adp]');
   ok(makeIndex(pj).sleeperFromEspn('800002') === '1003', "builder output works as the adapters' index");
-  { const dj = JSON.parse(fs.readFileSync(path.join(out, 'depth.json'), 'utf8')); ok(dj.inj['1002'].join() === 'IR,Knee,' && !dj.inj['20004'], 'builder: injury list for the Weekly Report (fantasy positions only)'); }
-  { const dc = JSON.parse(fs.readFileSync(path.join(out, 'depth-chart.json'), 'utf8')); const rows = Object.values(dc.teams).flat(); ok(rows.length === 1 && rows[0][0] === '1002' && rows[0][3] === 1 && rows[0][4] === 'IR', 'builder: depth chart for the column writer (players with a depth order)'); }
+  { const dj = JSON.parse(fs.readFileSync(path.join(out, 'depth.json'), 'utf8'));
+    ok(dj.inj['1002'].join() === 'IR,Knee,' && !dj.inj['20004'] && dj.out['1002'] === 'IR', 'builder: injury list for the Weekly Report and Stats (QB-TE only; long-term in out)');
+    const rbs = Object.values(dj.teams).flat(); ok(rbs.length === 2 && rbs.find(x => x.sid === '1002').o === 1 && rbs.find(x => x.sid === '1008').o === 99 && !!dj.updatedAt, 'builder: depth.json RB depth order (active RBs; no RB slot = 99)', JSON.stringify(rbs)); }
+  { const nj = JSON.parse(fs.readFileSync(path.join(out, 'sleeper-names.json'), 'utf8'));
+    ok(nj.p['1008'].join() === 'Built Player 7,RB,CLE,0' && nj.p.KC && nj.p.KC[1] === 'DEF' && !nj.p['20004'], 'builder: sleeper-names.json (name, position, team, years in the league; defenses; no CBs)', JSON.stringify([nj.p['1008'], nj.p.KC])); }
+  { const dc = JSON.parse(fs.readFileSync(path.join(out, 'depth-chart.json'), 'utf8')); const rows = Object.values(dc.teams).flat(); ok(rows.length === 1 && rows[0][0] === '1002' && rows[0][2] === 'RB' && rows[0][3] === 1 && rows[0][4] === 'IR' && dc.cols.join() === 'sid,n,slot,o,inj,gid', 'builder: depth chart for the column writer and Stats (active players with a depth slot)'); }
   ok(vj.dynasty && Object.keys(vj.dynasty).join() === '1qb-ppr1,sf-ppr1' && vj.dynasty['1qb-ppr1'][0].join() === '1001,9500', 'builder: dynasty values cached as [sleeperId, value] for the formats it got');
   // a broken FantasyCalc format keeps the old rows and fails the run
   fs.writeFileSync(path.join(fc, 'fc-sf-ppr1.json'), JSON.stringify(fcRows(20)));

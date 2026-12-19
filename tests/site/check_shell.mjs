@@ -32,7 +32,7 @@ const BASE = `http://127.0.0.1:${server.address().port}/`;
 let pass = 0; const fails = [];
 const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
 const sleeper = F.sleeperBodies(), espn = JSON.stringify(F.espnRaw());
-const TABS = ['league', 'calc', 'chart', 'weekly', 'keepers', 'buysell', 'waivers', 'draft', 'preseason'];
+const TABS = ['league', 'calc', 'chart', 'weekly', 'stats', 'keepers', 'buysell', 'waivers', 'draft', 'preseason'];
 
 const browser = await chromium.launch();
 for (const width of [1280, 390]) {
@@ -177,6 +177,34 @@ for (const width of [1280, 390]) {
   await nm.click();
   await page.waitForFunction(() => location.hash === '#chart', null, { timeout: 5000 }).catch(() => {});
   ok(await page.waitForSelector('#view input[type=search]', { timeout: 5000 }).then(() => page.inputValue('#view input[type=search]'), () => null) === who, `${width}: a name in the Weekly Report opens the Trade Chart searched for him`, who);
+
+  // Stats: the copied page gets the league (scoring label, My team filter on), its four sub-tabs draw, the selected one is
+  // orange, and a tapped player opens the Trade Chart searched for him
+  {
+    const before = errors.length;
+    await page.goto(`${BASE}#stats`);
+    const sf = page.frameLocator('#stats-frame');
+    ok(await sf.locator('#statsScoring').filter({ hasText: 'your league' }).waitFor({ timeout: 10000 }).then(() => true, () => false), `${width}: Stats page uses the league's scoring`);
+    ok(await sf.locator('#statsOwner').isEnabled(), `${width}: Stats page knows the teams (My team / Free agents filter on)`);
+    ok(await sf.locator('#statsBox tbody tr, #stCards [data-statsopen], #stCards button').first().waitFor({ timeout: 10000 }).then(() => true, () => false), `${width}: Stats players table / cards drawn`);
+    for (const [sub, pane] of [['stream', '#streamPane'], ['usage', '#usagePane'], ['proj', '#projPane']]) {
+      await sf.locator(`[data-statssub="${sub}"]`).click();
+      const drawn = await sf.locator(pane).evaluate(el => new Promise(res => { let n = 0; const t = setInterval(() => { if ((!el.classList.contains('hidden') && el.textContent.trim().length > 40 && !/^Loading/.test(el.textContent.trim())) || ++n > 50) { clearInterval(t); res(!el.classList.contains('hidden') && el.textContent.trim().slice(0, 60)); } }, 100); })).catch(e => 'err ' + e.message);
+      const orange = await sf.locator(`[data-statssub="${sub}"]`).evaluate(el => [el.className, getComputedStyle(el).backgroundColor].join(' / ')).catch(e => 'err ' + e.message);
+      ok(!!drawn && !/^err/.test(drawn) && !/^Loading/.test(drawn) && /\bacc\b/.test(orange) && /rgb\((184, 86, 54|160, 70, 40)\)$/.test(orange), `${width}: Stats ${sub} draws, its button orange`, `${drawn} | ${orange}`);
+    }
+    ok(errors.length === before, `${width}: no page errors on the Stats tab`, errors.slice(before).join(' | '));
+    await sf.locator('[data-statssub="players"]').click();
+    const btn = sf.locator('[data-statsopen], [data-stcard]').first();
+    const who = await btn.evaluate(el => { const tr = el.closest('tr'); return el.dataset.stname || (tr && tr.querySelector('.st-pin') ? tr.querySelector('.st-pin').textContent : el.textContent); }).catch(() => '');
+    // the table's name button (desktop) or card (phone) opens the dynasty card there; here any [data-player] / stats card
+    const card = sf.locator('#statsBox [data-player], #statsBox [data-stcard], #stCards [data-player], #stCards [data-stcard]').first();
+    const nm = await card.evaluate(el => el.dataset.stname || el.textContent.trim()).catch(() => '');
+    await card.click().catch(() => {});
+    await page.waitForFunction(() => location.hash === '#chart', null, { timeout: 5000 }).catch(() => {});
+    const q = await page.waitForSelector('#view input[type=search]', { timeout: 5000 }).then(() => page.inputValue('#view input[type=search]'), () => null);
+    ok(!!q && nm.includes(q), `${width}: a player tapped on the Stats page opens the Trade Chart searched for him`, `${q} / ${nm} / ${who}`);
+  }
 
   // Keepers
   await page.goto(`${BASE}#keepers`);

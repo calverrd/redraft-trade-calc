@@ -4,6 +4,7 @@ import * as calc from './views/calc.js';
 import * as chart from './views/chart.js';
 import * as keepers from './views/keepers.js';
 import * as weekly from './views/weekly.js';
+import * as stats from './views/stats.js';
 import { ACC } from './views/dom.js';
 import * as buysell from './views/buysell.js';
 import * as waivers from './views/waivers.js';
@@ -14,6 +15,7 @@ const TABS = {
   calc: el => calc.render(el),
   chart: el => chart.render(el),
   weekly: el => weekly.render(el),
+  stats: el => stats.render(el),
   keepers: el => keepers.render(el),
   buysell: el => buysell.render(el),
   waivers: el => waivers.render(el),

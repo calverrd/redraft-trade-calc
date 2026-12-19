@@ -38,6 +38,8 @@ jobs:
           FETCH_FIRST=$SEASON python3 scripts/fetch_nflverse.py /tmp/nflverse_raw
           STATS_FIRST=$SEASON python3 scripts/build_stats.py /tmp/nflverse_raw /tmp/stats
           python3 scripts/build_usage.py /tmp/stats/$SEASON.json data/usage.json
+          # the Stats page reads this season's file (build_stats.py checks it before writing; nothing written = keep yesterday's)
+          if [ -f /tmp/stats/$SEASON.json ] && [ -f /tmp/stats/index.json ]; then mkdir -p data/stats && cp /tmp/stats/$SEASON.json /tmp/stats/index.json data/stats/; fi
       - name: Weekly Report edition (scripts/report/build_report.py, copied from dynasty-trade-calc)
         # one edition per finished week into data/reports (an edition for the same week is replaced); a failed build
         # keeps the editions there. --stale-ok: the dynasty site holds an edition back while its rookie odds lag; this
@@ -67,6 +69,15 @@ jobs:
         run: |
           SEASON=$(python3 -c "from datetime import date; d = date.today(); print(d.year if d.month >= 8 else d.year - 1)")
           python3 scripts/build_kdst.py /tmp/nflverse_raw /tmp/stats/$SEASON.json data/kdst.json data/players.json
+      - name: Weekly projections and betting lines for the Stats page (scripts/proj/build_proj.py, build_lines.py; copied from dynasty-trade-calc)
+        # build_proj.py writes its log files next to its output, so it runs in /tmp/projout and only proj.json is kept;
+        # a failed build keeps yesterday's proj.json / lines.json
+        if: success() || failure()
+        continue-on-error: true
+        run: |
+          mkdir -p /tmp/projout && cp data/proj.json /tmp/projout/ 2>/dev/null || true
+          python3 scripts/proj/build_proj.py /tmp/nflverse_raw /tmp/projout/proj.json && cp /tmp/projout/proj.json data/proj.json
+          python3 scripts/proj/build_lines.py /tmp/nflverse_raw /tmp/projout/lines.json && cp /tmp/projout/lines.json data/lines.json
       - name: Commit
         # also after a partial failure: the builder writes each file only if its own download passed, so whatever
         # was rebuilt is good to commit, while the run still shows red for the part that failed
@@ -78,6 +89,7 @@ jobs:
           git add data/projections_ros.json 2>/dev/null || true
           git add data/usage.json 2>/dev/null || true
           git add data/kdst.json 2>/dev/null || true
+          git add data/stats data/proj.json data/lines.json data/sleeper-names.json 2>/dev/null || true
           git add data/depth.json data/depth-chart.json data/reports 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Data: players.json and values_redraft.json"
           git pull --rebase -q origin main   # a push made during the run would otherwise reject this one

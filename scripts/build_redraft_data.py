@@ -103,6 +103,71 @@ def fantasy_pos(pl: dict) -> str | None:
     return None
 
 
+# ---- Sleeper's daily player list -> three small files the Weekly Report and Stats pages read. Ported from
+# dynasty-trade-calc scripts/update-ktc.mjs (buildDepth, buildDepthChart, buildNames), same formats, so the copied
+# report.html / stats.html / build_report.py / write_column.py read them unchanged.
+SKILL = ("QB", "RB", "WR", "TE")
+CHART_SLOTS = {"QB", "RB", "LWR", "RWR", "SWR", "TE"}
+NAME_POS = {"QB", "RB", "WR", "TE", "K", "DEF"}
+
+
+def _inj(pl: dict) -> str:
+    return pl.get("injury_status") or ("IR" if re.search(r"injured reserve|physically unable", pl.get("status") or "", re.I) else "")
+
+
+def _name(pl: dict) -> str:
+    return pl.get("full_name") or f"{pl.get('first_name') or ''} {pl.get('last_name') or ''}".strip()
+
+
+def build_depth(sleeper: dict, now: str) -> dict:
+    """depth.json: teams = each team's RBs in depth order (top 5; o 99 = no RB slot), out = long-term absences
+    (IR / PUP / NFI / Sus), inj = [status, body part, notes] for QB / RB / WR / TE listed IR, PUP, NFI, Sus, Out or
+    Doubtful (Questionable left out: Sleeper keeps old body parts on healthy players)."""
+    teams, out, inj = {}, {}, {}
+    for sid, pl in sleeper.items():
+        if pl.get("position") == "RB" and pl.get("team") and pl.get("active"):
+            o = pl.get("depth_chart_order")
+            teams.setdefault(pl["team"], []).append({"sid": str(sid), "n": _name(pl), "o": o if pl.get("depth_chart_position") == "RB" and isinstance(o, (int, float)) else 99,
+                                                     "inj": _inj(pl) or None, "age": pl.get("age")})
+        if pl.get("position") in SKILL:
+            st = _inj(pl)
+            if re.match(r"(IR|PUP|NFI|Sus)", st, re.I): out[str(sid)] = st
+            if re.match(r"(IR|PUP|NFI|Sus|Out|Doubtful)", st, re.I): inj[str(sid)] = [st, str(pl.get("injury_body_part") or ""), str(pl.get("injury_notes") or "")]
+    for t in teams: teams[t] = sorted(teams[t], key=lambda x: (x["o"], x["n"]))[:5]
+    return {"updatedAt": now, "teams": teams, "out": out, "inj": inj}
+
+
+def build_depth_chart(sleeper: dict, p: dict, now: str) -> dict:
+    """data/depth-chart.json: every team's QB / RB / WR / TE depth chart, rows [sleeperId, name, slot, order, injury,
+    gsisId]; gsis from Sleeper, else this site's crosswalk (players.json)."""
+    teams, count = {}, 0
+    for sid, pl in sleeper.items():
+        if pl.get("position") not in SKILL or not pl.get("team") or not pl.get("active"): continue
+        slot, o = pl.get("depth_chart_position"), pl.get("depth_chart_order")
+        if slot not in CHART_SLOTS or not isinstance(o, (int, float)): continue
+        gid = str(pl.get("gsis_id") or "").strip() or ((p.get(str(sid)) or [None] * 6)[5] or "")
+        teams.setdefault(pl["team"], []).append([str(sid), _name(pl), slot, o, _inj(pl), gid]); count += 1
+    for t in teams: teams[t].sort(key=lambda r: (r[3], r[1]))
+    return {"updatedAt": now, "count": count, "cols": ["sid", "n", "slot", "o", "inj", "gid"], "teams": teams}
+
+
+def build_names(sleeper: dict, now: str) -> dict:
+    """data/sleeper-names.json: Sleeper id -> [name, position, team, years_exp?] for fantasy-position players who are
+    active, on a team or ranked (the Stats page names kickers and defenses with it; years_exp 0 = rookie)."""
+    out = {}
+    for sid, x in sleeper.items():
+        pos = x.get("position") if x.get("position") in NAME_POS else next((y for y in (x.get("fantasy_positions") or []) if y in NAME_POS), None)
+        if not pos: continue
+        try: ranked = float(x.get("search_rank")) < 9999999
+        except (TypeError, ValueError): ranked = False
+        if not x.get("active") and not x.get("team") and not ranked: continue
+        n = (f"{x.get('first_name') or ''} {x.get('last_name') or ''}".strip() or str(sid)) if pos == "DEF" else _name(x)
+        if not n: continue
+        yx = x.get("years_exp")
+        out[str(sid)] = [n, pos, x.get("team") or "", yx] if isinstance(yx, (int, float)) else [n, pos, x.get("team") or ""]
+    return {"updatedAt": now, "count": len(out), "p": out}
+
+
 def build_players(sleeper: dict, dp_rows: list[dict], fc_ids: dict[str, int]) -> dict:
     dp, by_name = {}, {}
     for r in dp_rows:
@@ -247,21 +312,9 @@ def main() -> int:
             "updated": now, "sources": ["sleeper players/nfl", "dynastyprocess db_playerids", "fantasycalc ids"],
             "fields": ["name", "pos", "team", "espn", "fc", "gsis"], "count": len(p), "p": p})
         # (after the sanity checks above, Gemini Dec 19: a bad Sleeper list must not replace these either)
-        # injury list for the Weekly Report (scripts/report/build_report.py reads depth.json's "inj": Sleeper id ->
-        # [status, body part, notes]; it leaves long-term statuses, IR / PUP / NFI / Sus, off its mover lists)
-        inj = {str(sid): [pl.get("injury_status"), pl.get("injury_body_part") or "", pl.get("injury_notes") or ""]
-               for sid, pl in sleeper.items() if pl.get("injury_status") and fantasy_pos(pl)}
-        write_json(os.path.join(out_dir, "depth.json"), {"updated": now, "source": "sleeper players/nfl injury fields", "inj": inj})
-        # depth chart for the column writer (scripts/report/write_column.py reads data/depth-chart.json, the dynasty site's
-        # format): team -> [[sleeper id, name, depth position, depth order, injury status, gsis id]], Sleeper's team codes
-        dc = {}
-        for sid, row in p.items():
-            pl = sleeper.get(sid) or {}
-            if row[2] and pl.get("depth_chart_order") is not None:
-                dc.setdefault(row[2], []).append([sid, row[0], pl.get("depth_chart_position") or row[1], pl.get("depth_chart_order"),
-                                                  pl.get("injury_status") or "", row[5] or ""])
-        for rows in dc.values(): rows.sort(key=lambda r: (str(r[2]), r[3]))
-        write_json(os.path.join(out_dir, "depth-chart.json"), {"updated": now, "source": "sleeper players/nfl depth fields", "teams": dc})
+        write_json(os.path.join(out_dir, "depth.json"), build_depth(sleeper, now))
+        write_json(os.path.join(out_dir, "depth-chart.json"), build_depth_chart(sleeper, p, now))
+        write_json(os.path.join(out_dir, "sleeper-names.json"), build_names(sleeper, now))
         print(f"players.json: {len(p)} players ({dst} DST), "
               f"{sum(1 for r in p.values() if r[3])} with ESPN ids, {sum(1 for r in p.values() if r[4])} with FantasyCalc ids")
         espn_seen, dup = {}, []

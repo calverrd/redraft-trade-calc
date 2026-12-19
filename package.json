@@ -8,6 +8,7 @@
   },
   "devDependencies": {
     "ajv": "^8.17.1",
+    "eslint": "^8.57.1",
     "playwright": "1.63.0"
   }
 }

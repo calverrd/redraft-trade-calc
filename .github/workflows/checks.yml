@@ -21,6 +21,7 @@ jobs:
       - run: node tests/engines/check_phase3.mjs
       - run: node tests/engines/check_keepers.mjs
       - run: node tests/site/check_shell.mjs
+      - run: node tests/site/check_stats_page.mjs
       - run: node tests/site/check_syntax.mjs .
       - run: pip install numpy pandas scikit-learn
       - run: for t in tests/proj/test_*.py; do python3 "$t" || exit 1; done
