@@ -1,6 +1,6 @@
 # Phase 3 change report: Buy & Sell, Waiver Wire
 
-Status: built and committed locally Dec 19, 2026; **not pushed** (waiting for the Gemini pass and the owner's OK).
+Status: **confirmed** (Gemini, Dec 19, 2026).
 Gate (CLAUDE.md §5): the free-agent filter excludes every rostered (and IR) player in synced Sleeper / ESPN leagues;
 Buy / Sell scores sort cleanly with zero NaN. Both pass offline (engine tests and the browser), and the live gate now
 checks both on the owner's real leagues (runs after the push).
@@ -68,6 +68,8 @@ fc-history.json) and is the obvious next lab.
 - Screenshots at 1280 and 390 (Tailwind built locally): no sideways scroll, no errors.
 
 ## Gemini review (Dec 19, 2026): confirmed with fixes, all fixed
+
+**Gemini's confirmation pass (Dec 19, 2026): all four fixes confirmed, no new problems. Phase 3 is confirmed.**
 
 | Finding | Fix | Test (fails on the old code) |
 | --- | --- | --- |
