@@ -182,10 +182,11 @@ export function buildKeeperCtx({ state, values, format, names = () => null, rule
   for (const o of byId.values()) {
     if (!o.vd) o.vd = o.vr;   // no dynasty value: his redraft value stands in (the prototype's fallback)
     // no redraft value (dropped from FantasyCalc's redraft list late in the season, or out injured): his dynasty value
-    // stands in, the mirror of the line above, so he isn't cut to 0.4 x dynasty (Gemini, Dec 19; same rule as trade.js)
-    if (!o.vr) o.vr = o.vd;
-    o.vy1 = VALUE_BLEND.y1.r * o.vr + VALUE_BLEND.y1.d * o.vd;
-    o.vy2 = VALUE_BLEND.y2.r * o.vr + VALUE_BLEND.y2.d * o.vd;
+    // stands in for next season, the mirror of the line above, so he isn't cut to 0.4 x dynasty (Gemini, Dec 19; same
+    // rule as trade.js). Only for the blend: o.vr stays 0, so an injured player isn't listed as a rental worth selling now
+    const vr = o.vr || o.vd;
+    o.vy1 = VALUE_BLEND.y1.r * vr + VALUE_BLEND.y1.d * o.vd;
+    o.vy2 = VALUE_BLEND.y2.r * vr + VALUE_BLEND.y2.d * o.vd;
   }
   const universe = [...byId.values()];
   const teams = state.teams.map(t => {

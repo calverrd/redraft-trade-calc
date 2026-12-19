@@ -113,6 +113,7 @@ ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 
     const v2 = { ...values, formats: { ...values.formats, [fmt]: values.formats[fmt].filter(r => String(r[0]) !== id0) } };
     const c2 = buildKeeperCtx({ state: auc, values: v2, format: fmt, names: id => index.player(id) });
     ok(c2.byId.get(id0) && c2.byId.get(id0).vy1 === values.dynasty[fmt][0][1], 'Keepers: no redraft value -> next season = his dynasty value (same as the Trade Calc)');
+    ok(c2.byId.get(id0).vr === 0, "Keepers: ...but his redraft value stays 0, so he isn't a rental worth selling now (Gemini, Dec 19)");
   }
   { // on the board: an undrafted RB on a team costs $20 to keep, any other undrafted player $15
     const ctxA = buildKeeperCtx({ state: auc, values, format, names: id => index.player(id) });

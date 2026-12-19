@@ -47,4 +47,5 @@ round step and never shows round 0 (`max(1, min(latest round, waiver round + ste
 
 Left as a documented trade-off (Gemini's option): kickers and defenses have no market value, so they keep their
 points-only value and don't fade. The K/DST discount question raised with the owner earlier is still open.
-Checks now: Phase 2 104, Keepers 53, browser 218; the live check on the real Sleeper keeper league passes.
+Gemini confirmed these; its one minor note (the stand-in also overwrote the redraft value the rental-sellers list reads) is applied as it suggested: the stand-in is used only for the next-season blend. Test: the redraft value stays 0 (1 fail without it).
+Checks now: Phase 2 104, Keepers 54, browser 218; the live check on the real Sleeper keeper league passes.
