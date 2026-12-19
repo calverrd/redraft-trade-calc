@@ -101,6 +101,9 @@ for (const [label, tbl, settings, st] of [['made-up league', table, state.settin
   const lf = (total - 102 - (N - 3)) / liveLeft.reduce((a, [id]) => a + Math.max(B.base.get(id), 1) - 1, 0);
   ok(Math.abs(L.factor - lf) < 1e-9, 'live inflation = (cash left - reserves) / undrafted discretionary base');
   ok(picks.every(p => L.live.get(p.playerId) === 0), 'drafted players have no live price');
+  // picks over budget (a commissioner's fix, say): live prices floor at the minimum bid
+  const over = liveInflation(B, { picks: [{ pickNo: 1, teamId: 'a', playerId: rows[1].id, amount: 900 }], teams, settings });
+  ok(over.factor === 0 && [...over.live].filter(([, v]) => v > 0).every(([, v]) => v >= 1 - 1e-9), 'over-budget picks: live prices floor at the minimum bid');
 }
 
 // ---------- live polling: only picks after lastPickSeen ----------

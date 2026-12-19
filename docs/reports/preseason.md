@@ -76,7 +76,7 @@ So the board keeps ADP as the backbone. The model only nudges a player, at most 
 | --- | --- |
 | `scripts/preseason/preseason.py` | Season totals, board rows (teammate competition, vacated targets and carries, price in last-season points per game), features, ridge fit, nudge with each group's share, reasons, flags, ADP curves |
 | `scripts/preseason/fit_model.py` | Offline, rerun after each season, needs the dynasty site's stats files for 2018–2025. Rebuilds 2020–2026, reruns the leave-one-season-out check (prints 0.118), writes `data/preseason_model.json` (one model per board season, each fit only on earlier seasons; ADP curves; history for the position table) and `data/preseason/2026.json` |
-| `scripts/preseason/build_preseason.py` | Daily, in `build-data.yml`. Next season's board once Sleeper has ADP for it (a "waiting" file before), K/DST by ADP, `data/preseason/index.json` |
+| `scripts/preseason/build_preseason.py` | Daily, in `build-data.yml`. This season's and next season's boards until each one's regular season starts (Sleeper's `/state/nfl`), once Sleeper has ADP for them (a "waiting" file before; a ready board is never replaced by one); K/DST by ADP; `data/preseason/index.json` |
 | `assets/js/engines/preseason.js` | Expected points from ADP, the capped nudge, ranking by league value, tiers, position by round, nudge report |
 | `assets/js/views/preseason.js` | The tab |
 
@@ -121,6 +121,18 @@ These three reached me only as a list, so each was checked against the code.
 | ESPN `draftId: ""` stops polling | Not in this code: the ESPN adapter always sets `draftId` to `<leagueId>-<season>`, so an ESPN draft (even before it starts) is polled | None |
 | Flat-mode deflation can go under the minimum bid | Real: overpriced keepers made flat mode take the same dollars off everyone, so cheap players went under $1. Keepers costing more than all the money left could do the same in top-heavy mode | Flat deflation takes at most what each player has above the minimum and spreads the rest (`flatShares`), so the total still comes off. The keeper factor never goes below 0, so prices floor at the minimum bid. Tests: overpriced in-pool keepers (no price under $1 in either mode, totals still match), `flatShares` by hand, keepers over the whole budget (+6 checks, 62 in all) |
 
+## Gemini's review of the Pre-Season tab (Dec 19)
+
+Gemini confirmed there's no look-ahead leak and that all five draft-board fixes are in. On its findings:
+
+| Finding | Check | Change |
+| --- | --- | --- |
+| A short ADP answer from Sleeper replaces a ready board with "waiting" | Real | `build_board` keeps a ready board when Sleeper returns too few players with ADP, and the build exits 1 (the workflow step is continue-on-error, so the rest of the data still commits and the run shows red). Test: a ready file survives an empty ADP answer; a new season with no ADP gets a waiting file. Fails without the guard |
+| Season rollover depends on the stats index's `current` key | The key exists, so the fallback isn't the problem. But checking it found a real one: the stats build moves `current` to the new season in August, so the build would have jumped to next year's (empty) board and stopped updating this year's during draft season | `current_season()` falls back to the latest season with games. `open_seasons()` builds this season and next, each until its regular season starts (Sleeper's `/state/nfl`: pre / regular / post / off); after kickoff a board is left as it was. Tests: December, offseason, August, after kickoff |
+| Shared synthetic ids in the position-by-round table skip a player | Not a bug: `replacementBaselines` walks each position's list by index, so ids only break sort ties and fill an output set the table doesn't use | Ids are by row anyway (harmless). Test: same-ADP players both counted and the table matches near-equal ADPs. It passes either way, so it's a guard, not a break test |
+| `liveInflation` not floored at 0 | Real (an over-budget pick could give negative prices) | `Math.max(0, …)`, as in `keeperInflation`. Test: a $900 pick, prices floor at the minimum bid; fails without the floor |
+| The kept count can disagree with its breakdown | Real (a kept K / DST, or a player without ADP, wasn't in the breakdown) | Positions come from the board, then K / DST, then the league's players ('other' if none), so the parts always add up. Browser test: a kept QB–TE plus a kept kicker, "2 kept: … 1 K" |
+
 ## Tests
 
 - **`tests/engines/check_preseason.mjs` (45 checks):**
@@ -147,9 +159,9 @@ These three reached me only as a list, so each was checked against the code.
 | phase1 | 146 |
 | phase2 | 105 |
 | phase3 | 52 |
-| phase4 | 62 |
+| phase4 | 63 |
 | keepers | 54 |
-| preseason | 45 + 19 |
+| preseason | 46 + 28 |
 | shell | 218 |
 | stats | 30 |
 | draft page | 37 |

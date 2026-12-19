@@ -66,6 +66,13 @@ ok(P10.table[0].RB.n < P.table[0].RB.n, 'rounds are the league\'s size (10 picks
 const PSF = positionByRound(M.history, SF, { seasons: [2020, 2021, 2022, 2023, 2024, 2025] });
 ok(PSF.table[3].QB.mean > P.table[3].QB.mean, 'superflex: QBs worth more over replacement');
 
+// two players with the same season, position and ADP both count: the table is the same as when their ADPs differ by a
+// hair. (replacementBaselines walks positions by index, so shared ids never skipped anyone; ids are by row anyway.)
+const filler = Array.from({ length: 80 }, (_, i) => [2020, ['QB', 'RB', 'WR', 'TE'][i % 4], 20 + i, 14 - i / 8]);
+const same = positionByRound([[2020, 'WR', 5, 20], [2020, 'WR', 5, 18], ...filler], S, { seasons: [2020] });
+const apart = positionByRound([[2020, 'WR', 5, 20], [2020, 'WR', 5.0001, 18], ...filler], S, { seasons: [2020] });
+ok(same.table[0].WR.n === 2 && JSON.stringify(same.table) === JSON.stringify(apart.table), 'same-ADP players both counted, baseline unchanged');
+
 // ---------- nudge report ----------
 const rep = nudgeReport(R.filter(r => r.adp <= 200), 6);
 ok(rep.up.n > 10 && rep.down.n > 10 && Number.isFinite(rep.up.mean) && Number.isFinite(rep.down.mean), 'look-back report: both groups filled');

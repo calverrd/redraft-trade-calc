@@ -71,16 +71,24 @@ for (const width of [1280, 390]) {
   await page.goto(`${BASE}#league`); await page.fill('#f-league', F.SLEEPER_LEAGUE); await page.click('form button[type=submit]');
   await page.waitForSelector('#view h3:text-is("League synced")');
   const real = B26.players.find(p => p.adp > 15 && p.adp < 40);
-  await page.evaluate(real => {
+  const kick = B26.kdst.find(p => p.pos === 'K');
+  await page.evaluate(([real, kick]) => {
     const s = JSON.parse(localStorage.getItem('rtc_league_state')); const st = s.state || s;
-    const k = st.draft.picks.find(p => p.isKeeper); k.playerId = real.id; st.players[real.id] = { name: real.name, pos: real.pos, nflTeam: real.team, ids: { sleeper: real.id, espn: null, fantasycalc: null, gsis: null } };
+    const ks = st.draft.picks.filter(p => p.isKeeper);
+    ks[0].playerId = real.id; st.players[real.id] = { name: real.name, pos: real.pos, nflTeam: real.team, ids: { sleeper: real.id, espn: null, fantasycalc: null, gsis: null } };
+    // a second keeper: a kicker (not on the QB-TE board) counts in the summary too
+    const k2 = ks[1] || { ...ks[0], pickNo: 9999 }; if (!ks[1]) st.draft.picks.push(k2);
+    k2.playerId = kick.id; k2.isKeeper = true; st.players[kick.id] = { name: kick.name, pos: 'K', nflTeam: kick.team, ids: { sleeper: kick.id, espn: null, fantasycalc: null, gsis: null } };
+    for (const p of st.draft.picks.filter(p => p.isKeeper && p !== ks[0] && p !== k2)) p.isKeeper = false;
     localStorage.setItem('rtc_league_state', JSON.stringify(s));
-  }, real);
+  }, [real, kick]);
   await page.goto(`${BASE}#preseason`); await page.waitForSelector('[data-board]');
   await page.click('[data-season="2026"]'); await page.waitForSelector('[data-lookback]');
   ok((await page.textContent('#view')).includes('10-team'), `${width}: the league's own lineup (10-team)`);
   ok(await page.locator(`tr[data-player="${real.id}"] [data-kept]`).count() === 1, `${width}: the league's keeper marked kept`);
-  ok(/1 kept off the board/.test(await page.textContent('[data-kept-summary]')), `${width}: kept count before Round 1`, await page.textContent('[data-kept-summary]'));
+  const summ = await page.textContent('[data-kept-summary]');
+  const parts = [...summ.split(':')[1].matchAll(/(\d+) /g)].map(m => Number(m[1]));
+  ok(/^2 kept off the board/.test(summ) && parts.reduce((a, b) => a + b, 0) === 2 && /1 K\b/.test(summ), `${width}: kept count before Round 1 adds up, kicker included`, summ);
   await page.check('[data-hide-kept]');
   ok(await page.locator(`tr[data-player="${real.id}"]`).count() === 0, `${width}: hide kept players`);
   ok(errors.length === 0, `${width}: no page errors`, errors.slice(0, 3).join(' | '));

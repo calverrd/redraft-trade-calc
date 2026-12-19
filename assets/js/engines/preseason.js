@@ -68,7 +68,8 @@ export function tiers(list, key = 'vorp', depth = list.length) {
 export function positionByRound(history, settings, { seasons, rounds = 15 } = {}) {
   const N = settings.numTeams;
   const bySeason = new Map();
-  for (const [s, pos, adp, ppw] of history) if (!seasons || seasons.includes(s)) (bySeason.get(s) || bySeason.set(s, []).get(s)).push({ id: `${s}-${pos}-${adp}`, pos, adp, pts: ppw });
+  // ids by row number: two players can share a season, position and ADP, and replacementBaselines tracks ids
+  history.forEach(([s, pos, adp, ppw], i) => { if (!seasons || seasons.includes(s)) (bySeason.get(s) || bySeason.set(s, []).get(s)).push({ id: `h${i}`, pos, adp, pts: ppw }); });
   const cell = new Map(), beat = new Map(), seen = new Map();
   for (const [s, rows] of bySeason) {
     const base = replacementBaselines(rows, settings.starterSlots, N).baseline;

@@ -69,6 +69,33 @@ ok(e['nudge'] == 0.0 and e['reasons'] == [], 'no nudge past the top 200')
 e = board_entry(dict(row(adp=40.0), ppw=10.0, gp=14, resid=1.5), m, results=True)
 ok(e['ppw'] == 10.0 and e['resid'] == 1.5 and e['gp'] == 14, 'look-back entries carry the result')
 
+# ---------- the daily build: which seasons, and a ready board never replaced by "waiting" ----------
+import json, tempfile, shutil
+import build_preseason as bp
+ok(bp.current_season({'current': 2026, 'seasons': []}) == 2026, 'current season from the index key')
+ok(bp.current_season({'seasons': [{'season': 2026, 'weeks': 15}, {'season': 2027, 'weeks': 0}]}) == 2026, 'no key: the latest season with games')
+ok(bp.current_season({}) == 2026, 'nothing: 2026')
+ok(bp.open_seasons(2026, {'season': '2026', 'season_type': 'regular'}) == [2027], 'December 2026: next season only')
+ok(bp.open_seasons(2026, {'season': '2027', 'season_type': 'off'}) == [2027], 'offseason (Sleeper on 2027): 2027')
+ok(bp.open_seasons(2027, {'season': '2027', 'season_type': 'pre'}) == [2027, 2028], 'August 2027 (stats index moved on): 2027 still updates through draft season')
+ok(bp.open_seasons(2027, {'season': '2027', 'season_type': 'regular'}) == [2028], 'after kickoff: 2027 frozen')
+tmp = tempfile.mkdtemp()
+try:
+    os.makedirs(os.path.join(tmp, 'data/preseason'))
+    ready = dict(season=2099, kind='upcoming', status='ready', players=[{'id': '1'}], kdst=[])
+    json.dump(ready, open(os.path.join(tmp, 'data/preseason/2099.json'), 'w'))
+    root, adp_for = bp.ROOT, bp.adp_for
+    bp.ROOT, bp.adp_for = tmp, (lambda y, positions: [])
+    model = {'models': {'2099': {}}}
+    r1 = bp.build_board(2099, 'now', {'season': '2098', 'season_type': 'regular'}, model)
+    ok(r1 is False and json.load(open(os.path.join(tmp, 'data/preseason/2099.json'))) == ready, 'a short ADP answer keeps the ready board (and reports a problem)')
+    r2 = bp.build_board(2098, 'now', {'season': '2097', 'season_type': 'regular'}, {'models': {'2098': {}}})
+    w = json.load(open(os.path.join(tmp, 'data/preseason/2098.json')))
+    ok(r2 is True and w['status'] == 'waiting' and w['players'] == [], 'no ADP yet and no board yet: a waiting file')
+finally:
+    bp.ROOT, bp.adp_for = root, adp_for
+    shutil.rmtree(tmp)
+
 print(f'{passed} passed, {len(failed)} failed')
 for f in failed: print('FAIL:', f)
 sys.exit(1 if failed else 0)

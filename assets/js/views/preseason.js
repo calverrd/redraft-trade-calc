@@ -93,9 +93,16 @@ export async function render(el) {
     kids.push(h('div', { class: 'flex flex-wrap items-center gap-3' }, viewBtns, search, ...toggles));
 
     if (kept.size) {
-      const byPos = {}; for (const id of kept.keys()) { const p = board.players.find(x => x.id === id); if (p) byPos[p.pos] = (byPos[p.pos] || 0) + 1; }
+      // by position: the board's player, else the league's (a kept K / DST, or a player Sleeper gave no ADP), so the
+      // breakdown always adds up to the total
+      const byPos = {};
+      for (const id of kept.keys()) {
+        const pos = board.players.find(x => x.id === id)?.pos || (board.kdst || []).find(x => x.id === id)?.pos || state?.players?.[id]?.pos || 'other';
+        byPos[pos] = (byPos[pos] || 0) + 1;
+      }
+      const order = [...QB_TE, 'K', 'DST', 'other'].filter(p => byPos[p]);
       kids.push(h('p', { class: 'text-sm', 'data-kept-summary': '1' }, `${kept.size} ${look ? 'kept' : 'planned keepers'} off the board before Round 1: `,
-        ...QB_TE.filter(p => byPos[p]).map((p, i) => h('span', { class: POS_CLS[p] }, `${i ? ', ' : ''}${byPos[p]} ${p}${byPos[p] > 1 ? 's' : ''}`)), '.'));
+        ...order.map((p, i) => h('span', { class: POS_CLS[p] || '' }, `${i ? ', ' : ''}${byPos[p]} ${p === 'other' ? 'other' : p}${byPos[p] > 1 && p !== 'other' ? 's' : ''}`)), '.'));
     }
 
     const tableBox = h('div', {});

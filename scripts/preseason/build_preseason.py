@@ -2,8 +2,10 @@
 
   python3 scripts/preseason/build_preseason.py
 
-The upcoming season = the latest season in data/stats/index.json + 1 (from the 2026 season on, 2027). Until Sleeper
-has preseason ADP for it (fewer than MIN_ADP_PLAYERS drafted players), the board file says it's waiting. Uses the
+Boards: this season and next (data/stats/index.json's current season, + 1), each until its regular season starts
+(Sleeper's /state/nfl); then it's left as it was at kickoff. Until Sleeper has preseason ADP for a season (fewer than
+MIN_ADP_PLAYERS drafted players) its file says it's waiting, but a board that already has ADP is never replaced by a
+waiting file: a short answer from Sleeper is treated as a hiccup (exit 1, yesterday's board kept). Uses the
 model fit for that season in data/preseason_model.json (fit only on earlier seasons) and last season's stats.
 Also writes data/preseason/index.json (the seasons the tab can show) and K / DST ADP for each board.
 """
@@ -37,54 +39,83 @@ def write(path, obj):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     json.dump(obj, open(path, 'w'), separators=(',', ':'))
 
+def current_season(idx):
+    """The stats index's current season; from its seasons list if the key is missing; 2026 as a last resort."""
+    if idx.get('current'): return int(idx['current'])
+    played = [int(x['season']) for x in idx.get('seasons', []) if (x.get('weeks') or 0) > 0]
+    return max(played) if played else 2026
+
+def open_seasons(current, state):
+    """Boards to build: this season and next, while still before their regular season. Sleeper's state says where
+    the NFL is (season + season_type: pre / regular / post / off). In August the stats index already names the new
+    season, so the new season's board keeps updating through draft season and freezes at kickoff."""
+    s_season, s_type = int(state.get('season') or current), state.get('season_type') or 'regular'
+    return [s for s in sorted({current, current + 1}) if s > s_season or (s == s_season and s_type in ('pre', 'off'))]
+
+def build_board(target, built, state, model_file):
+    """Build one season's board. Returns False (and keeps the old file) on a problem a rerun should fix."""
+    path = os.path.join(ROOT, f'data/preseason/{target}.json')
+    old = json.load(open(path)) if os.path.exists(path) else None
+    model = model_file['models'].get(str(target)) or model_file['models'][max(model_file['models'])]
+    raw = adp_for(target, POS)
+    if len(raw) < MIN_ADP_PLAYERS:
+        if old and old.get('status') == 'ready':
+            # a board that had ADP doesn't lose it: a short answer from Sleeper is a hiccup, so keep yesterday's
+            print(f'ERROR {target}: Sleeper returned {len(raw)} players with ADP; keeping the ready board', file=sys.stderr)
+            return False
+        write(path, dict(season=target, built=built, kind='upcoming', status='waiting', players=[], kdst=[],
+                         note=f'Sleeper has no {target} ADP yet ({len(raw)} players); it usually appears in late spring.'))
+        return True
+    last = target - 1
+    prev_path = os.path.join(ROOT, f'data/stats/{last}.json')
+    if not os.path.exists(prev_path):
+        print(f'ERROR {target}: no {last} stats file; keeping the old board', file=sys.stderr)
+        return False
+    sp = get_json('https://api.sleeper.app/v1/players/nfl')
+    pj = json.load(open(os.path.join(ROOT, 'data/players.json'))); gi = pj['fields'].index('gsis')
+    gsis_of = {k: v['gsis_id'].strip() for k, v in sp.items() if v.get('gsis_id')}
+    for k, fl in pj['p'].items():
+        if isinstance(fl, list) and fl[gi]: gsis_of[k] = fl[gi]
+    prev_raw = json.load(open(prev_path))
+    prev = season_totals(prev_raw)
+    byname = {(norm(p['n']), p['pos']): g for g, p in prev_raw['players'].items()}
+    adp = {x['player_id']: x['stats']['adp_ppr'] for x in raw}
+    players = {}
+    for sid in adp:
+        i = sp.get(sid, {}); pos = i.get('position')
+        if pos not in POS: continue
+        name = i.get('full_name') or f"{i.get('first_name', '')} {i.get('last_name', '')}".strip()
+        players[sid] = dict(name=name, pos=pos, gsis=gsis_of.get(sid) or byname.get((norm(name), pos)))
+    team_by_gsis = {gsis_of[k]: team_code(v.get('team')) for k, v in sp.items() if k in gsis_of}
+    # Sleeper counts years in the league as of its current season; for next season's board, add the difference
+    shift = target - int(state.get('season') or target)
+    # last season's route counts are published after the season (nflverse); until then the per-route numbers are unknown
+    c = {k: i for i, k in enumerate(prev_raw['cols'])}
+    unpublished = not any((r[c['rt']] or 0) > 0 for p in prev_raw['players'].values() for r in p['rows']) if 'rt' in c else True
+    def age_of(sid):
+        b = sp.get(sid, {}).get('birth_date')
+        if not b: return None
+        yy, mm, dd = map(int, b.split('-')); return target - yy - ((12, 31) < (mm, dd))
+    rows = board_rows(target, adp, players, prev, lambda sid: team_code(sp.get(sid, {}).get('team')),
+                      lambda sid: int(sp.get(sid, {}).get('years_exp') or 0) + shift, age_of, roster_team=lambda g: team_by_gsis.get(g))
+    for r in rows: r['routes_unpublished'] = unpublished
+    notes = []
+    if state.get('season_type') != 'off' and int(state.get('season') or 0) < target:
+        notes.append(f'Early ADP: {target} drafts are few before the offseason, so prices will move.')
+    if unpublished:
+        notes.append(f'{last} route counts come out after the season, so per-route efficiency isn\'t in the nudge yet.')
+    write(path, dict(season=target, built=built, kind='upcoming', status='ready', adp_source='Sleeper PPR ADP (live)', notes=notes,
+                     players=[board_entry(r, model) for r in sorted(rows, key=lambda r: r['adp'])], kdst=kdst(target)))
+    return True
+
 def main():
     built = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     idx = json.load(open(os.path.join(ROOT, 'data/stats/index.json')))
-    last = int(idx.get('current') or 2026)   # the stats index names the current season
-    target = last + 1
+    state = get_json('https://api.sleeper.app/v1/state/nfl')
     model_file = json.load(open(os.path.join(ROOT, 'data/preseason_model.json')))
-    model = model_file['models'].get(str(target)) or model_file['models'][max(model_file['models'])]
-    raw = adp_for(target, POS)
-    path = os.path.join(ROOT, f'data/preseason/{target}.json')
-    if len(raw) < MIN_ADP_PLAYERS:
-        write(path, dict(season=target, built=built, kind='upcoming', status='waiting', players=[], kdst=[],
-                         note=f'Sleeper has no {target} ADP yet ({len(raw)} players); it usually appears in late spring.'))
-    else:
-        sp = get_json('https://api.sleeper.app/v1/players/nfl')
-        pj = json.load(open(os.path.join(ROOT, 'data/players.json'))); gi = pj['fields'].index('gsis')
-        gsis_of = {k: v['gsis_id'].strip() for k, v in sp.items() if v.get('gsis_id')}
-        for k, fl in pj['p'].items():
-            if isinstance(fl, list) and fl[gi]: gsis_of[k] = fl[gi]
-        prev_raw = json.load(open(os.path.join(ROOT, f'data/stats/{last}.json')))
-        prev = season_totals(prev_raw)
-        byname = {(norm(p['n']), p['pos']): g for g, p in prev_raw['players'].items()}
-        adp = {x['player_id']: x['stats']['adp_ppr'] for x in raw}
-        players = {}
-        for sid in adp:
-            i = sp.get(sid, {}); pos = i.get('position')
-            if pos not in POS: continue
-            name = i.get('full_name') or f"{i.get('first_name', '')} {i.get('last_name', '')}".strip()
-            players[sid] = dict(name=name, pos=pos, gsis=gsis_of.get(sid) or byname.get((norm(name), pos)))
-        team_by_gsis = {gsis_of[k]: team_code(v.get('team')) for k, v in sp.items() if k in gsis_of}
-        # Sleeper counts years in the league as of its current season; for next season's board, add the difference
-        state = get_json('https://api.sleeper.app/v1/state/nfl'); shift = target - int(state.get('season') or target)
-        # last season's route counts are published after the season (nflverse); until then the per-route numbers are unknown
-        c = {k: i for i, k in enumerate(prev_raw['cols'])}
-        unpublished = not any((r[c['rt']] or 0) > 0 for p in prev_raw['players'].values() for r in p['rows']) if 'rt' in c else True
-        def age_of(sid):
-            b = sp.get(sid, {}).get('birth_date')
-            if not b: return None
-            yy, mm, dd = map(int, b.split('-')); return target - yy - ((12, 31) < (mm, dd))
-        rows = board_rows(target, adp, players, prev, lambda sid: team_code(sp.get(sid, {}).get('team')),
-                          lambda sid: int(sp.get(sid, {}).get('years_exp') or 0) + shift, age_of, roster_team=lambda g: team_by_gsis.get(g))
-        for r in rows: r['routes_unpublished'] = unpublished
-        notes = []
-        if state.get('season_type') != 'off' and int(state.get('season') or 0) < target:
-            notes.append(f'Early ADP: {target} drafts are few before the offseason, so prices will move.')
-        if unpublished:
-            notes.append(f'{last} route counts come out after the season, so per-route efficiency isn\'t in the nudge yet.')
-        write(path, dict(season=target, built=built, kind='upcoming', status='ready', adp_source='Sleeper PPR ADP (live)', notes=notes,
-                         players=[board_entry(r, model) for r in sorted(rows, key=lambda r: r['adp'])], kdst=kdst(target)))
+    ok = True
+    for target in open_seasons(current_season(idx), state):
+        ok = build_board(target, built, state, model_file) and ok
     # the 2026 look-back board gets its K / DST list once (fit_model.py writes the rest)
     look = os.path.join(ROOT, 'data/preseason/2026.json')
     if os.path.exists(look):
@@ -97,6 +128,7 @@ def main():
         boards.append(dict(season=s, kind=b.get('kind'), status=b.get('status', 'ready'), players=len(b.get('players', []))))
     write(os.path.join(ROOT, 'data/preseason/index.json'), dict(built=built, boards=boards))
     print('boards:', boards)
+    if not ok: sys.exit(1)   # the workflow step is continue-on-error: the other data still commits, the run shows red
 
 if __name__ == '__main__':
     main()

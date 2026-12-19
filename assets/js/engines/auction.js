@@ -123,7 +123,8 @@ export function liveInflation(B, { picks, teams, settings }) {
   const cash = T.reduce((a, t) => a + t.remainingCash, 0);
   const reserves = Math.max(0, N - taken.size) * minBid;
   const left = remainingPool(B, taken), inLeft = new Set(left), room = left.reduce((a, id) => a + disc(B, id), 0);
-  const factor = room > 0 ? (cash - reserves) / room : 1;
+  // never below 0: picks over budget (a commissioner's fix, say) can't push prices under the minimum bid
+  const factor = room > 0 ? Math.max(0, (cash - reserves) / room) : 1;
   const live = new Map();
   for (const [id] of base) live.set(id, !inLeft.has(id) ? 0 : minBid + disc(B, id) * factor);
   return { factor, live, teams: T, cash, reserves };
