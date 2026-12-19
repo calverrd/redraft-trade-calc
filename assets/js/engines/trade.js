@@ -39,8 +39,8 @@ export function marketFormat(settings) {
  * (id -> {name, pos, nflTeam}), settings, state (optional; gives K/DST from league starts and roster owners).
  * Every value is a finite number: a player with neither a market value nor a projection isn't in the table.
  */
-export function buildValueTable({ ros, values, names = () => null, settings, state = null }) {
-  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '' });
+export function buildValueTable({ ros, values, names = () => null, settings, state = null, kdst = null }) {
+  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '', kdst });
   const v = computeVorp(proj, settings);
   const fmt = marketFormat(settings);
   const market = new Map();

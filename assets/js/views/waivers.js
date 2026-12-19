@@ -47,9 +47,10 @@ export async function render(el) {
     kids.push(h('div', { class: 'grid gap-4 sm:grid-cols-2' }, ['QB', 'TE', 'K', 'DST'].map(pos => h('section', { 'aria-label': `${pos} streamers` },
       h('h4', { class: 'text-sm font-semibold' }, pos),
       b.streamers[pos].length ? h('ul', { class: 'text-sm' }, b.streamers[pos].map(x => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' }, who(x.r), h('span', { class: 'tabular-nums' }, fmt(x.next, 1)))))
-        : h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, pos === 'K' || pos === 'DST' ? 'None with starts in this league to project from.' : 'None projected.')))));
+        : h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, pos === 'K' || pos === 'DST' ? (table.proj.kdst ? 'None free.' : 'None with starts in this league to project from.') : 'None projected.')))));
 
     // stashes
+    if (table.proj.kdst) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, 'K and DST: the Schedule Edge projection (team scoring, opponent, betting line, domes; standard scoring), from the dynasty calculator.'));
     kids.push(h('h3', { class: 'mt-6 font-semibold' }, 'Role Forecaster stashes'));
     kids.push(b.stashes.length ? tbl([['Player'], ['Role Forecast', 'text-right'], ['Last 4 vs season', 'text-right'], ['ROS PPG', 'text-right hidden sm:table-cell']],
       b.stashes.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td(who(x.r)),

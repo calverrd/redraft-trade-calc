@@ -5,7 +5,7 @@ import { loadIndex } from './adapters/players.js';
 import { load } from './state/leagueState.js';
 import { buildValueTable } from './engines/trade.js';
 import { DEFAULT_SETTINGS } from './engines/vorp.js';
-import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL } from './config.js';
+import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL } from './config.js';
 
 const cache = {};
 function once(key, f) { return (cache[key] ||= f().catch(e => { delete cache[key]; throw e; })); }
@@ -21,15 +21,15 @@ export const getUsage = () => optional('usage', USAGE_URL);
 
 /** {state|null, settings, table, ros, values, index}. */
 export async function getModel() {
-  const [index, ros, values] = await Promise.all([playersIndex(), optional('ros', ROS_URL), optional('values', VALUES_URL)]);
+  const [index, ros, values, kdst] = await Promise.all([playersIndex(), optional('ros', ROS_URL), optional('values', VALUES_URL), optional('kdst', KDST_URL)]);
   const state = load()?.state || null;
   const settings = state?.settings || DEFAULT_SETTINGS;
-  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}`;
+  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}`;
   if (key !== tableKey) {
-    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state });
+    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst });
     tableKey = key;
   }
-  return { state, settings, table: tableVal, ros, values, index };
+  return { state, settings, table: tableVal, ros, values, index, kdst };
 }
 
 /** "Your team", remembered per league on this device (not league data, not a credential). */

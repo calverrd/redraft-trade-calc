@@ -4,12 +4,12 @@
 import { roleForecast, boxPoints, expectedPpg, mispricing, usageFor, ROLE_W, ROLE_W2, MIN_GAMES, BOARD_CUT, TD_FLAG } from '../../assets/js/engines/mispricing.js';
 import { freeAgents, waiverBoards, FAAB_PCT_PER_POINT } from '../../assets/js/engines/waivers.js';
 import { buildValueTable } from '../../assets/js/engines/trade.js';
-import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
+import { DEFAULT_SETTINGS, buildProjections, computeVorp } from '../../assets/js/engines/vorp.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { espnToState } from '../../assets/js/adapters/espn.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
 import * as F from '../state/fixtures.mjs';
-import { rosJson, valuesJson, usageJson, USAGE_BOX } from './fixtures2.mjs';
+import { rosJson, valuesJson, usageJson, kdstJson, BYE_TEAM, USAGE_BOX } from './fixtures2.mjs';
 
 let pass = 0; const fails = [];
 const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${extra ? ` (${extra})` : ''}`); };
@@ -105,6 +105,36 @@ const usage = usageJson();
   ok(none.scored.length === 0 && none.buy.length === 0, 'no usage file: empty boards, no error');
   const def = mispricing({ table: buildValueTable({ ros: rosJson(), values: valuesJson(), names: id => index.player(id), settings: DEFAULT_SETTINGS }), usage, scoring: DEFAULT_SETTINGS.scoring });
   ok(def.scored.every(x => Number.isFinite(x.score)), 'no league synced: default scoring, still no NaN');
+}
+
+// ---------- K / DST: Schedule Edge projections (data/kdst.json) ----------
+{
+  const kd = kdstJson();
+  const proj = buildProjections({ ros: rosJson(), settings: state.settings, state, kdst: kd });
+  const dst = Object.values(proj.players).filter(p => p.pos === 'DST'), ks = Object.values(proj.players).filter(p => p.pos === 'K');
+  ok(proj.kdst && dst.length === 32 && dst.every(p => p.source === 'schedule-edge'), 'every team defense projected from kdst.json (not only started ones)');
+  const withK = Object.values(kd.teams).filter(t => t.kicker).length;
+  ok(withK >= 4 && ks.filter(p => p.source === 'schedule-edge').length === withK, `every team's kicker projected (${withK} made-up teams have one)`);
+  const bye = proj.players[BYE_TEAM];
+  ok(bye.weekly[16] === 0 && bye.weekly[15] > 0 && Math.abs(bye.ros - bye.weekly[15] - bye.weekly[17]) < 1e-9, 'a bye week projects 0; ROS = the sum of the weeks');
+  ok(Object.keys(proj.kdstReplacement).length === 0, 'with every team projected, the usual replacement level applies (no league-average override)');
+  const v = computeVorp(proj, state.settings);
+  ok(Object.values(v.vorp).every(Number.isFinite) && v.baseline.DST > 0 && v.baseline.K > 0, 'K / DST baselines, all numbers');
+  const dd = v.demand.DST, dpool = Object.values(proj.players).filter(p => p.pos === 'DST');
+  const stream = proj.weeks.reduce((a, w) => a + dpool.map(p => p.weekly[w] || 0).sort((x, y) => y - x)[dd], 0);
+  ok(v.baseline.DST >= stream - 1e-9 && dd === state.settings.numTeams, 'DST replacement = streaming: each week\'s (starts + 1)-th best defense, summed');
+  const stale = buildProjections({ ros: rosJson(), settings: state.settings, state, kdst: { ...kd, season: 2025 } });
+  ok(!stale.kdst && Object.values(stale.players).filter(p => p.source === 'schedule-edge').length === 0, "another season's kdst.json is not used");
+  const partial = buildProjections({ ros: rosJson(), settings: state.settings, state, kdst: { ...kd, weeks: [15] } });
+  ok(Object.values(partial.players).filter(p => p.source === 'schedule-edge').every(p => Number.isFinite(p.weekly[16]) && p.weekly[16] > 0), 'a week the file does not cover uses the team average (no NaN)');
+  const t2 = buildValueTable({ ros: rosJson(), values: valuesJson(), names: id => index.player(id), settings: state.settings, state, kdst: kd });
+  const b = waiverBoards({ state, table: t2, usage, teamId: state.teams.at(-1).teamId });
+  const taken = new Set(state.teams.flatMap(t => [...t.roster, ...t.ir]));
+  ok(b.streamers.K.length > 0 && b.streamers.DST.length > 0, 'K and DST streamers are filled');
+  ok([...b.streamers.K, ...b.streamers.DST].every(x => !taken.has(x.r.id) && x.next > 0) && b.streamers.DST.every((x, i) => i === 0 || b.streamers.DST[i - 1].next >= x.next), 'K / DST streamers: free agents only, sorted by next week');
+  ok(t2.rows.filter(r => r.pos === 'DST').length === 32 && t2.rows.every(r => Number.isFinite(r.value)), 'all 32 defenses in the value table, no NaN');
+  const noLeague = buildValueTable({ ros: rosJson(), values: valuesJson(), names: id => index.player(id), settings: DEFAULT_SETTINGS, kdst: kd });
+  ok(noLeague.rows.some(r => r.pos === 'K') && noLeague.rows.some(r => r.pos === 'DST'), 'no league synced: kickers and defenses still in the chart');
 }
 
 console.log(fails.length ? `FAILED:\n${fails.map(f => `  ${f}`).join('\n')}` : '');

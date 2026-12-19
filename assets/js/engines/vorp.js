@@ -99,7 +99,7 @@ export function kdstStats(state) {
  *   weekly = expected points in each remaining fantasy week (0 on a bye)
  *   ros    = the sum of weekly
  */
-export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '' }) {
+export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null }) {
   const fw = fantasyWeeks(settings);
   const inSeason = ros && (!state || state.season === ros.season);
   const asof = inSeason ? ros.asofWeek : (state?.currentWeek || 0);
@@ -123,11 +123,27 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
     const weekly = Object.fromEntries(weeks.map(w => [w, !g || g.has(w) ? r.perGame : 0]));
     players[id] = { id, pos: state.players[id].pos, nflTeam: team, perGame: r.perGame, avail: 1, ppg: r.perGame, weekly, ros: sum(Object.values(weekly)), range: null, source: 'starts', starts: r.starts };
   }
-  // Kickers and defenses are streamed, so a free agent at either is about an average start: their replacement level
-  // is the league's average points per start at the position, over the remaining weeks. Only players who've been
-  // started have data, so the usual "best player left over" would sit far below what the waiver wire gives.
-  const kdstReplacement = Object.fromEntries(Object.entries(kd.posAvg).map(([pos, a]) => [pos, a * weeks.length]));
-  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, inSeason: !!inSeason, kdstReplacement, unprojected: ros ? unprojectedKeys(settings.scoring, ros.stats) : [] };
+  // Schedule Edge K / D/ST projections (data/kdst.json, scripts/build_kdst.py) for every team, when they're for this
+  // season: each team's defense (Sleeper id = the team) and its current kicker, week by week (0 on a bye). They replace
+  // the league-starts rates above. Standard scoring. A week the file doesn't cover uses the team's average projection.
+  const kdstOk = kdst && kdst.teams && kdst.season === (state?.season ?? ros?.season) && inSeason;
+  if (kdstOk) {
+    const covered = new Set((kdst.weeks || []).map(Number));
+    const put = (id, pos, team, byWeek) => {
+      const vals = Object.values(byWeek).map(Number).filter(Number.isFinite);
+      if (!id || !vals.length) return;
+      const avg = vals.reduce((a, x) => a + x, 0) / vals.length;
+      const weekly = Object.fromEntries(weeks.map(w => [w, covered.has(w) ? (Number.isFinite(Number(byWeek[w])) ? Number(byWeek[w]) : 0) : avg]));
+      players[id] = { id, pos, nflTeam: team, perGame: avg, avail: 1, ppg: avg, weekly, ros: sum(Object.values(weekly)), range: null, source: 'schedule-edge' };
+    };
+    for (const [team, t] of Object.entries(kdst.teams)) { put(team, 'DST', team, t.dst || {}); put(t.kicker, 'K', team, t.k || {}); }
+  }
+  // Without them: kickers and defenses are streamed, so a free agent at either is about an average start, and their
+  // replacement level is the league's average points per start at the position over the remaining weeks (only players
+  // who've been started have data, so the usual "best player left over" would sit far below the waiver wire). With
+  // every team projected, the usual replacement level works and no override is needed.
+  const kdstReplacement = kdstOk ? {} : Object.fromEntries(Object.entries(kd.posAvg).map(([pos, a]) => [pos, a * weeks.length]));
+  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, inSeason: !!inSeason, kdstReplacement, kdst: !!kdstOk, unprojected: ros ? unprojectedKeys(settings.scoring, ros.stats) : [] };
 }
 
 /**
@@ -172,6 +188,15 @@ export function computeVorp(proj, settings) {
   const list = Object.values(proj.players).map(p => ({ id: p.id, pos: p.pos, pts: p.ros }));
   const base = replacementBaselines(list, settings.starterSlots, settings.numTeams);
   for (const [pos, r] of Object.entries(proj.kdstReplacement || {})) if (pos in base.baseline) base.baseline[pos] = Math.max(base.baseline[pos], r);
+  // With every kicker and defense projected (kdst.json): they're streamed, so replacement is picking up the best one
+  // not needed as a starter each week, not holding one player all season. Baseline = the sum over the remaining weeks
+  // of that week's (starts + 1)-th best projection at the position; kept if higher than the season-total baseline.
+  if (proj.kdst) for (const pos of ['K', 'DST']) {
+    if (!(pos in base.baseline)) continue;
+    const d = base.demand[pos] || 0, pool = Object.values(proj.players).filter(p => p.pos === pos);
+    const stream = proj.weeks.reduce((a, w) => a + (pool.map(p => p.weekly[w] || 0).sort((x, y) => y - x)[d] ?? 0), 0);
+    base.baseline[pos] = Math.max(base.baseline[pos], stream);
+  }
   const vorp = {};
   for (const p of list) vorp[p.id] = p.pts - (base.baseline[p.pos] ?? 0);
   return { vorp, ...base };

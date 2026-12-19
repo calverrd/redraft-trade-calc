@@ -87,7 +87,8 @@ export function notes({ table, ros, values, state }) {
   else lines.push('No rest-of-season projections for this season yet: values are the market alone.');
   if (ros?.provisional?.length) lines.push(`${ros.provisional.join(', ')} projections are provisional (they missed the holdout test on points).`);
   if (table.proj.unprojected.length) lines.push(`Not in the projections: your scoring's ${table.proj.unprojected.join(', ')} points.`);
-  if (state) lines.push('Kickers and defenses are valued from the points they have scored in your league\'s lineups (no market value).');
+  if (table.proj.kdst) lines.push('Kickers and defenses: the Schedule Edge projection (each team\'s scoring, the opponent, the betting line, domes; standard scoring), from the dynasty calculator. No market value.');
+  else if (state) lines.push('Kickers and defenses are valued from the points they have scored in your league\'s lineups (no market value).');
   if (values) lines.push(`Market values: FantasyCalc ${table.format}, 12 teams (${new Date(values.updated).toLocaleDateString()}).`);
   return h('ul', { class: 'mt-4 text-xs text-slate-500 dark:text-slate-400 list-disc pl-5 space-y-0.5' }, lines.map(l => h('li', {}, l)));
 }

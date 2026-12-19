@@ -76,7 +76,7 @@ export async function renderDash(el) {
     const L = optimalLineup([...t.roster], pts, state.settings.starterSlots);
     const nm = id => table.byId.get(id)?.name || state.players[id]?.name || id;
     const posOf = id => state.players[id]?.pos || table.byId.get(id)?.pos || '';
-    const why = id => { const p = proj.players[id]; if (!p) return 'no projection'; if (!p.weekly[w]) return 'bye'; return p.source === 'starts' ? `${p.starts} start${p.starts === 1 ? '' : 's'} so far` : `${Math.round(p.avail * 100)}% to play`; };
+    const why = id => { const p = proj.players[id]; if (!p) return 'no projection'; if (!p.weekly[w]) return 'bye'; return p.source === 'starts' ? `${p.starts} start${p.starts === 1 ? '' : 's'} so far` : p.source === 'schedule-edge' ? 'Schedule Edge' : `${Math.round(p.avail * 100)}% to play`; };
     const bench = L.bench.map(id => ({ id, v: pts(id)?.value ?? null })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
     return h('div', {},
       h('h3', { class: 'font-semibold' }, `Best lineup for week ${w}`),

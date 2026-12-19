@@ -83,11 +83,34 @@ files (613 players, 5,059 games, Sleeper ids on 606; play-by-play, snap counts a
 and the Role Forecast parity check was run here against the dynasty repo's own page and stats file.
 
 ## Known limits
-- **K / DST streamers** come from the league's own starts, so free-agent kickers and defenses (rarely started) are
-  often missing. The dynasty site's K / DST streaming model (`scripts/proj/build_streamers.py`, seed copy here,
-  not wired) is the fix: next step.
+- ~~K / DST streamers come from the league's own starts~~: fixed Dec 19 (below).
 - Weekly streamers use the ROS model's per-game rate for next week (no matchup).
 - Expected points can trail box scores by a day (ffopportunity publishes after the games); those games are left out
   of expected PPG.
 - The ESPN past-week fix (kickers / defenses in ESPN leagues) is committed separately and confirmed by Gemini; it
   isn't pushed yet either.
+
+## Addition (Dec 19): kicker and defense projections (Schedule Edge)
+
+After the push, the Waivers K / DST streamer lists were mostly empty: they came from the league's own starts, and
+free-agent kickers and defenses are rarely started. Now:
+- `scripts/build_kdst.py` (new) projects every team's kicker and defense for each remaining week with the dynasty
+  calculator's Schedule Edge model, by running its own port, `scripts/proj/kdst_log.py` (copied unchanged at the
+  seed), `ours()`: team scoring, opponent effect, implied team total from the betting line (nflverse schedule, via
+  the seed copy of `build_lines.py`; estimated from each team's last 6 lines when none is posted), dome. Standard
+  scoring. Backtested there on 2023-2025 and graded live there. Each team's kicker = who kicked in its latest game
+  (DynastyProcess id, else this site's crosswalk by gsis id, else a unique kicker name). Writes nothing below 28
+  teams; nothing when the season is over. Daily in `build-data.yml` -> `data/kdst.json`.
+  Real run (Dec 19): 32 teams, weeks 15-18 (posted lines for 15-16), all 32 kickers matched.
+- `vorp.js`: when `kdst.json` is for this season, every team's defense and current kicker get these projections
+  (0 on a bye; a week the file doesn't cover uses the team's average), replacing the league-starts rates. With all
+  32 projected, replacement level works as usual, plus a streaming floor: each week's (starts + 1)-th best at the
+  position, summed (they're picked up week to week).
+- Values: K / DST still have no market value, so (per CLAUDE.md §2) they're valued on VORP alone. On real data the
+  top defense ranks about 51st overall and the top kicker about 70th (production above the streaming baseline; the
+  trade market would price them near zero). Owner's call whether to discount them.
+- Tests: `test_build_kdst.py` 8 checks (weeks left, byes, line vs estimated, kicker matching three ways, the two
+  write guards); `check_phase3.mjs` now 50 (every defense and kicker projected, byes, season gate, uncovered week,
+  streaming baseline, streamers filled with free agents only, no league); browser 130 (K and DST streamers filled);
+  live gate: K / DST streamers listed when the league starts them. Break tests: season check removed (1 fail); the
+  file ignored (7 fails).

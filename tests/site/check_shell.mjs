@@ -9,12 +9,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import * as F from '../state/fixtures.mjs';
-import { rosJson, valuesJson, usageJson } from '../engines/fixtures2.mjs';
+import { rosJson, valuesJson, usageJson, kdstJson } from '../engines/fixtures2.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
 const players = JSON.stringify(F.playersJson());
-const DATA = { '/data/projections_ros.json': JSON.stringify(rosJson()), '/data/values_redraft.json': JSON.stringify(valuesJson()), '/data/usage.json': JSON.stringify(usageJson()) };   // made-up, matching the fixture league
+const DATA = { '/data/projections_ros.json': JSON.stringify(rosJson()), '/data/values_redraft.json': JSON.stringify(valuesJson()), '/data/usage.json': JSON.stringify(usageJson()), '/data/kdst.json': JSON.stringify(kdstJson()) };   // made-up, matching the fixture league
 let failPlayers = 0;   // > 0: the next N players.json requests get a 503
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -171,6 +171,7 @@ for (const width of [1280, 390]) {
   await teamSel.selectOption(await teamSel.locator('option').last().getAttribute('value'));   // the weakest made-up roster
   ok((await page.textContent('#view')).includes('Bids for your team') && /\d+% · \$\d+/.test(await page.textContent('#view')), `${width}: FAAB league shows bids as % and $`);
   ok(await page.isVisible('section[aria-label="K streamers"]') && (await page.textContent('#view')).includes('Role Forecaster stashes'), `${width}: streamers and stashes`);
+  ok(await page.locator('section[aria-label="K streamers"] li').count() > 0 && await page.locator('section[aria-label="DST streamers"] li').count() > 0, `${width}: K and DST streamers filled (Schedule Edge)`);
   await noNaN('waivers'); await noSide('waivers');
 
   await page.goto(`${BASE}#league`);

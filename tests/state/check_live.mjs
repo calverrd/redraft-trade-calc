@@ -20,6 +20,7 @@ const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } c
 const ROS = readJson(process.env.ROS_JSON || 'data/projections_ros.json');
 const VALUES = readJson(process.env.VALUES_JSON || 'data/values_redraft.json');
 const USAGE = readJson(process.env.USAGE_JSON || 'data/usage.json');
+const KDST = readJson(process.env.KDST_JSON || 'data/kdst.json');
 
 const schema = JSON.parse(fs.readFileSync(new URL('../../assets/js/state/schema.json', import.meta.url), 'utf8'));
 const ajv = new Ajv({ allErrors: true, strict: false }).compile(schema);
@@ -62,7 +63,7 @@ function report(label, state, warnings, leftOutRaw = []) {
   for (const w of warnings) console.log(`   warning: ${w}`);
   // Phase 2 engines on this league
   try {
-    const t = buildValueTable({ ros: ROS, values: VALUES, names: id => index.player(id), settings: state.settings, state });
+    const t = buildValueTable({ ros: ROS, values: VALUES, names: id => index.player(id), settings: state.settings, state, kdst: KDST });
     const fin = x => Number.isFinite(x);
     const kd = t.rows.filter(r => r.pos === 'K' || r.pos === 'DST');
     const od = playoffOdds(state, { sims: 2000 }), ap = allPlay(state), sos = remainingSos(state), pr = powerRankings(state, t.proj);
@@ -84,11 +85,14 @@ function report(label, state, warnings, leftOutRaw = []) {
     const listed = wb.flatMap(b => [...b.stashes.map(x => x.r.id), ...Object.values(b.streamers).flat().map(x => x.r.id), ...b.bids.map(x => x.r.id)]);
     const ms = mispricing({ table: t, usage: USAGE, scoring: state.settings.scoring });
     const nums = ms.scored.flatMap(x => [x.score, x.valueGap, x.rf.pred, x.ex.xppg]);
+    console.log(`   phase 3: K / DST from ${t.proj.kdst ? 'Schedule Edge (kdst.json)' : 'league starts'}; streamers K ${wb[0]?.streamers.K.length ?? 0}, DST ${wb[0]?.streamers.DST.length ?? 0}`);
     console.log(`   phase 3: ${fa.length} free agents, ${listed.length} waiver listings across all teams; Buy & Sell scored ${ms.scored.length} (${ms.buy.length} buy, ${ms.sell.length} sell), left off ${ms.excluded.count}; usage through week ${USAGE?.throughWeek ?? 'none'}`);
     checks.push(
       ['phase 3: no rostered or IR player is a free agent or listed on Waivers', fa.every(r => !taken.has(r.id)) && listed.every(id => !taken.has(id)), ''],
       ['phase 3: Buy / Sell scores are numbers and the boards sort cleanly', !!USAGE && ms.scored.length > 0 && nums.every(Number.isFinite)
         && ms.buy.every((x, i) => i === 0 || ms.buy[i - 1].valueGap >= x.valueGap) && ms.sell.every((x, i) => i === 0 || ms.sell[i - 1].valueGap <= x.valueGap), USAGE ? '' : 'no usage.json'],
+      ['phase 3: K / DST streamers are listed in a league that starts them (Schedule Edge projections)', !t.proj.kdst || !state.settings.starterSlots.some(x => x.count > 0 && (x.eligible.includes('K') || x.eligible.includes('DST')))
+        || wb.some(b => b.streamers.K.length + b.streamers.DST.length > 0), t.proj.kdst ? '' : 'no kdst.json for this season'],
       ['phase 3: FAAB bids within 0-100% of the remaining budget', wb.every(b => b.bids.every(x => b.faab ? x.pct >= 0 && x.pct <= 100 && x.dollars <= b.remaining : x.pct === null)), '']);
   } catch (e) { checks.push(['phase 2/3: engines ran', false, e.message]); }
   for (const [name, pass, why] of checks) { console.log(`   ${pass ? 'PASS' : 'FAIL'} ${name}${pass || !why ? '' : `: ${why}`}`); if (!pass) failed++; }
