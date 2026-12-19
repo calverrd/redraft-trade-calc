@@ -117,8 +117,11 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   });
   const teamIds = new Set(teams.map(t => t.teamId));
 
-  // matchups: weeks 1..current week (a finished season: through the last playoff week)
-  const lastWeek = Math.min(currentWeek || 0, 18);
+  // matchups: weeks 1..current week (a finished season: through the last playoff week), plus the rest of the regular
+  // season's schedule (rows with no points yet), which playoff odds and strength of schedule need. Sleeper lists the
+  // regular season's pairings ahead of time; playoff pairings only appear once the bracket is set.
+  const regEnd = num(league.settings?.playoff_week_start) > 1 ? num(league.settings.playoff_week_start) - 1 : 0;
+  const lastWeek = Math.min(Math.max(currentWeek || 0, currentWeek > 0 ? regEnd : 0), 18);
   const weekRows = await Promise.all(Array.from({ length: lastWeek }, (_, i) => fetchJson(`/league/${id}/matchups/${i + 1}`).catch(() => [])));
   const matchups = [];
   weekRows.forEach((rows, i) => {
@@ -126,7 +129,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
       if (m.matchup_id == null || !teamIds.has(String(m.roster_id))) continue;   // null matchup_id = no game that week
       const starters = [], sp = [];
       (m.starters || []).forEach((p, j) => { if (p && p !== '0') { starters.push(String(p)); sp.push(num((m.starters_points || [])[j])); } });   // '0' = empty slot
-      matchups.push({ week: i + 1, matchupId: num(m.matchup_id), teamId: String(m.roster_id), points: num(m.points), starters, starterPoints: sp });
+      matchups.push({ week: i + 1, matchupId: num(m.matchup_id), teamId: String(m.roster_id), points: num(m.custom_points != null ? m.custom_points : m.points), starters, starterPoints: sp });   // a commissioner's score override wins
     }
   });
 

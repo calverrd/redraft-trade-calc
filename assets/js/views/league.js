@@ -1,11 +1,12 @@
-// League tab, Phase 1: sync a league (Sleeper or ESPN) into LeagueState and show what came through.
-// Standings, playoff odds and the Weekly / ROS views arrive in Phase 2.
+// League tab: sync a league (Sleeper or ESPN) into LeagueState and show what came through; below it, the standings,
+// playoff odds and the Weekly / ROS views (leagueDash.js).
 import { h } from './dom.js';
 import { validate, unresolvedIds, save, load, clear } from '../state/leagueState.js';
 import { syncSleeper } from '../adapters/sleeper.js';
 import { syncEspn } from '../adapters/espn.js';
 import { loadIndex } from '../adapters/players.js';
 import { ESPN_WORKER_URL, PLAYERS_URL } from '../config.js';
+import { renderDash } from './leagueDash.js';
 
 let schemaP = null, indexP = null;
 const schema = () => (schemaP ||= fetch('./assets/js/state/schema.json').then(r => { if (!r.ok) throw new Error(`schema.json: HTTP ${r.status}`); return r.json(); }).catch(e => { schemaP = null; throw e; }));
@@ -47,7 +48,7 @@ function summary(state, warnings, check) {
   if (check.missing.length) box.append(h('p', { class: 'mt-3 text-sm text-red-600' }, `${check.missing.length} player id(s) not found, first: ${check.missing[0].id} (${check.missing[0].where})`));
   if (warnings && warnings.length) box.append(h('ul', { class: 'mt-3 text-xs text-amber-700 dark:text-amber-400 list-disc pl-5' }, warnings.map(w => h('li', {}, w))));
   box.append(h('div', { class: 'mt-3 space-x-2' },
-    h('button', { type: 'button', class: 'text-sm underline', onclick: () => { clear(); setPill(null); render(document.getElementById('view'), { fresh: true }); } }, 'Forget this league')));
+    h('button', { type: 'button', class: 'text-sm underline', onclick: () => { clear(); setPill(null); const box = document.createElement('div'); document.getElementById('view').replaceChildren(box); render(box, { fresh: true }); } }, 'Forget this league')));
   return box;
 }
 
@@ -87,6 +88,8 @@ export function render(el, { fresh = false } = {}) {
       setPill(state);
       status.textContent = check.ok ? '' : 'Synced, but some checks failed (below).';
       out.append(summary(state, warnings, check));
+      el.querySelector('#league-dash')?.remove();
+      if (check.errors.length === 0) renderDash(el);
     } catch (e) {
       status.textContent = e.message || String(e); status.className = 'mt-3 text-sm text-red-600';
     }
@@ -94,7 +97,7 @@ export function render(el, { fresh = false } = {}) {
 
   el.append(
     h('h2', { class: 'text-xl font-semibold mb-1' }, 'League'),
-    h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, 'Sync a redraft or keeper league. Standings, playoff odds and lineups arrive in Phase 2.'),
+    h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, 'Sync a redraft or keeper league to see its standings, playoff odds and lineups.'),
     h('form', { class: 'mt-4 flex flex-wrap items-end gap-3 text-sm', onsubmit: e => { e.preventDefault(); doSync(); } },
       h('label', { class: 'flex flex-col gap-1' }, 'Platform', platform),
       h('label', { class: 'flex flex-col gap-1' }, 'League ID', leagueId),
@@ -108,6 +111,7 @@ export function render(el, { fresh = false } = {}) {
     platform.dispatchEvent(new Event('change'));
     leagueId.value = stored.state.leagueId;
     season.value = String(stored.state.season);
+    renderDash(el);
     // a stale Sleeper league re-syncs by itself; ESPN may need cookies, so it asks
     if (stored.stale) {
       if (stored.state.platform === 'sleeper') doSync();

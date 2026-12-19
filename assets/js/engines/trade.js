@@ -1,0 +1,222 @@
+// Redraft / keeper trade math (CLAUDE.md §3C).
+//
+// Player value = a blend of the trade market (FantasyCalc redraft value) and production (rest-of-season VORP under
+// the league's own scoring and slots). VORP is put on FantasyCalc's scale first: it's multiplied so the players above
+// replacement add up to the same total as the same number of FantasyCalc's top players.
+// Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
+import { buildProjections, computeVorp, totalRosterSpots } from './vorp.js';
+import { rosLineupPoints } from './lineup.js';
+
+// Blend weight on the market value (the rest goes to scaled VORP). 0.5 is an even split chosen as the starting point:
+// FantasyCalc is what other managers will pay, VORP is what the player is projected to add to a lineup, and neither
+// has been backtested against the other for trade value yet. Document any change here.
+export const W_MARKET = 0.5;
+
+// Future uncertainty discount on next-year picks, auction dollars and keeper surplus: the spec's 15-25% range, with
+// the middle (20%) as the default.
+export const FUTURE_DISCOUNT = { min: 0.15, max: 0.25, default: 0.2 };
+
+// Fairness meter bands on the gap between the two sides as a share of the bigger side. 5% = fair, the dynasty site's
+// default "Fair" range; 15% (slight edge vs lopsided) is a display band chosen by judgement, not fitted.
+export const FAIR_BANDS = { even: 0.05, slight: 0.15 };
+
+// Keeper cost defaults, from the spec's own examples ("previous round - 1", "previous price + 5"). The page lets the
+// league change them.
+export const KEEPER_RULE_DEFAULT = { roundOffset: -1, dollarIncrease: 5 };
+
+/** FantasyCalc format key for a league: superflex if any slot past a QB slot can start a QB, or two QB slots;
+ *  PPR 0 / 0.5 / 1, whichever is nearest the league's points per catch. FantasyCalc values are cached at 12 teams. */
+export function marketFormat(settings) {
+  const qbStarts = settings.starterSlots.filter(s => s.eligible.includes('QB')).reduce((a, s) => a + s.count, 0);
+  const sf = qbStarts >= 2;
+  const rec = Number(settings.scoring.rec || 0);
+  const ppr = [0, 0.5, 1].reduce((b, x) => (Math.abs(x - rec) < Math.abs(b - rec) ? x : b), 1);
+  return `${sf ? 'sf' : '1qb'}-ppr${ppr === 0.5 ? '05' : ppr}`;
+}
+
+/**
+ * The single player value table. Inputs: ros (projections_ros.json), values (values_redraft.json), names
+ * (id -> {name, pos, nflTeam}), settings, state (optional; gives K/DST from league starts and roster owners).
+ * Every value is a finite number: a player with neither a market value nor a projection isn't in the table.
+ */
+export function buildValueTable({ ros, values, names = () => null, settings, state = null }) {
+  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '' });
+  const v = computeVorp(proj, settings);
+  const fmt = marketFormat(settings);
+  const market = new Map();
+  for (const r of values?.formats?.[fmt] || []) if (Number.isFinite(r[1]) && r[1] > 0) market.set(String(r[0]), { value: r[1], trend: Number.isFinite(r[2]) ? r[2] : 0 });
+
+  // scale VORP onto the market's scale
+  const pos = Object.values(v.vorp).filter(x => x > 0).sort((a, b) => b - a);
+  const top = [...market.values()].map(m => m.value).sort((a, b) => b - a).slice(0, pos.length);
+  const vorpSum = pos.reduce((a, x) => a + x, 0), mktSum = top.reduce((a, x) => a + x, 0);
+  // no market data: put the best player at 10,000, FantasyCalc's usual top value
+  const k = vorpSum > 0 ? (mktSum > 0 ? mktSum / vorpSum : 10000 / pos[0]) : 0;
+
+  const owner = new Map();
+  for (const t of state?.teams || []) for (const id of [...t.roster, ...t.ir]) owner.set(id, t.teamId);
+
+  const ids = new Set([...Object.keys(proj.players), ...market.keys()]);
+  const rows = [];
+  for (const id of ids) {
+    const p = proj.players[id], m = market.get(id);
+    const info = state?.players?.[id] || names(id);
+    const posn = p?.pos || info?.pos;
+    if (!posn) continue;
+    const scaled = p ? Math.max(0, v.vorp[id]) * k : null;
+    const value = m && p ? W_MARKET * m.value + (1 - W_MARKET) * scaled : (m ? m.value : scaled);
+    rows.push({
+      id, name: info?.name || id, pos: posn, nflTeam: p?.nflTeam || info?.nflTeam || '',
+      value: round1(value), market: m?.value ?? null, trend: m?.trend ?? null,
+      vorp: p ? v.vorp[id] : null, scaledVorp: scaled, ros: p?.ros ?? null, ppg: p?.ppg ?? null, source: p?.source || 'market',
+      range: p?.range || null, owner: owner.get(id) || null
+    });
+  }
+  rows.sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
+  const posRank = {};
+  rows.forEach((r, i) => { r.rank = i + 1; r.posRank = (posRank[r.pos] = (posRank[r.pos] || 0) + 1); });
+  return { rows, byId: new Map(rows.map(r => [r.id, r])), proj, vorp: v, format: fmt, scale: k, market };
+}
+
+/** Tiers: a new tier starts where the drop from the player above is bigger than the mean drop plus one standard
+ *  deviation among the top `n` (a plain statistical cut, no hand-set size). */
+export function tiers(rows, n = 200) {
+  const top = rows.slice(0, n), gaps = top.slice(1).map((r, i) => top[i].value - r.value);
+  const mean = gaps.reduce((a, x) => a + x, 0) / (gaps.length || 1);
+  const sd = Math.sqrt(gaps.reduce((a, x) => a + (x - mean) ** 2, 0) / (gaps.length || 1));
+  let t = 1;
+  return rows.map((r, i) => { if (i > 0 && i < n && rows[i - 1].value - r.value > mean + sd) t++; return i >= n ? null : t; });
+}
+
+// ---------- next-year assets (keeper mode) ----------
+
+/** Next year's draft market: FantasyCalc redraft values, best first. */
+export const nextYearValues = table => [...table.market.values()].map(m => m.value).sort((a, b) => b - a);
+
+const at = (vals, rank) => {
+  // value of the player at a (possibly fractional) overall rank, 1-based; past the list it's 0
+  const lo = Math.floor(rank), hi = Math.ceil(rank), a = vals[lo - 1] ?? 0, b = vals[hi - 1] ?? 0;
+  return a + (b - a) * (rank - lo);
+};
+
+/** Overall rank a next-year pick lands on: keepers come off the board first, so every pick shifts down by
+ *  numTeams x keepersPerTeam. slot = the pick's place in its round (1..numTeams); unknown next year, so the page
+ *  uses the middle of the round unless told otherwise. */
+export const pickRank = (round, slot, numTeams, keepersPerTeam) => (round - 1) * numTeams + slot + numTeams * keepersPerTeam;
+
+export function pickValue({ round, slot, numTeams, keepersPerTeam, vals, discount = FUTURE_DISCOUNT.default }) {
+  return at(vals, pickRank(round, slot, numTeams, keepersPerTeam)) * (1 - discount);
+}
+
+/** Market value of one auction dollar: the draftable pool's market value spread over every team's budget. */
+export function valuePerDollar({ vals, settings, state }) {
+  const n = settings.numTeams * totalRosterSpots(settings);
+  const budget = state?.teams?.length ? state.teams.reduce((a, t) => a + (t.auctionBudget || 0), 0) : settings.numTeams * (settings.auction?.budget || 200);
+  return budget > 0 ? vals.slice(0, n).reduce((a, x) => a + x, 0) / budget : 0;
+}
+
+export const dollarValue = ({ dollars, vpd, discount = FUTURE_DISCOUNT.default }) => dollars * vpd * (1 - discount);
+
+/** Who owns each next-season pick: every team owns its own unless traded (state.tradedPicks). */
+export function nextYearPicks(state, rounds) {
+  const season = state.season + 1, out = [];
+  for (const t of state.teams) for (let r = 1; r <= rounds; r++) {
+    const tr = state.tradedPicks.find(p => p.season === season && p.round === r && p.originalTeamId === t.teamId);
+    out.push({ season, round: r, originalTeamId: t.teamId, ownerTeamId: tr ? tr.ownerTeamId : t.teamId });
+  }
+  return out;
+}
+
+/** A player's keeper cost for next season: the round he was drafted (or kept) in this season plus the rule's offset
+ *  (never before round 1); undrafted players cost the last round. Auction: his price plus the rule's increase;
+ *  undrafted players cost the minimum bid plus the increase. */
+export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction }) {
+  const pick = state?.draft?.picks?.find(p => p.playerId === id);
+  if (auction) return { costType: 'dollars', cost: (pick ? pick.amount : (state?.settings?.auction?.minBid ?? 1)) + rule.dollarIncrease, drafted: !!pick };
+  const last = state?.draft?.rounds || 15;
+  return { costType: 'round', cost: pick ? Math.min(last, Math.max(1, pick.round + rule.roundOffset)) : last, drafted: !!pick };
+}
+
+/** Keeper surplus: next year's market value minus what keeping him costs, discounted for the year's wait; never below
+ *  zero (a player who costs more than he's worth just isn't kept). */
+export function keeperSurplus({ id, table, state, settings, vals, vpd, rule, discount = FUTURE_DISCOUNT.default, slot }) {
+  const m = table.market.get(id)?.value ?? 0;
+  const auction = (state?.draftType || 'snake') === 'auction';
+  const c = keeperCost({ id, state, rule, auction });
+  const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
+  const costValue = auction ? c.cost * vpd : at(vals, pickRank(c.cost, slot ?? (n + 1) / 2, n, k));
+  return { ...c, value: Math.max(0, m - costValue) * (1 - discount), costValue };
+}
+
+// ---------- evaluating a trade ----------
+
+/** items: [{kind: 'player', id} | {kind: 'pick', round, slot?, originalTeamId} | {kind: 'dollars', amount}] */
+export function itemValue(item, ctx) {
+  const { table, settings, discount, keeper, vals, vpd, rule, state } = ctx;
+  const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
+  if (item.kind === 'pick') return pickValue({ round: item.round, slot: item.slot ?? (n + 1) / 2, numTeams: n, keepersPerTeam: k, vals, discount });
+  if (item.kind === 'dollars') return dollarValue({ dollars: item.amount, vpd, discount });
+  const r = table.byId.get(item.id);
+  const base = r ? r.value : 0;
+  return keeper ? base + keeperSurplus({ id: item.id, table, state, settings, vals, vpd, rule, discount }).value : base;
+}
+
+// ---------- the value adjustment (ported from dynasty-trade-calc, read-only source, commit e9be521) ----------
+// Two good players shouldn't automatically beat one great one: the side giving up the best single piece gets a
+// credit. Same curve as the dynasty site (KeepTradeCut's structure, constants fitted there to KTC's live calculator,
+// its NUMBERS.md N78):  raw(p) = p (d + a (p/t)^1.3 + c (p/(v+2000))^1.28), t = best asset in the trade, v = best
+// asset overall. The other side would need an extra asset X whose raw adjustment closes the gap; the credit is sized
+// to X and scaled by the strength.
+// Strength default 0.15: the dynasty site's setting for FantasyCalc values, which already price studs; its Lab 62
+// backtest on real uneven trades put FantasyCalc's best fit at x0.15 (95% interval 0.15-0.25, 120-day values). This
+// site's values are half FantasyCalc and half VORP, and VORP already gives depth near replacement little credit, so
+// the FantasyCalc setting is the starting point; the page has a slider (0 = off).
+export const ADJ = { d: 0.09356, a: 0.27519, c: 0.07029, defaultStrength: 0.15 };
+function rawAdj(p, t, v) {
+  if (!(p > 0)) return 0;
+  return p * (ADJ.d + ADJ.a * Math.pow(p / t, 1.3) + ADJ.c * Math.pow(p / (v + 2000), 1.28));
+}
+export function valueAdjustment(aVals, bVals, strength, vmax) {
+  const va = aVals.filter(v => v > 0), vb = bVals.filter(v => v > 0);
+  const rawA = va.reduce((s, v) => s + v, 0), rawB = vb.reduce((s, v) => s + v, 0);
+  const k = Math.max(0, strength ?? ADJ.defaultStrength);
+  let adjA = 0, adjB = 0;
+  if (va.length && vb.length && k > 0) {
+    const t = Math.max(...va, ...vb), v = Math.max(vmax || t, t);
+    const rA = va.reduce((s, p) => s + rawAdj(p, t, v), 0), rB = vb.reduce((s, p) => s + rawAdj(p, t, v), 0);
+    const diff = Math.abs(rA - rB);
+    let needX = 0;
+    if (diff > 0.5) {   // the value X whose raw adjustment equals the gap (bisection)
+      let lo = 0, hi = 2 * v;
+      for (let j = 0; j < 20 && rawAdj(hi, Math.max(t, hi), Math.max(v, hi)) < diff; j++) hi *= 2;
+      for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (rawAdj(m, Math.max(t, m), Math.max(v, m)) < diff) lo = m; else hi = m; }
+      needX = lo;
+    }
+    const studA = Math.max(...va) >= Math.max(...vb);
+    const rS = studA ? rA : rB, rO = studA ? rB : rA, rawS = studA ? rawA : rawB, rawO = studA ? rawB : rawA;
+    const signed = rawO - rawS + (rS >= rO ? needX : -needX);
+    const toStud = Math.max(0, signed) * k, toOther = Math.max(0, -signed) * k;
+    if (studA) { adjA = toStud; adjB = toOther; } else { adjB = toStud; adjA = toOther; }
+  }
+  return { rawA, rawB, adjA, adjB };
+}
+
+export function evaluateTrade(sideA, sideB, ctx) {
+  const a = sideA.map(i => itemValue(i, ctx)), b = sideB.map(i => itemValue(i, ctx));
+  const adj = valueAdjustment(a, b, ctx.strength, ctx.table?.rows?.[0]?.value);
+  const rawA = a.reduce((x, y) => x + y, 0), rawB = b.reduce((x, y) => x + y, 0);
+  const A = rawA + adj.adjA, B = rawB + adj.adjB;
+  const gap = Math.max(A, B) > 0 ? (A - B) / Math.max(A, B) : 0;
+  const band = Math.abs(gap) <= FAIR_BANDS.even ? 'even' : Math.abs(gap) <= FAIR_BANDS.slight ? 'slight' : 'lopsided';
+  return { a, b, rawA, rawB, adjA: adj.adjA, adjB: adj.adjB, totalA: A, totalB: B, gap, band, favors: band === 'even' ? null : (A > B ? 'A' : 'B'), toEven: Math.abs(A - B) };
+}
+
+/** What a trade does to a team's projected starting lineup for the rest of the fantasy season (points). */
+export function lineupImpact({ team, give, get, table, settings }) {
+  const ids = [...team.roster, ...team.ir];
+  const before = rosLineupPoints(ids, table.proj, settings.starterSlots).total;
+  const after = rosLineupPoints([...ids.filter(x => !give.includes(x)), ...get], table.proj, settings.starterSlots).total;
+  return { before, after, change: after - before };
+}
+
+const round1 = x => Math.round(x * 10) / 10;

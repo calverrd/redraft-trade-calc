@@ -2,13 +2,21 @@
 //   SLEEPER_LEAGUE_ID=... ESPN_LEAGUE_ID=... ESPN_SEASON=2026 PLAYERS_JSON=data/players.json node tests/state/check_live.mjs
 // Either league may be left out. For each league: the synced state validates against schema.json (built-in validator
 // and Ajv), every player id resolves in state.players, no fantasy-position player was left out, and team defenses
-// map to the right teams. League names, team names and ids are not printed (the run log is kept by GitHub).
+// map to the right teams. Phase 2: the engines run on each real league with the repo's projections and market values
+// (every value, lineup, standings and odds number finite; the odds add up to the playoff spots). League names, team
+// names and ids are not printed (the run log is kept by GitHub).
 import fs from 'node:fs';
 import Ajv from 'ajv';
 import { validate, unresolvedIds } from '../../assets/js/state/leagueState.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { syncEspn } from '../../assets/js/adapters/espn.js';
+import { buildValueTable } from '../../assets/js/engines/trade.js';
+import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../../assets/js/engines/leagueMath.js';
+import { optimalLineup } from '../../assets/js/engines/lineup.js';
+const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+const ROS = readJson(process.env.ROS_JSON || 'data/projections_ros.json');
+const VALUES = readJson(process.env.VALUES_JSON || 'data/values_redraft.json');
 
 const schema = JSON.parse(fs.readFileSync(new URL('../../assets/js/state/schema.json', import.meta.url), 'utf8'));
 const ajv = new Ajv({ allErrors: true, strict: false }).compile(schema);
@@ -49,6 +57,23 @@ function report(label, state, warnings, leftOutRaw = []) {
   console.log(`   keepers: ${keepers} on teams, ${keeperPicks} keeper draft picks, ${state.settings.keeper.keepersPerTeam} allowed per team (${state.settings.keeper.costType}); FAAB budget ${state.settings.waivers.budget}`);
   console.log(`   waivers: ${state.settings.waivers.type}${label === 'Sleeper' ? ` (raw waiver_type ${globalThis.__rawWaiver})` : ''}, slots: ${state.settings.starterSlots.map(s => `${s.slot}x${s.count}`).join(' ')}`);
   for (const w of warnings) console.log(`   warning: ${w}`);
+  // Phase 2 engines on this league
+  try {
+    const t = buildValueTable({ ros: ROS, values: VALUES, names: id => index.player(id), settings: state.settings, state });
+    const fin = x => Number.isFinite(x);
+    const kd = t.rows.filter(r => r.pos === 'K' || r.pos === 'DST');
+    const od = playoffOdds(state, { sims: 2000 }), ap = allPlay(state), sos = remainingSos(state), pr = powerRankings(state, t.proj);
+    const sumP = Object.values(od.odds).reduce((a, o) => a + o.playoff, 0);
+    const w = t.proj.nextWeek;
+    const lineups = w ? state.teams.map(tm => optimalLineup(tm.roster, id => { const p = t.proj.players[id]; return p ? { pos: p.pos, value: p.weekly[w] || 0 } : null; }, state.settings.starterSlots)) : [];
+    console.log(`   phase 2: ${t.rows.length} valued players (format ${t.format}, ${kd.length} K/DST from league starts, ${t.rows.filter(r => r.owner).length} rostered), weeks left ${t.proj.weeks.join(',') || 'none'}; odds ${od.final ? 'final' : `${od.weeksLeft} week(s) simulated`}; empty lineup slots next week: ${lineups.reduce((a, L) => a + L.lineup.filter(x => !x.id).length, 0)}`);
+    if (t.proj.unprojected.length) console.log(`   phase 2: scoring rules not in the projections: ${t.proj.unprojected.join(', ')}`);
+    checks.push(
+      ['phase 2: every player value is a finite number >= 0', t.rows.length > 0 && t.rows.every(r => fin(r.value) && r.value >= 0), ''],
+      ['phase 2: standings, all-play and SOS are numbers', standings(state).length === state.teams.length && Object.values(ap).every(a => fin(a.luck) && fin(a.pct)) && Object.values(sos).every(x => x.oppAvg == null || fin(x.oppAvg)), ''],
+      ['phase 2: playoff odds add up to the playoff spots', Math.abs(sumP - Math.min(state.settings.playoffs.teams, state.teams.length)) < 1e-6, String(sumP)],
+      ['phase 2: power rankings and lineups are numbers', pr.rows.every(r => fin(r.perWeek) && r.matrix.every(c => c.pts == null || fin(c.pts))) && lineups.every(L => fin(L.total)), '']);
+  } catch (e) { checks.push(['phase 2: engines ran', false, e.message]); }
   for (const [name, pass, why] of checks) { console.log(`   ${pass ? 'PASS' : 'FAIL'} ${name}${pass || !why ? '' : `: ${why}`}`); if (!pass) failed++; }
 }
 

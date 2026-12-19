@@ -9,15 +9,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
 import * as F from '../state/fixtures.mjs';
+import { rosJson, valuesJson } from '../engines/fixtures2.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
 const players = JSON.stringify(F.playersJson());
+const DATA = { '/data/projections_ros.json': JSON.stringify(rosJson()), '/data/values_redraft.json': JSON.stringify(valuesJson()) };   // made-up, matching the fixture league
 let failPlayers = 0;   // > 0: the next N players.json requests get a 503
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (u === '/data/players.json' && failPlayers > 0) { failPlayers--; res.writeHead(503); return res.end(); }
   if (u === '/data/players.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(players); }   // made-up crosswalk
+  if (DATA[u]) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(DATA[u]); }
   const f = path.join(ROOT, u === '/' ? 'index.html' : u);
   if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' });
@@ -93,6 +96,56 @@ for (const width of [1280, 390]) {
   await page.reload();
   await page.waitForSelector('#view h3:text-is("League synced")');
   ok(await page.inputValue('#f-league') === F.SLEEPER_LEAGUE, `${width}: saved league shown after reload`);
+
+  // ---------- Phase 2 tabs on the synced Sleeper league ----------
+  const noNaN = async tab => { const t = await page.textContent('#view'); ok(!/NaN|undefined|Infinity/.test(t), `${width}: #${tab} shows no NaN / undefined`); };
+  const noSide = async tab => ok(!(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)), `${width}: #${tab} with a league has no sideways scroll`);
+  await page.waitForSelector('#league-dash table tbody tr', { timeout: 10000 });
+  ok(await page.locator('#league-dash table').first().locator('tbody tr').count() === 10, `${width}: standings list all 10 teams`);
+  ok((await page.textContent('#league-dash')).includes('Playoff'), `${width}: standings show playoff odds`);
+  await page.click('#league-dash button[data-view="weekly"]');
+  await page.waitForSelector('text=Best lineup for week 15');
+  ok(await page.locator('#league-dash h3:has-text("Best lineup") + div tbody tr').count() >= 9, `${width}: Weekly shows a full starting lineup`);
+  await noNaN('league weekly'); await noSide('league weekly');
+  await page.click('#league-dash button[data-view="ros"]');
+  await page.waitForSelector('#league-dash h3:text-is("Power rankings")');
+  ok((await page.textContent('#league-dash')).includes('Wk 17'), `${width}: ROS shows the playoff weeks matrix`);
+  await noNaN('league ros'); await noSide('league ros');
+  await page.reload();
+  await page.waitForSelector('#league-dash h3:text-is("Power rankings")');
+  ok(true, `${width}: the Weekly / ROS choice is remembered`);
+
+  await page.goto(`${BASE}#chart`);
+  await page.waitForSelector('#view table tbody tr td');
+  const chartRows = await page.locator('#view tbody tr:has(td.font-semibold)').count();
+  ok(chartRows >= 100, `${width}: chart lists players`, String(chartRows));
+  ok((await page.textContent('#view')).includes('Tier 1'), `${width}: chart shows tiers`);
+  await page.click('#view button[aria-pressed]:text-is("K")');
+  const kRows = await page.locator('#view tbody tr:has(td.font-semibold)').allTextContents();
+  ok(kRows.length > 0 && kRows.every(t => / K\d/.test(' ' + t) || t.includes('K')), `${width}: position filter (K) works, kickers valued`);
+  await page.click('#view button[aria-pressed]:text-is("All")');
+  await page.fill('#view input[type=search]', 'Test QB 1001');
+  ok(await page.locator('#view tbody tr:has(td.font-semibold)').count() === 1, `${width}: chart search finds one player`);
+  await noNaN('chart'); await noSide('chart');
+
+  await page.goto(`${BASE}#calc`);
+  await page.waitForSelector('section[aria-label="Side A"] select');
+  const pickFirst = async (side, label) => { const sel = page.locator(`section[aria-label="Side ${side}"] select[aria-label^="${label}"]`); const v = await sel.locator('option').nth(1).getAttribute('value'); await sel.selectOption(v); };
+  await pickFirst('A', 'From');
+  await pickFirst('B', 'From');
+  await page.waitForSelector('[data-verdict]');
+  ok(/Fair|edge|wins this trade/.test(await page.textContent('[data-verdict]')), `${width}: calc gives a verdict`);
+  ok((await page.textContent('#view')).includes('Projected starting lineup'), `${width}: calc shows the lineup impact`);
+  ok(await page.isVisible('section[aria-label="Side A"] select[aria-label="Next year\'s picks"]'), `${width}: keeper league opens in Keeper mode with next year's picks`);
+  await pickFirst('A', "Next year's picks");
+  ok((await page.textContent('section[aria-label="Side A"]')).includes('2027 1st'), `${width}: a next-year pick can be added`);
+  ok((await page.textContent('section[aria-label="Side A"]')).includes('keeper +'), `${width}: keeper surplus badges`);
+  await noNaN('calc keeper'); await noSide('calc');
+  await page.click('button[aria-pressed]:text-is("Redraft")');
+  ok(!(await page.textContent('section[aria-label="Side A"]')).includes('2027 1st') && !(await page.isVisible('select[aria-label="Next year\'s picks"]')), `${width}: Redraft mode hides picks`);
+  await noNaN('calc redraft');
+  await page.goto(`${BASE}#league`);
+  await page.waitForSelector('#view h3:text-is("League synced")');
 
   // public ESPN
   await page.selectOption('#f-platform', 'espn');

@@ -80,6 +80,11 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     ok(r.leftOut.some(x => x.id === '7777' && x.reason === 'unknown'), 'sleeper: a rostered id with no position info is marked unknown (the live gate looks it up)');
   }
 
+  {
+    const b = F.sleeperBodies(); b[`/league/${F.SLEEPER_LEAGUE}/matchups/3`][0].custom_points = 123.45;
+    const r = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW });
+    ok(r.state.matchups.find(m => m.week === 3 && m.teamId === '1').points === 123.45, "sleeper: a commissioner's score override (custom_points) is used");
+  }
   // live polling: only picks after lastPickSeen
   const s2 = clone(state); s2.draft.picks = s2.draft.picks.slice(0, 5); s2.draft.lastPickSeen = 5;
   const fresh = await pollSleeperDraft(s2, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index });

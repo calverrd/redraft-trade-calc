@@ -1,0 +1,44 @@
+// Shared data for the Phase 2 tabs: the player list, rest-of-season projections and market values, loaded once per
+// page and retried after a failure; and the value table for the synced league (or default settings), cached until the
+// league or the data changes. Views read league data only from the saved LeagueState.
+import { loadIndex } from './adapters/players.js';
+import { load } from './state/leagueState.js';
+import { buildValueTable } from './engines/trade.js';
+import { DEFAULT_SETTINGS } from './engines/vorp.js';
+import { PLAYERS_URL, ROS_URL, VALUES_URL } from './config.js';
+
+const cache = {};
+function once(key, f) { return (cache[key] ||= f().catch(e => { delete cache[key]; throw e; })); }
+const json = url => fetch(url).then(r => { if (!r.ok) throw new Error(`${url.split('/').pop()}: HTTP ${r.status}`); return r.json(); });
+
+export const playersIndex = () => once('players', () => loadIndex(PLAYERS_URL));
+// projections and values are optional: a tab still works (market only, or VORP only) when one is missing
+const optional = (key, url) => once(key, () => json(url).catch(() => null));
+
+let tableKey = '', tableVal = null;
+/** {state|null, settings, table, ros, values, index}. */
+export async function getModel() {
+  const [index, ros, values] = await Promise.all([playersIndex(), optional('ros', ROS_URL), optional('values', VALUES_URL)]);
+  const state = load()?.state || null;
+  const settings = state?.settings || DEFAULT_SETTINGS;
+  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}`;
+  if (key !== tableKey) {
+    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state });
+    tableKey = key;
+  }
+  return { state, settings, table: tableVal, ros, values, index };
+}
+
+/** "Your team", remembered per league on this device (not league data, not a credential). */
+const MY = 'rtc_my_team';
+export function myTeam(state) {
+  if (!state) return null;
+  try { const m = JSON.parse(localStorage.getItem(MY) || '{}'); return state.teams.some(t => t.teamId === m[state.leagueId]) ? m[state.leagueId] : state.teams[0].teamId; }
+  catch { return state.teams[0].teamId; }
+}
+export function setMyTeam(state, teamId) {
+  try { const m = JSON.parse(localStorage.getItem(MY) || '{}'); m[state.leagueId] = teamId; localStorage.setItem(MY, JSON.stringify(m)); } catch { /* storage off: not remembered */ }
+}
+
+export const fmt = (x, d = 0) => (x == null || !Number.isFinite(x) ? '—' : x.toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d }));
+export const teamName = (state, id) => state?.teams.find(t => t.teamId === id)?.name || '';

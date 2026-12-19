@@ -26,4 +26,5 @@ jobs:
           ESPN_LEAGUE_ID: ${{ inputs.espn_league_id }}
           ESPN_SEASON: ${{ inputs.espn_season }}
           PLAYERS_JSON: /tmp/data/players.json
+          VALUES_JSON: /tmp/data/values_redraft.json
         run: node tests/state/check_live.mjs

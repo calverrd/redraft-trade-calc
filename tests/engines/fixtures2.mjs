@@ -1,0 +1,38 @@
+// Made-up Phase 2 data matching tests/state/fixtures.mjs (player ids 1001-1400, positions QB/RB/RB/WR/WR/WR/TE/K in
+// turn): a projections_ros.json and a values_redraft.json in the builders' formats. Nothing real; deterministic.
+import { TEAMS } from '../state/fixtures.mjs';
+
+const POSITIONS = ['QB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE', 'K'];
+export const ROS_STATS = ['pass_att', 'pass_yd', 'pass_td', 'pass_int', 'carries', 'rush_yd', 'rush_td', 'targets', 'rec', 'rec_yd', 'rec_td', 'fum_lost', 'two_pt'];
+
+/** ROS model output as of `asof`; every team plays weeks asof+1..18 except the BYE_TEAM, off in week 16. */
+export const BYE_TEAM = 'ATL';
+export function rosJson({ asof = 14, season = 2026 } = {}) {
+  const players = {};
+  for (let i = 0; i < 400; i++) {
+    const pos = POSITIONS[i % 8]; if (pos === 'K') continue;
+    const q = 1 - i / 400;   // earlier ids project better
+    const line = { pass_att: 0, pass_yd: 0, pass_td: 0, pass_int: 0, carries: 0, rush_yd: 0, rush_td: 0, targets: 0, rec: 0, rec_yd: 0, rec_td: 0, fum_lost: 0.1, two_pt: 0.05 };
+    if (pos === 'QB') Object.assign(line, { pass_att: 34, pass_yd: 180 + 100 * q, pass_td: 1 + q, pass_int: 0.7, carries: 3, rush_yd: 15 });
+    if (pos === 'RB') Object.assign(line, { carries: 8 + 10 * q, rush_yd: 30 + 60 * q, rush_td: 0.2 + 0.5 * q, targets: 3, rec: 2 + 2 * q, rec_yd: 15 + 15 * q });
+    if (pos === 'WR') Object.assign(line, { targets: 5 + 4 * q, rec: 3 + 3 * q, rec_yd: 35 + 50 * q, rec_td: 0.2 + 0.4 * q });
+    if (pos === 'TE') Object.assign(line, { targets: 4 + 3 * q, rec: 3 + 2.5 * q, rec_yd: 25 + 35 * q, rec_td: 0.15 + 0.3 * q });
+    const team = TEAMS[i % 32];
+    const games = []; for (let w = asof + 1; w <= 18; w++) if (!(team === BYE_TEAM && w === 16)) games.push(w);
+    players[String(1001 + i)] = { pos, team, avail: i % 13 === 5 ? 0.3 : 0.92, pg: ROS_STATS.map(s => +line[s].toFixed(3)), games, range: [0.4, 1.6] };
+  }
+  return { updated: '2026-12-18T12:00:00Z', season, asofWeek: asof, throughWeek: 18, stats: ROS_STATS, provisional: ['TE'], model: 'test', count: Object.keys(players).length, players };
+}
+
+/** FantasyCalc-style values for the QB/RB/WR/TE players (no K or DST, like FantasyCalc), all six formats. */
+export function valuesJson() {
+  const rows = [];
+  for (let i = 0; i < 400; i++) {
+    const pos = POSITIONS[i % 8]; if (pos === 'K') continue;
+    rows.push([String(1001 + i), Math.round(10000 * Math.exp(-i / 90)), (i % 9) - 4, null]);
+  }
+  rows.length = 190;
+  const formats = {};
+  for (const k of ['1qb-ppr0', '1qb-ppr05', '1qb-ppr1', 'sf-ppr0', 'sf-ppr05', 'sf-ppr1']) formats[k] = rows.map(r => (k.startsWith('sf') && Number(r[0]) % 8 === 1 ? [r[0], r[1] * 1.6, r[2], r[3]] : r));
+  return { updated: '2026-12-18T12:00:00Z', source: 'test', params: {}, fields: ['sleeperId', 'value', 'trend30', 'adp'], formats };
+}

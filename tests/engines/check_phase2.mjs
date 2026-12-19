@@ -1,0 +1,232 @@
+// Phase 2 gate, offline, on made-up data: node tests/engines/check_phase2.mjs
+// Keeper pick-shift math, VORP replacement baselines (FLEX / SF eligibility splits, 1.5 TE premium), the value
+// table (no NaN, K/DST from league starts), lineups, and the League page math.
+import { scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
+import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
+import { valueAdjustment, ADJ, marketFormat, buildValueTable, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
+import { teamScoring, SPREAD_STAND_IN, standings, allPlay, playoffOdds, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
+import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
+import { makeIndex } from '../../assets/js/adapters/players.js';
+import * as F from '../state/fixtures.mjs';
+import { rosJson, valuesJson, BYE_TEAM } from './fixtures2.mjs';
+
+let pass = 0; const fails = [];
+const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${extra ? ` (${extra})` : ''}`); };
+const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
+const P = (id, pos, pts) => ({ id, pos, pts });
+const S = (slot, count, eligible) => ({ slot, count, eligible });
+
+// ---------- scoring ----------
+{
+  const tep = { rec: 1, bonus_rec_te: 0.5, rec_yd: 0.1, rec_td: 6 };
+  ok(near(scoreLine({ rec: 5, rec_yd: 50 }, 'TE', tep), 12.5), '1.5 TEP: a TE gets rec 1 + bonus_rec_te 0.5 per catch');
+  ok(near(scoreLine({ rec: 5, rec_yd: 50 }, 'WR', tep), 10), '1.5 TEP: a WR gets only rec');
+  ok(near(scoreLine({ two_pt: 1 }, 'QB', { pass_2pt: 2, rush_2pt: 3, rec_2pt: 4 }), 2) && near(scoreLine({ two_pt: 1 }, 'RB', { pass_2pt: 2, rush_2pt: 3, rec_2pt: 4 }), 3) && near(scoreLine({ two_pt: 1 }, 'TE', { pass_2pt: 2, rush_2pt: 3, rec_2pt: 4 }), 4), 'two-point conversions scored as passing / rushing / receiving by position');
+  ok(near(scoreLine({ carries: 10, pass_att: 30 }, 'QB', { rush_att: 0.1, pass_att: 0.05 }), 2.5), 'carries score as rush_att; pass_att scores');
+  ok(near(scoreLine({ targets: 9 }, 'WR', { rec: 1 }), 0), 'targets alone score nothing');
+  const u = unprojectedKeys({ rec: 1, pass_fd: 0.5, bonus_rec_yd_100: 3, fum_rec: 2, def_td: 6, fgm: 3, pass_yd: 0.04 }, rosJson().stats);
+  ok(u.join() === 'bonus_rec_yd_100,pass_fd', 'scoring rules the model has no column for are listed (offense only)', u.join());
+}
+
+// ---------- replacement baselines ----------
+{
+  // 2 teams, QB RB RB WR WR TE FLEX(RB/WR/TE)
+  const slots = [S('QB', 1, ['QB']), S('RB', 2, ['RB']), S('WR', 2, ['WR']), S('TE', 1, ['TE']), S('FLEX', 1, ['RB', 'WR', 'TE'])];
+  const pl = [P('q1', 'QB', 30), P('q2', 'QB', 25), P('q3', 'QB', 20),
+    ...[20, 18, 16, 14, 12, 10].map((x, i) => P(`r${i}`, 'RB', x)), ...[19, 17, 15, 13, 11, 9].map((x, i) => P(`w${i}`, 'WR', x)),
+    P('t1', 'TE', 15), P('t2', 'TE', 9), P('t3', 'TE', 8)];
+  const b = replacementBaselines(pl, slots, 2);
+  ok(b.baseline.QB === 20 && b.baseline.RB === 10 && b.baseline.WR === 9 && b.baseline.TE === 8, 'baselines: best player left after every start (QB 20, RB 10, WR 9, TE 8)', JSON.stringify(b.baseline));
+  ok(b.split.FLEX.RB === 1 && b.split.FLEX.WR === 1 && !b.split.FLEX.TE, 'FLEX starts split to where they go: one RB (12), one WR (11), no TE (8)', JSON.stringify(b.split.FLEX));
+  ok(b.demand.RB === 5 && b.demand.WR === 5 && b.demand.TE === 2 && b.demand.QB === 2, 'starter demand per position includes the FLEX share');
+  ok(b.starters.size === 14 && b.starters.has('r4') && b.starters.has('w4') && !b.starters.has('t3'), 'every start filled once (2 teams x 7 slots)');
+
+  // superflex: QB, RB, SF(QB/RB/WR/TE)
+  const sf = replacementBaselines([P('q1', 'QB', 30), P('q2', 'QB', 25), P('q3', 'QB', 20), P('q4', 'QB', 15), P('r1', 'RB', 22), P('r2', 'RB', 21), P('r3', 'RB', 19)],
+    [S('QB', 1, ['QB']), S('RB', 1, ['RB']), S('SF', 1, ['QB', 'RB', 'WR', 'TE'])], 2);
+  ok(sf.split.SF.QB === 1 && sf.split.SF.RB === 1 && sf.baseline.QB === 15 && sf.baseline.RB === 0, 'SF starts split between QB (20) and RB (19); QB baseline 15, RB pool used up', JSON.stringify([sf.split.SF, sf.baseline]));
+  const sf2 = replacementBaselines([P('q1', 'QB', 30), P('q2', 'QB', 29), P('q3', 'QB', 28), P('q4', 'QB', 27), P('q5', 'QB', 10), P('r1', 'RB', 22), P('r2', 'RB', 21), P('r3', 'RB', 5)],
+    [S('QB', 1, ['QB']), S('RB', 1, ['RB']), S('SF', 1, ['QB', 'RB', 'WR', 'TE'])], 2);
+  ok(sf2.split.SF.QB === 2 && sf2.baseline.QB === 10, 'deep QBs: both SF starts go to QBs, so the QB baseline drops to the 5th QB');
+
+  // eligibility comes from the array, never the slot name
+  const odd = replacementBaselines([P('w1', 'WR', 10), P('w2', 'WR', 8), P('t1', 'TE', 9), P('t2', 'TE', 3), P('r1', 'RB', 50)], [S('WR', 1, ['WR']), S('TE', 1, ['TE']), S('ANYTHING', 1, ['WR', 'TE'])], 1);
+  ok(odd.split.ANYTHING.WR === 1 && odd.baseline.WR === 0 && odd.baseline.TE === 3 && odd.baseline.RB === 50, 'a slot with an unusual name works from its eligible list; a position no slot starts has no one above replacement');
+  const wt = replacementBaselines([P('w1', 'WR', 10), P('w2', 'WR', 4), P('t1', 'TE', 9), P('t2', 'TE', 6), P('r1', 'RB', 20), P('r2', 'RB', 19)], [S('RB', 1, ['RB']), S('WR', 1, ['WR']), S('TE', 1, ['TE']), S('WR_TE_FLEX', 1, ['WR', 'TE'])], 1);
+  ok(wt.split.WR_TE_FLEX.TE === 1 && wt.baseline.RB === 19, 'WR_TE_FLEX never takes a RB, even a better one');
+}
+
+// ---------- the fixture league, end to end ----------
+const index = makeIndex(F.playersJson());
+const names = id => index.player(id);
+const { state } = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: new Date('2026-12-18T12:00:00Z') });
+const ros = rosJson(), values = valuesJson();
+const settings = state.settings;
+{
+  ok(state.settings.scoring.bonus_rec_te === 0.5, 'fixture league has 1.5 TEP');
+  const proj = buildProjections({ ros, settings, state });
+  ok(proj.weeks.join() === '15,16,17', 'fantasy weeks left: 15-17 (6-team playoffs from week 15)', proj.weeks.join());
+  const te = Object.values(proj.players).find(p => p.pos === 'TE'), teLine = Object.fromEntries(ros.stats.map((s, i) => [s, ros.players[te.id].pg[i]]));
+  ok(near(te.perGame, scoreLine(teLine, 'TE', settings.scoring)) && near(te.perGame - scoreLine(teLine, 'TE', { ...settings.scoring, bonus_rec_te: 0 }), 0.5 * teLine.rec, 1e-9), "a TE's projection includes 0.5 per catch from bonus_rec_te");
+  const bye = Object.values(proj.players).find(p => p.nflTeam === BYE_TEAM && p.source === 'ros');
+  ok(bye.weekly[16] === 0 && bye.weekly[15] > 0 && near(bye.ros, bye.weekly[15] + bye.weekly[17]), 'a bye week projects 0; ROS is the sum of the weeks');
+  ok(Object.values(proj.players).every(p => Number.isFinite(p.ros) && Number.isFinite(p.ppg)), 'every projection is a finite number');
+
+  const v = computeVorp(proj, settings);
+  const positive = Object.values(v.vorp).filter(x => x > 0).length;
+  ok(positive <= settings.numTeams * totalRosterSpots(settings), `positive VORP count (${positive}) <= numTeams x roster spots (${settings.numTeams * totalRosterSpots(settings)})`);
+  ok(positive <= v.starters.size, 'only players who win a start are above replacement');
+  ok((v.split.SF?.QB || 0) + (v.split.SF?.RB || 0) + (v.split.SF?.WR || 0) + (v.split.SF?.TE || 0) === settings.numTeams, 'every SF start (10) is given to an eligible position', JSON.stringify(v.split.SF));
+  ok(Object.values(v.vorp).every(Number.isFinite), 'no NaN VORP');
+
+  // K/DST from league starts
+  const kd = kdstRates(state);
+  const anyK = Object.entries(kd).find(([id]) => state.players[id]?.pos === 'K');
+  ok(Object.keys(kd).length > 0 && Object.values(kd).every(r => Number.isFinite(r.perGame)), 'K/DST rates from the league\'s played weeks');
+  ok(!anyK || anyK[1].starts > 0, 'K rate counts its starts');
+  ok(KDST_SHRINK_STARTS === 3, 'K/DST shrink constant documented in vorp.js');
+  ok(v.baseline.K >= proj.kdstReplacement.K - 1e-9 && proj.kdstReplacement.K > 0, 'K replacement level is at least the league\'s average start over the weeks left (streamed position)');
+  const kv = Object.entries(v.vorp).filter(([id]) => state.players[id]?.pos === 'K').map(([, x]) => x);
+  ok(kv.every(x => x < 5), 'kickers who score like an average start have about zero VORP (made-up league: every start scores 10)', kv.slice(0, 3).join());
+
+  // fantasy weeks
+  ok(fantasyWeeks({ playoffs: { teams: 6, startWeek: 15 } }).end === 17 && fantasyWeeks({ playoffs: { teams: 4, startWeek: 15 } }).end === 16 && fantasyWeeks({ playoffs: { teams: 0, startWeek: 15 } }).end === 14 && fantasyWeeks({ playoffs: { teams: 12, startWeek: 15 } }).end === 18, 'fantasy season end from bracket size (6->17, 4->16, none->14, 12->18 capped)');
+}
+
+// ---------- lineups ----------
+{
+  const pts = m => id => (m[id] ? { pos: m[id][0], value: m[id][1] } : null);
+  const m = { r: ['RB', 20], w: ['WR', 10] };
+  const L = optimalLineup(['r', 'w'], pts(m), [S('FLEX', 1, ['RB', 'WR']), S('RB', 1, ['RB'])]);
+  ok(L.total === 30 && L.lineup[0].slot === 'FLEX' && L.lineup[0].id === 'w', 'narrow slots fill first: RB slot takes the RB, FLEX the WR (30, not 20)');
+  const E = optimalLineup(['r'], pts(m), [S('RB', 1, ['RB']), S('WR', 1, ['WR'])]);
+  ok(E.total === 20 && E.lineup.find(x => x.slot === 'WR').id === null, 'an empty slot scores 0');
+  const proj = buildProjections({ ros, settings, state });
+  const t = rosLineupPoints(state.teams[0].roster, proj, settings.starterSlots);
+  ok(Object.keys(t.byWeek).join() === '15,16,17' && Number.isFinite(t.total) && t.total > 0, 'ROS lineup points per remaining week');
+}
+
+// ---------- value table ----------
+const table = buildValueTable({ ros, values, names, settings, state });
+{
+  ok(marketFormat(settings) === 'sf-ppr1', 'fixture league (SF, PPR) uses the sf-ppr1 market values');
+  ok(marketFormat(DEFAULT_SETTINGS) === '1qb-ppr1' && marketFormat({ ...DEFAULT_SETTINGS, scoring: { rec: 0.5 } }) === '1qb-ppr05' && marketFormat({ ...DEFAULT_SETTINGS, scoring: {} }) === '1qb-ppr0', 'format: 1QB, PPR 1 / 0.5 / 0');
+  ok(marketFormat({ ...DEFAULT_SETTINGS, starterSlots: [S('QB', 2, ['QB'])] }) === 'sf-ppr1', 'two QB slots count as superflex');
+  ok(table.rows.length > 0 && table.rows.every(r => Number.isFinite(r.value) && r.value >= 0), 'every value is a finite number, never below 0');
+  const kd = table.rows.filter(r => r.pos === 'K' || r.pos === 'DST');
+  ok(kd.length > 0 && kd.every(r => r.market === null && r.source === 'starts' && Number.isFinite(r.value)), 'K/DST: no market value, valued from VORP alone (league starts)');
+  const both = table.rows.find(r => r.market != null && r.scaledVorp != null);
+  ok(both && near(both.value, Math.round((0.5 * both.market + 0.5 * both.scaledVorp) * 10) / 10, 0.051), 'blend: 0.5 market + 0.5 scaled VORP');
+  ok(table.rows.every((r, i) => i === 0 || table.rows[i - 1].value >= r.value) && table.rows[0].rank === 1, 'sorted best first with ranks');
+  const qb = table.rows.filter(r => r.pos === 'QB');
+  ok(qb[0].posRank === 1 && qb[1].posRank === 2, 'position ranks');
+  ok(table.rows.some(r => r.owner) && table.rows.some(r => !r.owner), 'owners from the synced rosters; free agents have none');
+  const t = tiers(table.rows);
+  ok(t[0] === 1 && t.slice(0, 200).every((x, i) => i === 0 || x >= t[i - 1]) && t[200] === null, 'tiers only go up, top 200 only');
+  const noLeague = buildValueTable({ ros, values, names, settings: DEFAULT_SETTINGS });
+  ok(noLeague.rows.length > 0 && noLeague.rows.every(r => Number.isFinite(r.value)) && !noLeague.rows.some(r => r.pos === 'K'), 'no league synced: default settings, no K/DST');
+  const noMarket = buildValueTable({ ros, values: null, names, settings, state });
+  ok(noMarket.rows.length > 0 && noMarket.rows.every(r => Number.isFinite(r.value)) && Math.round(noMarket.rows[0].value) === 10000, 'no market data: VORP alone, best player at 10,000');
+  const offseason = buildValueTable({ ros: rosJson({ season: 2025 }), values, names, settings, state });
+  ok(offseason.rows.every(r => Number.isFinite(r.value)) && offseason.rows.filter(r => r.source === 'ros').length === 0, 'projections from another season are not used');
+}
+
+// ---------- keeper pick shift, picks, dollars ----------
+{
+  ok(pickRank(1, 1, 12, 0) === 1 && pickRank(2, 12, 12, 0) === 24, 'pick rank with no keepers: 1.01 -> 1, 2.12 -> 24');
+  ok(pickRank(1, 1, 12, 2) === 25 && pickRank(3, 4, 10, 1) === 34, 'keepers shift every pick down by numTeams x keepersPerTeam (12 x 2: 1.01 -> 25; 10 x 1: 3.04 -> 34)');
+  const vals = Array.from({ length: 300 }, (_, i) => 1000 - i);   // rank r is worth 1001 - r
+  ok(near(pickValue({ round: 1, slot: 1, numTeams: 12, keepersPerTeam: 2, vals, discount: 0 }), 976), '1.01 with 24 keepers is worth the 25th player');
+  ok(near(pickValue({ round: 1, slot: 1, numTeams: 12, keepersPerTeam: 2, vals, discount: 0.2 }), 976 * 0.8), 'future discount 20% applied');
+  ok(near(pickValue({ round: 2, slot: 6.5, numTeams: 12, keepersPerTeam: 0, vals, discount: 0 }), (1001 - 18 + 1001 - 19) / 2), 'a mid-round slot (6.5) interpolates between picks');
+  ok(pickValue({ round: 40, slot: 1, numTeams: 12, keepersPerTeam: 0, vals, discount: 0 }) === 0, 'a pick past the market list is worth 0, not NaN');
+  ok(FUTURE_DISCOUNT.min === 0.15 && FUTURE_DISCOUNT.max === 0.25 && FUTURE_DISCOUNT.default === 0.2, 'discount range 15-25%, default 20%');
+  const own = nextYearPicks(state, 15);
+  const traded = own.find(p => p.round === 2 && p.originalTeamId === '3');
+  ok(own.length === 150 && traded.ownerTeamId === '5' && own.filter(p => p.ownerTeamId === '5').length === 16 && own.filter(p => p.ownerTeamId === '3').length === 14, "next year's picks: the traded 2027 2nd belongs to team 5");
+  const first = state.draft.picks.find(p => p.round === 1);
+  ok(keeperCost({ id: first.playerId, state }).cost === 1 && keeperCost({ id: first.playerId, state, rule: { roundOffset: 0 } }).cost === 1, 'keeper cost never earlier than round 1');
+  const r2 = state.draft.picks.find(p => p.round === 2);
+  ok(keeperCost({ id: r2.playerId, state }).cost === 1 && keeperCost({ id: r2.playerId, state, rule: { roundOffset: 0 } }).cost === 2, 'keeper cost: drafted round + offset (default -1, the spec\'s example)');
+  ok(keeperCost({ id: 'nobody', state }).cost === state.draft.rounds && keeperCost({ id: 'nobody', state }).drafted === false, 'an undrafted player costs the last round');
+  const auc = { draft: { picks: [{ playerId: 'x', round: 1, amount: 30 }] }, settings: { auction: { minBid: 1 } } };
+  ok(keeperCost({ id: 'x', state: auc, auction: true }).cost === 35 && keeperCost({ id: 'y', state: auc, auction: true }).cost === 6, 'auction keeper cost: price + $5 (the spec\'s example); undrafted: min bid + $5');
+  ok(KEEPER_RULE_DEFAULT.roundOffset === -1 && KEEPER_RULE_DEFAULT.dollarIncrease === 5, 'keeper rule defaults documented');
+  const nv = nextYearValues(table), vpd = valuePerDollar({ vals: nv, settings, state });
+  ok(Number.isFinite(vpd) && vpd > 0 && near(dollarValue({ dollars: 10, vpd, discount: 0.2 }), 10 * vpd * 0.8), 'auction dollars: value per dollar x amount, discounted');
+  const surplus = table.rows.slice(0, 40).map(r => keeperSurplus({ id: r.id, table, state, settings, vals: nv, vpd, rule: KEEPER_RULE_DEFAULT }));
+  ok(surplus.every(s => Number.isFinite(s.value) && s.value >= 0) && surplus.some(s => s.value > 0), 'keeper surplus: finite, never below 0, some positive');
+}
+
+// ---------- trade evaluation ----------
+{
+  const nv = nextYearValues(table);
+  const ctx = { table, settings, state, discount: 0.2, keeper: false, vals: nv, vpd: valuePerDollar({ vals: nv, settings, state }), rule: KEEPER_RULE_DEFAULT };
+  const [a, b] = [table.rows[0], table.rows[1]];
+  const e = evaluateTrade([{ kind: 'player', id: a.id }], [{ kind: 'player', id: b.id }], ctx);
+  ok(Number.isFinite(e.gap) && e.rawA === a.value && e.rawB === b.value && near(e.totalA, e.rawA + e.adjA) && near(e.totalB, e.rawB + e.adjB), 'trade totals: the players\' values plus the value adjustment');
+  const lop = evaluateTrade([{ kind: 'player', id: a.id }], [{ kind: 'player', id: table.rows[150].id }], ctx);
+  ok(lop.band === 'lopsided' && lop.favors === 'A', 'a top player for a deep bench player is lopsided');
+  const even = evaluateTrade([{ kind: 'player', id: a.id }], [{ kind: 'player', id: a.id }], ctx);
+  ok(even.band === 'even' && even.favors === null, 'the same player both ways is even');
+  const kd = table.rows.find(r => r.pos === 'K');
+  ok(Number.isFinite(itemValue({ kind: 'player', id: kd.id }, ctx)) && itemValue({ kind: 'player', id: 'nobody' }, ctx) === 0, 'a kicker and an unknown id both value as numbers');
+  ok(Number.isFinite(evaluateTrade([], [], ctx).gap), 'an empty trade is a number');
+  const pk = itemValue({ kind: 'pick', round: 1, originalTeamId: '1' }, ctx), dl = itemValue({ kind: 'dollars', amount: 20 }, ctx);
+  ok(pk > 0 && dl > 0 && Number.isFinite(pk + dl), 'next-year pick and auction dollars value as numbers');
+  const keep = itemValue({ kind: 'player', id: a.id }, { ...ctx, keeper: true });
+  ok(keep >= a.value, 'keeper mode adds keeper surplus on top of the player\'s value');
+  // value adjustment: the dynasty site's KTC reference trades at strength 1 (its comment: Gibbs 9999 vs Bowers 8804
+  // -> add 4501; Gibbs vs Tate 5624 + Coleman 5101 -> adjustment +6863), so the port matches the source
+  const r1 = valueAdjustment([9999], [8804], 1, 9999);
+  ok(Math.abs(r1.rawA + r1.adjA - (8804 + 4501)) < 2 && r1.adjB === 0, 'value adjustment port: Gibbs vs Bowers needs 4501 added, as on the dynasty site', JSON.stringify(r1));
+  const r2 = valueAdjustment([9999], [5624, 5101], 1, 9999);
+  ok(Math.abs(r2.adjA - 6863) < 2, 'value adjustment port: one stud vs two (+6863), as on the dynasty site', JSON.stringify(r2));
+  const r3 = valueAdjustment([9999], [5624, 5101], 0, 9999);
+  ok(r3.adjA === 0 && r3.adjB === 0, 'strength 0 turns it off');
+  ok(ADJ.defaultStrength === 0.15, "default strength x0.15 (the dynasty site's FantasyCalc setting)");
+  const two = evaluateTrade([{ kind: 'player', id: table.rows[0].id }], [{ kind: 'player', id: table.rows[3].id }, { kind: 'player', id: table.rows[4].id }], { ...ctx, strength: 0.15 });
+  ok(two.adjA > 0 && two.adjB === 0 && near(two.totalA, two.rawA + two.adjA), 'the side giving the best player gets the credit');
+  const team = state.teams[0];
+  const imp = lineupImpact({ team, give: [team.roster[0]], get: [], table, settings });
+  ok(imp.change <= 0 && Number.isFinite(imp.before), 'giving away a starter can\'t raise the lineup projection');
+  const fa = table.rows.find(r => !r.owner && r.pos === 'QB');
+  const imp2 = lineupImpact({ team, give: [], get: [fa.id], table, settings });
+  ok(imp2.change >= 0, 'adding a player can\'t lower the lineup projection');
+}
+
+// ---------- League page math ----------
+{
+  const st = standings(state);
+  ok(st.length === 10 && st.every((r, i) => i === 0 || st[i - 1].pct >= r.pct), 'standings sorted by win rate');
+  const ap = allPlay(state);
+  const total = Object.values(ap).reduce((a, o) => a + o.w + o.l + o.t, 0), weeks = new Set(playedRows(state).map(m => m.week)).size;
+  ok(total === weeks * 10 * 9, `all-play: every team vs the other 9 in each of ${weeks} played weeks`);
+  ok(Object.values(ap).every(o => Number.isFinite(o.luck) && o.pct >= 0 && o.pct <= 1), 'all-play rate and luck are numbers');
+  const wins = Object.values(ap).reduce((a, o) => a + o.w, 0), losses = Object.values(ap).reduce((a, o) => a + o.l, 0);
+  ok(wins === losses, 'all-play wins equal losses league-wide');
+
+  // remaining schedule: week 14 is the current week (not yet final); week 15 starts the playoffs
+  const sc = teamScoring(state), sds = new Set(Object.values(sc).map(x => x.sd));
+  ok(sds.size === 1 && [...sds][0] > 0 && Number.isFinite([...sds][0]), 'one league-wide spread, a positive number');
+  ok(teamScoring({ ...state, currentWeek: 2 })[state.teams[0].teamId].sd === SPREAD_STAND_IN, 'too few games: the 22-point stand-in spread');
+  const sched = remainingSchedule(state);
+  ok(Object.keys(sched).join() === '14' && sched[14].length === 5, 'remaining regular season: week 14, 5 games');
+  const sos = remainingSos(state);
+  ok(Object.values(sos).every(s => s.games === 1 && Number.isFinite(s.oppAvg)), 'remaining SOS: one opponent each, a number');
+  const o = playoffOdds(state, { sims: 2000 });
+  const sumP = Object.values(o.odds).reduce((a, x) => a + x.playoff, 0), sumB = Object.values(o.odds).reduce((a, x) => a + x.bye, 0);
+  ok(near(sumP, 6, 1e-9) && near(sumB, 2, 1e-9), 'playoff odds add up to 6 spots and 2 byes');
+  const o2 = playoffOdds(state, { sims: 2000 });
+  ok(JSON.stringify(o.odds) === JSON.stringify(o2.odds), 'the same odds on every run (seeded)');
+  const done = playoffOdds({ ...state, currentWeek: 15 });
+  ok(done.final && done.sims === 1 && Object.values(done.odds).every(x => x.playoff === 0 || x.playoff === 1), 'regular season over: the final table, no simulation');
+  const proj = buildProjections({ ros, settings, state });
+  const pr = powerRankings(state, proj);
+  ok(pr.rows.length === 10 && pr.playoffWeeks.join() === '15,16,17' && pr.rows.every(r => r.matrix.length === 3 && r.matrix.every(c => c.pts === null || Number.isFinite(c.pts))), 'power rankings with the weeks 15-17 matrix, numbers only');
+  ok(pr.rows.every((r, i) => i === 0 || pr.rows[i - 1].perWeek >= r.perWeek), 'power rankings sorted by projected lineup points');
+}
+
+console.log(fails.length ? `FAILED:\n${fails.map(f => `  ${f}`).join('\n')}` : '');
+console.log(`${pass} passed, ${fails.length} failed`);
+process.exit(fails.length ? 1 : 0);
