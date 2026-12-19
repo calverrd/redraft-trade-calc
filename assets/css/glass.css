@@ -80,6 +80,20 @@ html.glass #league-pill {
   box-shadow: inset 0 0 0 1px var(--g-border);
 }
 
+/* ---- bottom tab bar (index.html #bar): a floating frosted capsule, as the dynasty site's phone bar; the open
+   section is a solid white pill with orange text (owner's screenshot, Dec 19) ---- */
+html.glass #bar {
+  background-color: rgba(var(--g-rgb), var(--g-a));
+  -webkit-backdrop-filter: blur(var(--g-blur)) saturate(185%);
+  backdrop-filter: blur(var(--g-blur)) saturate(185%);
+  border-color: var(--g-border);
+  box-shadow: inset 0 1px 0 var(--g-rim-t), inset 0 -1px 0 var(--g-rim-b), var(--g-shadow);
+}
+html.glass #bar .bar-item.on { background-color: rgba(255, 255, 255, .94); color: var(--acc); box-shadow: 0 1px 3px rgba(0, 0, 0, .12), inset 0 1px 0 var(--g-rim-t); }
+html.glass.dark #bar .bar-item { color: #98a2ae; }
+html.glass.dark #bar .bar-item.on { background-color: rgba(255, 255, 255, .18); color: var(--acc-ink); }
+html.glass #bar .bar-item:not(.on):hover { color: var(--acc); }
+
 /* ---- segmented toggles: glass with a rim; the selected button keeps its solid orange ---- */
 html.glass main .inline-flex.overflow-hidden.border {
   border-radius: 12px;
@@ -112,7 +126,7 @@ html.glass main a.underline { text-decoration-color: rgba(217, 119, 87, .6); }
 /* ---- reduce transparency, more contrast, or no backdrop blur: solid surfaces ---- */
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   html.glass { --g-a: .97; --g-blur: 0px; }
-  html.glass body > header, html.glass main .inline-flex.overflow-hidden.border { -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.glass body > header, html.glass main .inline-flex.overflow-hidden.border, html.glass #bar { -webkit-backdrop-filter: none; backdrop-filter: none; }
   html.glass:not(.glass-edge) body > header { background-color: rgba(var(--g-rgb), .97) !important; }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {

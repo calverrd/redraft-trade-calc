@@ -23,9 +23,30 @@ const TABS = {
   preseason: el => placeholder(el, 'Pre-Season', 'Phase 4', 'League-custom draft rankings, sleepers, breakouts and busts.')
 };
 
+// Bottom-bar groups (owner, Dec 19): the header lists only the open group's tabs. Each group's bar link goes to the
+// tab last opened in it this visit (sessionStorage), else its first.
+export const GROUPS = [
+  { id: 'league', tabs: ['league'] },
+  { id: 'trade', tabs: ['calc', 'chart', 'keepers', 'buysell'] },
+  { id: 'weekly', tabs: ['weekly', 'stats', 'waivers'] },
+  { id: 'more', tabs: ['draft', 'preseason'] }
+];
+const LAST = 'rtc_group_tab';
+
 function route() {
   const tab = (location.hash || '#league').slice(1);
   const name = TABS[tab] ? tab : 'league';
+  const group = GROUPS.find(g => g.tabs.includes(name)) || GROUPS[0];
+  let last = {};
+  try { last = JSON.parse(sessionStorage.getItem(LAST) || '{}') || {}; last[group.id] = name; sessionStorage.setItem(LAST, JSON.stringify(last)); } catch { /* storage off */ }
+  document.querySelectorAll('#bar [data-group]').forEach(a => {
+    const g = GROUPS.find(x => x.id === a.dataset.group), on = g === group;
+    a.setAttribute('href', '#' + (g.tabs.includes(last[g.id]) ? last[g.id] : g.tabs[0]));
+    a.classList.toggle('on', on);
+    if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+  });
+  // the header row: this group's tabs only (none for a one-tab group)
+  document.querySelectorAll('#tabs .tab').forEach(a => { a.parentElement.hidden = !group.tabs.includes(a.dataset.tab) || group.tabs.length < 2; });
   document.querySelectorAll('#tabs .tab').forEach(a => {
     const on = a.dataset.tab === name;
     a.setAttribute('aria-current', on ? 'page' : 'false');

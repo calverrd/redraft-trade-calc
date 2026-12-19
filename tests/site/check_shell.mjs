@@ -63,6 +63,26 @@ for (const width of [1280, 390]) {
     ok(!sideways, `${width}: #${t} has no sideways scroll`);
   }
   ok(await page.evaluate(() => document.documentElement.classList.contains('nl')), `${width}: New look applied`);
+  // bottom tab bar (Dec 19): four sections, the open one marked; the header lists only that section's tabs; each
+  // section's link returns to the tab last opened in it
+  {
+    const shown = () => page.evaluate(() => [...document.querySelectorAll('#tabs li')].filter(li => !li.hidden).map(li => li.querySelector('a').dataset.tab).join());
+    const onGroup = () => page.evaluate(() => [...document.querySelectorAll('#bar [aria-current="true"]')].map(a => a.dataset.group).join());
+    ok(await page.evaluate(() => document.querySelectorAll('#bar .bar-item').length) === 4, `${width}: bottom bar has 4 sections`);
+    await page.goto(`${BASE}#stats`); await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="stats"]')?.getAttribute('aria-current') === 'page');
+    ok(await onGroup() === 'weekly' && await shown() === 'weekly,stats,waivers', `${width}: on Stats: Weekly section open, header shows Weekly / Stats / Waivers`, `${await onGroup()} / ${await shown()}`);
+    await page.goto(`${BASE}#chart`); await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="chart"]')?.getAttribute('aria-current') === 'page');
+    ok(await onGroup() === 'trade' && await shown() === 'calc,chart,keepers,buysell', `${width}: on Trade Chart: Trades section, its four tabs`, await shown());
+    await page.goto(`${BASE}#league`); await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="league"]')?.getAttribute('aria-current') === 'page');
+    ok(await onGroup() === 'league' && await shown() === '', `${width}: on League: no header tab row (one-tab section)`);
+    await page.click('#bar [data-group="trade"]');
+    await page.waitForFunction(() => location.hash === '#chart', null, { timeout: 5000 }).catch(() => {});
+    ok(await page.evaluate(() => location.hash) === '#chart', `${width}: Trades returns to the tab last opened in it (Trade Chart)`);
+    const box = await page.locator('#bar').boundingBox();
+    ok(box && box.y + box.height <= 900 && box.x >= 0 && box.x + box.width <= width, `${width}: bottom bar inside the screen`, JSON.stringify(box));
+    ok(/blur\(20px\)/.test(await page.evaluate(() => { const c = getComputedStyle(document.getElementById('bar')); return c.backdropFilter || c.webkitBackdropFilter; })), `${width}: bottom bar is frosted glass`);
+    ok(await page.evaluate(() => getComputedStyle(document.querySelector('#bar .on')).color) === 'rgb(184, 86, 54)', `${width}: open section in orange`);
+  }
   // Glass (always on here, Dec 19): html.glass + glass.css, the selected tab in Claude orange (#B85636), header frosted once
   // scrolled; ?glass=0 turns it off for the visit
   await page.goto(`${BASE}#chart`);

@@ -1,4 +1,4 @@
-# Change report: Stats tab (the dynasty Stats tab, ported)
+# Change report: Stats tab (the dynasty Stats tab, ported), and the bottom tab bar
 
 Status: built locally Dec 19, 2026; **not pushed** (waiting for the Gemini pass and the owner's OK).
 Asked for by the owner: carry over the dynasty site's Stats page. Owner's choices (Dec 19): all four sub-tabs (Players,
@@ -33,13 +33,23 @@ finds nothing there). The Usage Chart's "Breakout profile" filter needs a dynast
 built here, so it finds nobody. `depth.json` / `depth-chart.json` in the repo are still the old format until the next
 daily run, so until then RB depth on Schedule Edge falls back to usage order.
 
+## Bottom tab bar (second commit)
+Owner, Dec 19: "Let's make tabs along the bottom so it's more organized", with a screenshot of the dynasty site's phone
+bar. `index.html` has a floating bar of four sections (My League, Trades, Weekly, More; plain styles in `index.html`,
+frosted glass in `glass.css`, the open section a white pill with orange text). `app.js` `GROUPS`: Trades = Trade Calc,
+Trade Chart, Keepers, Buy & Sell; Weekly = Weekly, Stats, Waivers; More = Draft, Pre-Season. The header row shows only
+the open section's tabs (none for My League, which has one); each section's bar link goes back to the tab last opened in
+it this visit (sessionStorage), else its first. Same on phones and desktop; the page keeps room at the bottom for it.
+
 ## Checks
 - New `tests/site/check_stats_page.mjs` (24): the league pack (every team, one is yours, the league's scoring, D/ST as
   DEF, every rostered and IR player, owners match, Trade Chart value, no NaN, playoff start, nothing without a league);
   the page's script compiles, **no undefined or doubly declared name** (ESLint `no-undef` / `no-redeclare`; ESLint added
   as a dev dependency for this), no dynasty blue, none of the cut dynasty wording, source lines recorded, league taken
   only from this site's Stats tab. In `checks.yml`.
-- Browser (`check_shell.mjs`) 194 (was 174): Stats tab at both widths, league scoring and teams reach the page, players
+- Browser (`check_shell.mjs`) 210 (was 174). Bottom bar: 4 sections; on Stats the Weekly section is open and the header
+  shows Weekly / Stats / Waivers; Trades shows its four; League shows no row; Trades returns to the tab last opened in it;
+  the bar is inside the screen, frosted, the open section orange (break test: 8 fails). Stats: Stats tab at both widths, league scoring and teams reach the page, players
   table / phone cards drawn, each sub-tab draws with its button orange, no page errors, a tapped player opens the Trade
   Chart searched for him.
 - Phase 1 146 (depth.json RB order, sleeper-names.json, depth-chart.json columns), report tests 23, the rest unchanged.

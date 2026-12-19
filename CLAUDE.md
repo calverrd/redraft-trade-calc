@@ -17,7 +17,7 @@ Build a **100% redraft- and keeper-focused** fantasy football web app on GitHub 
 
 * **Keep from `dynasty-trade-calc`:** Base layout/theme, player card components, Sleeper API client helpers, Python projection/role-forecaster scripts, and automated verification scripts (Playwright/Node checks).
 * **Strip completely:** KTC dynasty curves, multi-year dynasty rookie picks (`2027 1st`, etc.), age-curve rebuild logic, and dynasty prospect/devy trackers.
-* **Look (Dec 19, owner):** the dynasty site's Glass style, always on (`assets/css/glass.css`, linked by `newlook.js`; `?glass=0` turns it off for a visit), with Claude orange (`#B85636` filled, `#D97757` rings / tint) in place of the dynasty site's blue so the two sites can't be mixed up. Selected / main-action buttons use `ACC` from `views/dom.js`.
+* **Look (Dec 19, owner):** the dynasty site's Glass style, always on (`assets/css/glass.css`, linked by `newlook.js`; `?glass=0` turns it off for a visit), with Claude orange (`#B85636` filled, `#D97757` rings / tint) in place of the dynasty site's blue so the two sites can't be mixed up. Selected / main-action buttons use `ACC` from `views/dom.js`. Navigation (Dec 19, owner): a bottom tab bar with four sections (My League; Trades = Trade Calc, Trade Chart, Keepers, Buy & Sell; Weekly = Weekly, Stats, Waivers; More = Draft, Pre-Season), `GROUPS` in `app.js`; the header shows only the open section's tabs.
 * **Fold in & rebuild:** Replace the rough `keeper.html` prototype with a unified **Redraft | Keeper** mode integrated directly into the main app.
 
 ### Target Repo Structure
