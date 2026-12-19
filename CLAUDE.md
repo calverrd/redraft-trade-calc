@@ -188,6 +188,10 @@ Canonical example lives in `assets/js/state/leagueState.example.json`; `schema.j
 * **Live polling** processes only picks with `pickNo > draft.lastPickSeen`, then updates `lastPickSeen`.
 * **Cache invalidation:** on load, discard stored state if `schemaVersion` doesn't match the code's version; re-sync if `syncedAt` is stale.
 * **Never stored:** `espn_s2`, `SWID`, or any other credential (see §0).
+* **ESPN players with no Sleeper match** are kept under the key `espn:<espnId>` with `ids.sleeper: null`, so the state stays complete; each sync's warnings count them. Engines must treat these as normal players.
+* **ESPN member ids are hashed** (`espn-<8 hex>`) before they go in `ownerIds`: an ESPN member id is the same GUID as that member's `SWID` cookie.
+* **Partial flex slots** are named `RB_WR_FLEX` and `WR_TE_FLEX` (`FLEX` is RB/WR/TE, `SF` is QB/RB/WR/TE). Engines read `eligible`, never the name.
+* **Non-fantasy positions** (IDP, punters) are left out of rosters and matchups with a sync warning; unsupported starter slots are listed in the warnings.
 
 ---
 

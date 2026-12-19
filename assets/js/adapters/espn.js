@@ -1,0 +1,225 @@
+// ESPN -> LeagueState (CLAUDE.md section 2).
+// Public leagues: fetched straight from lm-api-reads.fantasy.espn.com. Private leagues: the two cookies go to the
+// Cloudflare Worker (worker/espn-proxy.js) for that one request. They are never put on the state, in localStorage
+// or in a log (CLAUDE.md section 0). Field names are ESPN's v3 API as read by the open-source espn-api client
+// (cwendt94/espn-api); ESPN publishes no docs for it.
+
+import { SCHEMA_VERSION } from '../state/leagueState.js';
+import { mapEspnScoring } from './scoringMap.js';
+import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js';
+import { playoffByes } from './sleeper.js';
+
+const HOST = 'https://lm-api-reads.fantasy.espn.com';
+export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];
+export const espnUrl = (leagueId, season) =>
+  `${HOST}/apis/v3/games/ffl/seasons/${season}/segments/0/leagues/${leagueId}?` + VIEWS.map(v => `view=${v}`).join('&');
+
+// ESPN lineup slot ids -> LeagueState starter slots (espn-api's POSITION_MAP). 20 = bench, 21 = IR.
+const SLOT_MAP = {
+  0: { slot: 'QB', eligible: ['QB'] },
+  2: { slot: 'RB', eligible: ['RB'] },
+  3: { slot: 'RB_WR_FLEX', eligible: ['RB', 'WR'] },
+  4: { slot: 'WR', eligible: ['WR'] },
+  5: { slot: 'WR_TE_FLEX', eligible: ['WR', 'TE'] },
+  6: { slot: 'TE', eligible: ['TE'] },
+  7: { slot: 'SF', eligible: ['QB', 'RB', 'WR', 'TE'] },     // ESPN "OP" (offensive player)
+  16: { slot: 'DST', eligible: ['DST'] },
+  17: { slot: 'K', eligible: ['K'] },
+  23: { slot: 'FLEX', eligible: ['RB', 'WR', 'TE'] }
+};
+const BENCH = 20, IR = 21;
+const NOT_STARTING = new Set([BENCH, IR]);
+// player.defaultPositionId -> position
+const POS = { 1: 'QB', 2: 'RB', 3: 'WR', 4: 'TE', 5: 'K', 16: 'DST' };
+
+const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
+
+// ESPN member ids are the same {GUID} as each member's SWID cookie, so they are hashed before they are stored
+// (FNV-1a, 32-bit). The site only needs them to tell members apart, never to look one up.
+export function hashMemberId(guid) {
+  let h = 0x811c9dc5;
+  for (const c of String(guid).toUpperCase()) { h ^= c.charCodeAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return `espn-${h.toString(16).padStart(8, '0')}`;
+}
+
+/** Fetch the raw league JSON. creds = { espn_s2, swid } for a private league, else omitted. */
+export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn = globalThis.fetch } = {}) {
+  const id = String(leagueId).trim();
+  if (!/^\d+$/.test(id)) throw new Error('An ESPN league ID is all digits.');
+  const viaWorker = async body => {
+    if (!workerUrl) throw new Error('This league needs the ESPN proxy, and none is set up yet.');
+    const r = await fetchFn(workerUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (!r.ok) throw new Error(`ESPN (via proxy): HTTP ${r.status}`);
+    return r.json();
+  };
+  if (creds && (creds.espn_s2 || creds.swid)) {
+    return viaWorker({ leagueId: id, season, views: VIEWS, espn_s2: creds.espn_s2, swid: creds.swid });
+  }
+  let r;
+  try { r = await fetchFn(espnUrl(id, season)); }
+  catch (e) { return viaWorker({ leagueId: id, season, views: VIEWS }); }   // a browser block (CORS): same request through the proxy, no cookies
+  if (r.status === 401 || r.status === 403) throw new Error('This ESPN league is private. Add its espn_s2 and SWID cookies to sync it.');
+  if (!r.ok) throw new Error(`ESPN: HTTP ${r.status}`);
+  return r.json();
+}
+
+/** Pure: raw ESPN league JSON -> { state, warnings }. */
+export function espnToState(raw, { index, now = new Date() }) {
+  const warnings = [];
+  const s = raw.settings || {};
+  const season = num(raw.seasonId);
+  const currentWeek = Math.max(0, Math.min(23, num(raw.scoringPeriodId)));
+  const ds = s.draftSettings || {}, acq = s.acquisitionSettings || {}, sched = s.scheduleSettings || {}, rs = s.rosterSettings || {};
+  const draftType = ds.type === 'AUCTION' ? 'auction' : 'snake';
+  const auctionBudget = num(ds.auctionBudget) || 200;   // 200: ESPN's default auction budget, used when none is set
+
+  // starter slots, bench, IR
+  const slots = new Map(); let bench = 0, irSlots = 0, rounds = 0;
+  for (const [sid, cnt] of Object.entries(rs.lineupSlotCounts || {})) {
+    const n = num(cnt); if (!n) continue;
+    const id = Number(sid);
+    if (id === BENCH) { bench += n; rounds += n; continue; }
+    if (id === IR) { irSlots += n; continue; }
+    const m = SLOT_MAP[id];
+    if (!m) { warnings.push(`unsupported starter slot id ${id} (ignored)`); continue; }
+    rounds += n;
+    if (!slots.has(m.slot)) slots.set(m.slot, { slot: m.slot, count: 0, eligible: m.eligible.slice() });
+    slots.get(m.slot).count += n;
+  }
+  const { scoring, unmapped } = mapEspnScoring(s.scoringSettings?.scoringItems || []);
+  if (unmapped.length) warnings.push(`${unmapped.length} ESPN scoring rule(s) not mapped yet: stat ids ${unmapped.map(u => u.statId).join(', ')}`);
+
+  // players: every ESPN id -> a Sleeper id through players.json; team defenses by their team
+  const espnInfo = new Map();
+  const players = {};
+  let unmatched = 0, dstMismatch = 0; const dropped = new Set();
+  const resolve = espnId => {
+    const eid = String(espnId);
+    const sid = index.sleeperFromEspn(eid);
+    if (sid) {
+      if (!players[sid]) players[sid] = index.player(sid);
+      const info = espnInfo.get(eid);
+      if (info && Number(eid) < 0 && info.proTeamId != null && ESPN_PRO_TEAMS[info.proTeamId] !== espnDstToSleeper(eid)) dstMismatch++;
+      return sid;
+    }
+    // no Sleeper match: kept under an "espn:<id>" key so the state stays complete; counted in the warnings
+    const key = `espn:${eid}`;
+    if (!players[key]) {
+      const info = espnInfo.get(eid) || {};
+      const pos = Number(eid) < 0 ? 'DST' : POS[info.defaultPositionId];
+      if (!pos) { dropped.add(eid); return null; }
+      players[key] = { name: info.fullName || `ESPN player ${eid}`, pos, nflTeam: ESPN_PRO_TEAMS[info.proTeamId] || '', ids: { sleeper: null, espn: eid, fantasycalc: null, gsis: null } };
+      unmatched++;
+    }
+    return key;
+  };
+  for (const t of raw.teams || []) for (const e of t.roster?.entries || []) {
+    const p = e.playerPoolEntry?.player || {};
+    espnInfo.set(String(e.playerId), { fullName: p.fullName, defaultPositionId: p.defaultPositionId, proTeamId: p.proTeamId });
+  }
+
+  const divisions = (sched.divisions || []).map(d => ({ id: String(d.id), name: d.name || `Division ${d.id}` }));
+  const faabBudget = acq.isUsingAcquisitionBudget ? num(acq.acquisitionBudget) : 0;
+  const teams = (raw.teams || []).map(t => {
+    const o = t.record?.overall || {};
+    const entries = t.roster?.entries || [];
+    const roster = [], ir = [];
+    for (const e of entries) { const pid = resolve(e.playerId); if (!pid) continue; (e.lineupSlotId === IR ? ir : roster).push(pid); }
+    return {
+      teamId: String(t.id),
+      name: t.name || [t.location, t.nickname].filter(Boolean).join(' ') || `Team ${t.id}`,
+      ownerIds: (t.owners || []).map(hashMemberId),
+      division: t.divisionId != null && divisions.length ? String(t.divisionId) : null,
+      record: { wins: num(o.wins), losses: num(o.losses), ties: num(o.ties) },
+      pf: num(o.pointsFor), pa: num(o.pointsAgainst),
+      faabBudget,
+      faabRemaining: faabBudget - num(t.transactionCounter?.acquisitionBudgetSpent),
+      auctionBudget,
+      roster, ir, keepers: []
+    };
+  });
+  const teamIds = new Set(teams.map(t => t.teamId));
+
+  // matchups: ESPN's schedule, one row per side; a side's starters come from its matchup roster when ESPN sends one.
+  // ESPN "matchup periods" are weeks except multi-week playoff rounds, so week = matchupPeriodId.
+  const matchups = [];
+  for (const g of raw.schedule || []) {
+    const week = num(g.matchupPeriodId);
+    if (!(week >= 1) || week > Math.max(currentWeek, 1)) continue;
+    for (const side of [g.home, g.away]) {
+      if (!side || !teamIds.has(String(side.teamId))) continue;
+      const ents = (side.rosterForMatchupPeriod || side.rosterForCurrentScoringPeriod)?.entries || [];
+      const starters = [], sp = [];
+      for (const e of ents) {
+        if (NOT_STARTING.has(e.lineupSlotId)) continue;
+        const pl = e.playerPoolEntry?.player;
+        if (pl && !espnInfo.has(String(e.playerId))) espnInfo.set(String(e.playerId), { fullName: pl.fullName, defaultPositionId: pl.defaultPositionId, proTeamId: pl.proTeamId });
+        const pid = resolve(e.playerId); if (!pid) continue;
+        starters.push(pid); sp.push(num(e.playerPoolEntry?.appliedStatTotal));
+      }
+      matchups.push({ week, matchupId: num(g.id), teamId: String(side.teamId), points: num(side.totalPoints), starters, starterPoints: sp });
+    }
+  }
+
+  const dd = raw.draftDetail || {};
+  const picks = (dd.picks || []).filter(p => p.playerId != null && teamIds.has(String(p.teamId))).map(p => ({
+    pickNo: num(p.overallPickNumber), round: num(p.roundId), teamId: String(p.teamId), playerId: resolve(p.playerId),
+    isKeeper: !!p.keeper, amount: num(p.bidAmount)
+  })).filter(p => p.playerId && p.pickNo >= 1);
+  for (const p of picks.filter(p => p.isKeeper)) {
+    teams.find(t => t.teamId === p.teamId).keepers.push({ playerId: p.playerId, forSeason: season, costType: draftType === 'auction' ? 'dollars' : 'round', cost: draftType === 'auction' ? p.amount : p.round, yearsKept: 0 });
+  }
+  const slotToTeam = {};
+  (ds.pickOrder || []).forEach((tid, i) => { if (teamIds.has(String(tid))) slotToTeam[String(i + 1)] = String(tid); });
+
+  if (unmatched) warnings.push(`${unmatched} ESPN player(s) have no Sleeper match in players.json; kept under espn:<id>`);
+  if (dropped.size) warnings.push(`${dropped.size} ESPN player id(s) left out: not on a roster and not in players.json, so their position is unknown`);
+  if (dstMismatch) warnings.push(`DST_MISMATCH: ${dstMismatch} team defense(s) whose ESPN id and team disagree (check ESPN_PRO_TEAMS)`);
+
+  const playoffTeams = num(sched.playoffTeamCount);
+  const keepersPerTeam = num(ds.keeperCount);
+  const state = {
+    schemaVersion: SCHEMA_VERSION,
+    syncedAt: now.toISOString(),
+    platform: 'espn',
+    leagueId: String(raw.id),
+    season,
+    currentWeek,
+    mode: keepersPerTeam > 0 ? 'keeper' : 'redraft',
+    draftType,
+    settings: {
+      numTeams: num(s.size) || teams.length,
+      scoring,
+      starterSlots: [...slots.values()],
+      benchSlots: bench,
+      irSlots,
+      // playoffs start the week after the regular season's last matchup period
+      playoffs: { teams: playoffTeams, startWeek: num(sched.matchupPeriodCount) + 1, byes: playoffByes(playoffTeams) },
+      divisions,
+      // not FAAB: ESPN's waiver order follows standings unless the league picks another rule (not sent in mSettings)
+      waivers: { type: acq.isUsingAcquisitionBudget ? 'faab' : 'reverse_standings', budget: faabBudget },
+      keeper: { keepersPerTeam, costType: draftType === 'auction' ? 'dollars' : 'round', costRule: '', maxYearsKept: null },
+      auction: { budget: auctionBudget, minBid: 1 }   // 1: ESPN auctions' minimum bid
+    },
+    players,
+    teams,
+    matchups,
+    tradedPicks: [],   // ESPN doesn't trade draft picks
+    draft: {
+      draftId: `${raw.id}-${season}`,
+      type: draftType,
+      status: dd.drafted ? 'complete' : dd.inProgress ? 'drafting' : 'pre_draft',
+      rounds,
+      slotToTeam,
+      lastPickSeen: picks.reduce((m, p) => Math.max(m, p.pickNo), 0),
+      picks
+    }
+  };
+  return { state, warnings };
+}
+
+/** Fetch + convert. creds are used for this one request and not kept. */
+export async function syncEspn(leagueId, season, { index, creds, workerUrl, fetchFn, now } = {}) {
+  const raw = await fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn });
+  return espnToState(raw, { index, now });
+}

@@ -1,0 +1,13 @@
+{
+  "name": "redraft-trade-calc",
+  "private": true,
+  "type": "module",
+  "description": "Static site; these packages are only for the checks in tests/.",
+  "scripts": {
+    "test": "node tests/state/check_phase1.mjs && node tests/site/check_shell.mjs && node tests/site/check_syntax.mjs ."
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1",
+    "playwright": "1.63.0"
+  }
+}

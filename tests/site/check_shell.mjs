@@ -1,0 +1,112 @@
+// The page in headless Chromium at 1280 and 390 wide, on made-up data (tests/state/fixtures.mjs):
+//   node tests/site/check_shell.mjs
+// Every tab opens with no page error and no sideways scroll on a phone; a Sleeper league and a public ESPN league
+// sync through the form and are saved; a saved league shows again after a reload; the private ESPN path clears the
+// cookie fields and stores nothing of them. All outside requests are stubbed: Sleeper and ESPN answer from the
+// fixtures, Tailwind's CDN gets an empty stand-in (so layout here is unstyled; the sideways-scroll check still runs).
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chromium } from 'playwright';
+import * as F from '../state/fixtures.mjs';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
+const players = JSON.stringify(F.playersJson());
+let failPlayers = 0;   // > 0: the next N players.json requests get a 503
+const server = http.createServer((req, res) => {
+  const u = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (u === '/data/players.json' && failPlayers > 0) { failPlayers--; res.writeHead(503); return res.end(); }
+  if (u === '/data/players.json') { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(players); }   // made-up crosswalk
+  const f = path.join(ROOT, u === '/' ? 'index.html' : u);
+  if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+});
+await new Promise(r => server.listen(0, '127.0.0.1', r));
+const BASE = `http://127.0.0.1:${server.address().port}/`;
+
+let pass = 0; const fails = [];
+const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
+const sleeper = F.sleeperBodies(), espn = JSON.stringify(F.espnRaw());
+const TABS = ['league', 'calc', 'chart', 'buysell', 'waivers', 'draft', 'preseason'];
+
+const browser = await chromium.launch();
+for (const width of [1280, 390]) {
+  const ctx = await browser.newContext({ viewport: { width, height: 900 } });
+  const errors = [];
+  await ctx.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.hostname === '127.0.0.1') return route.continue();
+    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: 'window.tailwind = {};' });
+    if (u.hostname === 'api.sleeper.app') {
+      const p = u.pathname.replace(/^\/v1/, '');
+      return p in sleeper ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(sleeper[p]) }) : route.fulfill({ status: 404, body: '' });
+    }
+    if (u.hostname === 'lm-api-reads.fantasy.espn.com') return route.fulfill({ contentType: 'application/json', body: espn });
+    return route.abort();   // fonts and anything else
+  });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
+
+  await page.goto(BASE);
+  for (const t of TABS) {
+    await page.goto(`${BASE}#${t}`);
+    await page.waitForFunction(n => document.querySelector(`#tabs a[data-tab="${n}"]`)?.getAttribute('aria-current') === 'page', t);
+    const h2 = await page.textContent('#view h2');
+    ok(!!h2, `${width}: #${t} renders`);
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
+    ok(!sideways, `${width}: #${t} has no sideways scroll`);
+  }
+  ok(await page.evaluate(() => document.documentElement.classList.contains('nl')), `${width}: New look applied`);
+  ok((await page.textContent('footer')).includes('FantasyCalc') && await page.getAttribute('footer a', 'href') === 'https://fantasycalc.com', `${width}: FantasyCalc attribution in the footer`);
+
+  // Sleeper sync through the form; the player list fails once first, and a second Sync must recover
+  await page.goto(`${BASE}#league`);
+  failPlayers = 1;
+  await page.fill('#f-league', F.SLEEPER_LEAGUE);
+  await page.click('form button[type=submit]');
+  await page.waitForSelector("text=Couldn't load the player list", { timeout: 10000 });
+  ok(true, `${width}: a failed player list load says so`);
+  await page.fill('#f-league', F.SLEEPER_LEAGUE);
+  await page.click('form button[type=submit]');
+  await page.waitForSelector('#view h3:text-is("League synced")', { timeout: 10000 });
+  const pillText = await page.textContent('#league-pill');
+  ok(pillText.includes('Sleeper · 10 teams · keeper'), `${width}: header pill after a Sleeper sync`, pillText + ' / ' + (await page.textContent('#view')).slice(-300));
+  const stored = await page.evaluate(() => localStorage.getItem('rtc_league_state'));
+  ok(stored && JSON.parse(stored).platform === 'sleeper' && JSON.parse(stored).teams.length === 10, `${width}: Sleeper league saved`);
+  ok(!(await page.textContent('#view')).includes('problems'), `${width}: Sleeper sync passed its checks`);
+
+  // reload shows the saved league without a new sync
+  await page.reload();
+  await page.waitForSelector('#view h3:text-is("League synced")');
+  ok(await page.inputValue('#f-league') === F.SLEEPER_LEAGUE, `${width}: saved league shown after reload`);
+
+  // public ESPN
+  await page.selectOption('#f-platform', 'espn');
+  ok(await page.isVisible('#f-season') && await page.isVisible('#f-private'), `${width}: ESPN shows season and private options`);
+  await page.fill('#f-league', String(F.ESPN_LEAGUE));
+  await page.click('form button[type=submit]');
+  await page.waitForFunction(() => document.getElementById('league-pill').textContent.startsWith('ESPN'), null, { timeout: 10000 });
+  ok(JSON.parse(await page.evaluate(() => localStorage.getItem('rtc_league_state'))).platform === 'espn', `${width}: public ESPN league saved`);
+
+  // private ESPN: no proxy deployed yet, so it must say so, and the cookies must be gone from the page and storage
+  await page.check('#f-private');
+  await page.fill('#f-s2', 'S2-SECRET-VALUE-123');
+  await page.fill('#f-swid', '{SWID-SECRET-GUID}');
+  await page.click('form button[type=submit]');
+  await page.waitForSelector('text=needs the ESPN proxy', { timeout: 10000 });
+  ok(await page.inputValue('#f-s2') === '' && await page.inputValue('#f-swid') === '', `${width}: cookie fields cleared after a private sync`);
+  const all = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  ok(!all.includes('S2-SECRET') && !all.includes('SWID-SECRET'), `${width}: no cookie value in local or session storage`);
+  ok(await page.getAttribute('#f-s2', 'type') === 'password' && await page.getAttribute('#f-s2', 'autocomplete') === 'off', `${width}: cookie fields are password fields, autocomplete off`);
+
+  ok(errors.length === 0, `${width}: no page errors`, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+await browser.close();
+server.close();
+console.log(`\n${pass} passed, ${fails.length} failed`);
+for (const f of fails) console.log('FAIL:', f);
+process.exit(fails.length ? 1 : 0);

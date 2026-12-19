@@ -1,0 +1,23 @@
+# Offline checks on made-up data (tests/state, tests/site). Runs on every push and by hand. About 2 minutes a run;
+# on a private repo that comes out of the account's free monthly Actions minutes.
+name: Checks
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/state/check_phase1.mjs
+      - run: node tests/site/check_shell.mjs
+      - run: node tests/site/check_syntax.mjs .
+      - run: pip install numpy pandas scikit-learn
+      - run: for t in tests/proj/test_*.py; do python3 "$t" || exit 1; done

@@ -6,7 +6,7 @@
    markup and code paths are still in the pages, unused, until the January cleanup removes them. */
 (function () {
   var FONT = 'https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&display=swap';
-  try { if (localStorage.getItem('dtc_look') === 'classic') localStorage.setItem('dtc_look', 'new'); } catch (e) {}
+  try { if (localStorage.getItem('rtc_look') === 'classic') localStorage.setItem('rtc_look', 'new'); } catch (e) {}
   function isNew() { return true; }
   function font() {
     if (document.getElementById('nl-font')) return;
@@ -15,7 +15,7 @@
   }
   function apply() { document.documentElement.classList.add('nl'); font(); }
   apply();
-  window.addEventListener('storage', function (e) { if (e.key === 'dtc_look') apply(); });
+  window.addEventListener('storage', function (e) { if (e.key === 'rtc_look') apply(); });
   window.dtcLook = { isNew: isNew, set: function () { apply(); } };
 
   /* (Dec 12) Glass: an opt-in style on top of the look above. On (localStorage dtc_glass = '1') = html.glass plus
@@ -27,7 +27,7 @@
      - Clear <-> Tinted: --glass-tint (0 to 1, default 0.45 = the Dec 12 look), saved as dtc_glass_tint.
      - viewport-fit=cover on the viewport tag, so iPhones give Glass the safe-area insets; taken off with Glass.
      - html.glass-edge once the page is scrolled past 8px: the header is clear at the top and frosted below. */
-  var GKEY = 'dtc_glass', SKEY = 'dtc_glass_visit', TKEY = 'dtc_glass_tint', TINT0 = 0.45;
+  var GKEY = 'rtc_glass', SKEY = 'rtc_glass_visit', TKEY = 'rtc_glass_tint', TINT0 = 0.45;
   try {
     var q = new URLSearchParams(location.search).get('glass');
     if (q === '1' || q === '0') sessionStorage.setItem(SKEY, q);

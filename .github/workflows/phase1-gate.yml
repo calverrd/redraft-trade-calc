@@ -1,0 +1,29 @@
+# The Phase 1 gate on real leagues. By hand only (Actions -> Phase 1 gate -> Run workflow). League IDs are typed in
+# at run time, so none is stored in the repo. Builds players.json fresh for the run (not committed).
+name: Phase 1 gate
+on:
+  workflow_dispatch:
+    inputs:
+      sleeper_league_id: { description: 'Sleeper league ID (optional)', required: false, default: '' }
+      espn_league_id: { description: 'Public ESPN league ID (optional)', required: false, default: '' }
+      espn_season: { description: 'ESPN season', required: false, default: '2026' }
+permissions:
+  contents: read
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - name: Build players.json and values_redraft.json
+        run: python3 scripts/build_redraft_data.py /tmp/data
+      - name: Sync the leagues and check them
+        env:
+          SLEEPER_LEAGUE_ID: ${{ inputs.sleeper_league_id }}
+          ESPN_LEAGUE_ID: ${{ inputs.espn_league_id }}
+          ESPN_SEASON: ${{ inputs.espn_season }}
+          PLAYERS_JSON: /tmp/data/players.json
+        run: node tests/state/check_live.mjs

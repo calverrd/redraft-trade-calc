@@ -1,0 +1,24 @@
+# Builds data/players.json and data/values_redraft.json and commits them. By hand for now; a daily schedule gets added
+# once the files are in use (Phase 2), since FantasyCalc's values must be refreshed at most every 3 hours and the
+# site should keep them a day old at most.
+name: Build data
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: build-data, cancel-in-progress: false }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: python3 scripts/build_redraft_data.py data
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/players.json data/values_redraft.json
+          git diff --cached --quiet || git commit -m "Data: players.json and values_redraft.json"
+          git push

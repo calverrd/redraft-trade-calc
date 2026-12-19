@@ -1,0 +1,187 @@
+"""Build data/players.json (player ID crosswalk) and data/values_redraft.json (cached FantasyCalc redraft values).
+
+Usage:  python3 scripts/build_redraft_data.py [OUT_DIR]          (default OUT_DIR: data)
+
+Sources (all public):
+  - Sleeper's player list, https://api.sleeper.app/v1/players/nfl. Sleeper asks callers to fetch it at most once a
+    day; this script is meant for a once-a-day run.
+  - DynastyProcess' ID table (github.com/dynastyprocess/data, files/db_playerids.csv): fills ESPN and NFL (gsis) ids
+    Sleeper's own list leaves blank.
+  - FantasyCalc redraft values, https://api.fantasycalc.com/values/current with isDynasty=false: 6 formats
+    (numQbs 1 / 2 x ppr 0 / 0.5 / 1), all at numTeams=12. FantasyCalc's terms (fantasycalc.com/terms-of-usage) ask
+    for cached responses reused across users, each query refreshed at most every 3 hours, so visitors' browsers never
+    call FantasyCalc: they read values_redraft.json. 12 teams: the same choice the dynasty site documents (its
+    NUMBERS.md N75: other league sizes moved values about 1%); to be re-checked for redraft values in Phase 2.
+
+players.json  { updated, sources, fields: [name, pos, team, espn, fc, gsis], count, p: { sleeperId: [...] } }
+  Every Sleeper player at QB / RB / WR / TE / K, plus the 32 team defenses (keyed by team abbreviation, pos "DST").
+  Retired players are kept: an old league's draft picks and a stale roster can still hold them.
+values_redraft.json  { updated, source, params, fields: [sleeperId, value, trend30, adp], formats: { "1qb-ppr1": [...] } }
+
+Offline testing: set SLEEPER_PLAYERS_FILE, DP_IDS_FILE and FC_FILES_DIR (holding fc-<format>.json raw responses) to
+read local copies instead of the network. A failed or too-small download keeps the previous output file and makes the
+script exit 1 after writing everything else.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+import os
+import sys
+import time
+import urllib.request
+from datetime import datetime, timezone
+
+SLEEPER_URL = "https://api.sleeper.app/v1/players/nfl"
+DP_URL = "https://raw.githubusercontent.com/dynastyprocess/data/master/files/db_playerids.csv"
+FC_URL = "https://api.fantasycalc.com/values/current?isDynasty=false&numQbs={qbs}&numTeams=12&ppr={ppr}&includeAdp=true"
+FORMATS = [(1, 0, "1qb-ppr0"), (1, 0.5, "1qb-ppr05"), (1, 1, "1qb-ppr1"), (2, 0, "sf-ppr0"), (2, 0.5, "sf-ppr05"), (2, 1, "sf-ppr1")]
+POS = {"QB": "QB", "RB": "RB", "WR": "WR", "TE": "TE", "K": "K", "DEF": "DST"}
+# Sanity floors: a response smaller than this is treated as broken and the previous file is kept. Hand-set:
+# - MIN_PLAYERS: the dynasty site's filtered Sleeper list (data/sleeper-names.json) held 3,404 players on
+#   Dec 18, 2026; this file keeps more (retired players too), so fewer than 3,000 means a broken download.
+# - MIN_FC_ROWS: the dynasty site's FantasyCalc floor is 200 (scripts/fetch-fc-cache.mjs MIN_PLAYERS); redraft lists
+#   can be shorter, so 150. Not yet checked against a live redraft response: re-check after the first live run.
+MIN_PLAYERS = 3000
+MIN_FC_ROWS = 150
+FC_DELAY_S = 1.0   # pause between FantasyCalc calls, to stay gentle on their API
+UA = {"User-Agent": "redraft-trade-calc data build (github.com/calverrd/redraft-trade-calc)"}
+
+
+def fetch(url: str, timeout: int = 120) -> bytes:
+    last = None
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
+                return r.read()
+        except Exception as e:   # noqa: BLE001 - retried, then raised
+            last = e
+            time.sleep(3 * (attempt + 1))
+    raise RuntimeError(f"{url}: {last}")
+
+
+def read_local_or(url: str, env: str, name: str | None = None) -> bytes:
+    base = os.environ.get(env)
+    if base:
+        path = os.path.join(base, name) if name else base
+        with open(path, "rb") as f:
+            return f.read()
+    return fetch(url)
+
+
+def clean(v) -> str | None:
+    v = (v or "").strip() if isinstance(v, str) else (str(v) if v is not None else None)
+    return None if v in (None, "", "NA", "None", "nan") else v
+
+
+def build_players(sleeper: dict, dp_rows: list[dict], fc_ids: dict[str, int]) -> dict:
+    dp = {}
+    for r in dp_rows:
+        sid = clean(r.get("sleeper_id"))
+        if sid:
+            dp[sid] = r
+    out = {}
+    for sid, pl in sleeper.items():
+        pos = POS.get(pl.get("position") or "")
+        if not pos:
+            continue
+        sid = str(sid)
+        if pos == "DST":
+            name = f"{pl.get('first_name') or ''} {pl.get('last_name') or ''}".strip() or sid
+            out[sid] = [name, "DST", sid, None, fc_ids.get(sid), None]
+            continue
+        d = dp.get(sid, {})
+        name = clean(pl.get("full_name")) or f"{pl.get('first_name') or ''} {pl.get('last_name') or ''}".strip() or sid
+        espn = clean(str(pl["espn_id"])) if pl.get("espn_id") is not None else None
+        out[sid] = [name, pos, pl.get("team") or "", espn or clean(d.get("espn_id")), fc_ids.get(sid),
+                    clean(pl.get("gsis_id")) or clean(d.get("gsis_id"))]
+    return out
+
+
+def build_fc(raw: list) -> tuple[list, dict[str, int]]:
+    rows, ids = [], {}
+    for r in raw if isinstance(raw, list) else []:
+        pl = (r or {}).get("player") or {}
+        sid = clean(str(pl.get("sleeperId"))) if pl.get("sleeperId") is not None else None
+        if not sid or pl.get("position") == "PICK":
+            continue
+        val = r.get("value")
+        if not isinstance(val, (int, float)) or val <= 0:
+            continue
+        adp = r.get("maybeAdp")
+        rows.append([sid, round(val), round(r.get("trend30Day") or 0), round(adp, 1) if isinstance(adp, (int, float)) else None])
+        if isinstance(pl.get("id"), int):
+            ids[sid] = pl["id"]
+    rows.sort(key=lambda x: -x[1])
+    return rows, ids
+
+
+def write_json(path: str, obj) -> None:
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f, separators=(",", ":"))
+    with open(tmp) as f:
+        json.load(f)   # parses back before it replaces the old file
+    os.replace(tmp, path)
+
+
+def main() -> int:
+    out_dir = sys.argv[1] if len(sys.argv) > 1 else "data"
+    os.makedirs(out_dir, exist_ok=True)
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    failed = []
+
+    # FantasyCalc first: its ids go into players.json
+    formats, fc_ids = {}, {}
+    for i, (qbs, ppr, key) in enumerate(FORMATS):
+        try:
+            raw = json.loads(read_local_or(FC_URL.format(qbs=qbs, ppr=ppr), "FC_FILES_DIR", f"fc-{key}.json"))
+            rows, ids = build_fc(raw)
+            if len(rows) < MIN_FC_ROWS:
+                raise RuntimeError(f"only {len(rows)} valued players")
+            formats[key] = rows
+            fc_ids.update(ids)
+        except Exception as e:   # noqa: BLE001
+            failed.append(f"FantasyCalc {key}: {e}")
+        if not os.environ.get("FC_FILES_DIR") and i < len(FORMATS) - 1:
+            time.sleep(FC_DELAY_S)
+    vpath = os.path.join(out_dir, "values_redraft.json")
+    if formats:
+        prev = {}
+        if len(formats) < len(FORMATS) and os.path.exists(vpath):
+            with open(vpath) as f:
+                prev = json.load(f).get("formats", {})
+        merged = {}
+        for _, _, k in FORMATS:   # a failed format keeps its previous rows
+            if formats.get(k) or prev.get(k):
+                merged[k] = formats.get(k) or prev.get(k)
+        write_json(vpath, {"updated": now, "source": "fantasycalc.com (redraft values, cached; see footer attribution)",
+                           "params": {"isDynasty": False, "numTeams": 12, "formats": [f[2] for f in FORMATS]},
+                           "fields": ["sleeperId", "value", "trend30", "adp"], "formats": merged})
+
+    try:
+        sleeper = json.loads(read_local_or(SLEEPER_URL, "SLEEPER_PLAYERS_FILE"))
+        dp_rows = list(csv.DictReader(io.StringIO(read_local_or(DP_URL, "DP_IDS_FILE").decode("utf-8"))))
+        p = build_players(sleeper, dp_rows, fc_ids)
+        if len(p) < MIN_PLAYERS:
+            raise RuntimeError(f"only {len(p)} players")
+        dst = sum(1 for r in p.values() if r[1] == "DST")
+        if dst != 32:
+            raise RuntimeError(f"{dst} team defenses, expected 32")
+        write_json(os.path.join(out_dir, "players.json"), {
+            "updated": now, "sources": ["sleeper players/nfl", "dynastyprocess db_playerids", "fantasycalc ids"],
+            "fields": ["name", "pos", "team", "espn", "fc", "gsis"], "count": len(p), "p": p})
+        print(f"players.json: {len(p)} players ({dst} DST), "
+              f"{sum(1 for r in p.values() if r[3])} with ESPN ids, {sum(1 for r in p.values() if r[4])} with FantasyCalc ids")
+    except Exception as e:   # noqa: BLE001
+        failed.append(f"players: {e}")
+
+    print(f"values_redraft.json: {', '.join(f'{k} {len(v)}' for k, v in formats.items()) or 'not written'}")
+    for f in failed:
+        print("FAILED:", f, file=sys.stderr)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

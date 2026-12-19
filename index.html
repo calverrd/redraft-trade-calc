@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redraft &amp; Keeper Hub</title>
+<script src="./assets/js/newlook.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config = { darkMode: 'class' };</script>
+<link rel="stylesheet" href="./assets/css/newlook.css">
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col">
+
+<header class="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
+  <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center gap-3">
+    <h1 class="font-semibold text-lg">Redraft &amp; Keeper Hub</h1>
+    <span id="league-pill" class="text-xs rounded-full px-2 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">No league synced</span>
+  </div>
+  <nav class="max-w-5xl mx-auto px-2 overflow-x-auto" aria-label="Tabs">
+    <ul id="tabs" class="flex gap-1 text-sm whitespace-nowrap">
+      <li><a href="#league" data-tab="league" class="tab block px-3 py-2 rounded-t">League</a></li>
+      <li><a href="#calc" data-tab="calc" class="tab block px-3 py-2 rounded-t">Trade Calc</a></li>
+      <li><a href="#chart" data-tab="chart" class="tab block px-3 py-2 rounded-t">Trade Chart</a></li>
+      <li><a href="#buysell" data-tab="buysell" class="tab block px-3 py-2 rounded-t">Buy &amp; Sell</a></li>
+      <li><a href="#waivers" data-tab="waivers" class="tab block px-3 py-2 rounded-t">Waivers</a></li>
+      <li><a href="#draft" data-tab="draft" class="tab block px-3 py-2 rounded-t">Draft</a></li>
+      <li><a href="#preseason" data-tab="preseason" class="tab block px-3 py-2 rounded-t">Pre-Season</a></li>
+    </ul>
+  </nav>
+</header>
+
+<main id="view" class="flex-1 max-w-5xl w-full mx-auto px-4 py-6"></main>
+
+<footer class="border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+  <div class="max-w-5xl mx-auto px-4 py-3">
+    Player values from <a class="underline" href="https://fantasycalc.com" target="_blank" rel="noopener">FantasyCalc</a> (cached daily).
+    League data from Sleeper and ESPN.
+  </div>
+</footer>
+
+<script type="module" src="./assets/js/app.js"></script>
+</body>
+</html>

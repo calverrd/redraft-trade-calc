@@ -1,0 +1,242 @@
+// Phase 1 checks on made-up data (tests/state/fixtures.mjs), run offline:
+//   node tests/state/check_phase1.mjs
+// Covers the gate's three parts for both adapters (schema-valid, every player id resolves, no credential stored),
+// plus the adapter rules in CLAUDE.md section 2, the Worker, the data builder, and negative controls that must fail.
+// The schema is checked twice: by leagueState.js's own validator and by Ajv; any disagreement fails the run.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import Ajv from 'ajv';
+import { validate, unresolvedIds, save, load, assertNoCredentials, STORAGE_KEY, SCHEMA_VERSION } from '../../assets/js/state/leagueState.js';
+import { makeIndex, espnDstToSleeper } from '../../assets/js/adapters/players.js';
+import { syncSleeper, pollSleeperDraft, playoffByes } from '../../assets/js/adapters/sleeper.js';
+import { espnToState, syncEspn, hashMemberId } from '../../assets/js/adapters/espn.js';
+import { mapEspnScoring } from '../../assets/js/adapters/scoringMap.js';
+import worker from '../../worker/espn-proxy.js';
+import * as F from './fixtures.mjs';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+const schema = JSON.parse(fs.readFileSync(`${ROOT}/assets/js/state/schema.json`, 'utf8'));
+const ajvCheck = new Ajv({ allErrors: true, strict: false }).compile(schema);
+let pass = 0; const fails = [];
+const ok = (cond, name, extra = '') => { if (cond) pass++; else fails.push(`${name}${extra ? ` (${extra})` : ''}`); };
+const clone = o => JSON.parse(JSON.stringify(o));
+
+/** Both validators; fails the run if they disagree. */
+function bothValid(state, name) {
+  const mine = validate(state, schema), ajv = ajvCheck(state);
+  ok((mine.length === 0) === ajv, `${name}: built-in validator and Ajv agree`, `built-in ${mine.length} errors, Ajv ${ajv ? 'valid' : JSON.stringify(ajvCheck.errors?.slice(0, 2))}`);
+  return mine.length === 0 && ajv;
+}
+
+const index = makeIndex(F.playersJson());
+const NOW = new Date('2026-12-18T12:00:00Z');
+
+// ---------- Sleeper ----------
+{
+  const { state, warnings } = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: NOW });
+  ok(bothValid(state, 'sleeper'), 'GATE sleeper: state validates against schema.json', validate(state, schema).slice(0, 3).join('; '));
+  ok(unresolvedIds(state).length === 0, 'GATE sleeper: every player id resolves in players', JSON.stringify(unresolvedIds(state).slice(0, 3)));
+  ok(state.players.KC === undefined || state.players.ARI.pos === 'DST', 'sleeper: team defense kept as DST');
+  ok(state.players.ARI && state.players.ARI.pos === 'DST' && state.teams[0].roster.includes('ARI'), 'sleeper: DST id is the team abbreviation');
+  ok(state.mode === 'keeper' && state.draftType === 'snake', 'sleeper: keeper league, snake draft');
+  ok(state.settings.scoring.bonus_rec_te === 0.5 && state.settings.scoring.rec === 1, 'sleeper: 1.5 TEP read as rec 1 + bonus_rec_te 0.5');
+  const sf = state.settings.starterSlots.find(s => s.slot === 'SF'), fx = state.settings.starterSlots.find(s => s.slot === 'FLEX');
+  ok(sf && sf.eligible.join() === 'QB,RB,WR,TE' && fx && fx.eligible.join() === 'RB,WR,TE', 'sleeper: FLEX and SF eligibility');
+  ok(state.settings.benchSlots === 6 && state.settings.irSlots === 1, 'sleeper: bench 6, IR 1');
+  ok(warnings.some(w => /unsupported starter slot DL/.test(w)), 'sleeper: IDP slot reported, not silently dropped');
+  ok(warnings.some(w => /left out/.test(w) && /7777/.test(w)) && !state.teams[0].roster.includes('7777'), 'sleeper: non-fantasy player left out with a warning');
+  ok(state.teams[0].ir.length === 1 && !state.teams[0].roster.includes(state.teams[0].ir[0]), 'sleeper: IR player in ir, not roster');
+  ok(state.teams[1].ownerIds.join() === 'u2,u99', 'sleeper: co-owner kept');
+  ok(state.teams[0].name === 'Team 1' && state.teams[2].name === 'Manager3', 'sleeper: team name, then display name');
+  ok(Math.abs(state.teams[0].pf - 1200.55) < 1e-9 && Math.abs(state.teams[0].pa - 1150.05) < 1e-9, 'sleeper: points with decimals');
+  ok(state.teams[2].faabRemaining === 94 && state.teams[2].faabBudget === 100, 'sleeper: FAAB budget and remaining');
+  ok(state.settings.waivers.type === 'faab', 'sleeper: waiver type 2 = FAAB');
+  ok(state.settings.divisions.length === 2 && state.settings.divisions[0].name === 'North' && state.teams[0].division === '1', 'sleeper: divisions');
+  ok(state.settings.playoffs.teams === 6 && state.settings.playoffs.byes === 2 && state.settings.playoffs.startWeek === 15, 'sleeper: playoffs 6 teams, 2 byes');
+  const m1 = state.matchups.find(m => m.week === 1 && m.teamId === '1');
+  ok(m1 && m1.starters.length === 9 && m1.starterPoints.length === 9 && m1.starterPoints[8] === 7 && !m1.starters.includes('0'), "sleeper: empty '0' starter slot dropped, points stay aligned");
+  ok(!state.matchups.some(m => m.week === 15 && m.teamId === '7'), 'sleeper: null matchup_id (no game) skipped');
+  ok(state.matchups.every(m => m.week <= 14), 'sleeper: matchups only through the current week');
+  ok(state.tradedPicks.length === 1 && state.tradedPicks[0].originalTeamId === '3' && state.tradedPicks[0].ownerTeamId === '5' && state.tradedPicks[0].season === 2027, 'sleeper: traded pick');
+  const k = state.teams[0].keepers;
+  ok(k.length === 1 && k[0].costType === 'round' && k[0].cost === 1 && k[0].forSeason === 2026, 'sleeper: keeper cost from its draft pick');
+  ok(state.players['8888'] && state.players['8888'].name === 'Late Addition' && warnings.some(w => /filled from Sleeper/.test(w)), "sleeper: a pick's own metadata fills a player missing from players.json");
+  ok(state.draft.lastPickSeen === 11 && state.draft.status === 'complete' && state.draft.slotToTeam['1'] === '1', 'sleeper: draft status, order, last pick');
+
+  // live polling: only picks after lastPickSeen
+  const s2 = clone(state); s2.draft.picks = s2.draft.picks.slice(0, 5); s2.draft.lastPickSeen = 5;
+  const fresh = await pollSleeperDraft(s2, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index });
+  ok(fresh.length === 6 && s2.draft.picks.length === 11 && s2.draft.lastPickSeen === 11, 'poll: adds only the 6 picks after pick 5');
+  ok((await pollSleeperDraft(s2, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index })).length === 0, 'poll: a second poll adds nothing');
+
+  // other league shapes
+  let msg = '';
+  try { await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies({ type: 2 })), index }); } catch (e) { msg = e.message; }
+  ok(/dynasty/.test(msg), 'sleeper: dynasty league refused with a message');
+  const pre = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies({ week: 0 })), index, now: NOW });
+  ok(bothValid(pre.state, 'sleeper preseason') && pre.state.matchups.length === 0, 'sleeper: preseason (week 0) league validates, no matchups');
+  const red = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(Object.assign(F.sleeperBodies(), { [`/league/${F.SLEEPER_LEAGUE}`]: { ...F.sleeperBodies()[`/league/${F.SLEEPER_LEAGUE}`], settings: { type: 0, playoff_teams: 4, waiver_type: 0 } } })), index, now: NOW });
+  ok(bothValid(red.state, 'sleeper redraft') && red.state.mode === 'redraft' && red.state.settings.waivers.type === 'rolling' && red.state.settings.playoffs.byes === 0, 'sleeper: redraft league, rolling waivers, 4-team playoff 0 byes');
+  ok(playoffByes(6) === 2 && playoffByes(4) === 0 && playoffByes(8) === 0 && playoffByes(12) === 4 && playoffByes(0) === 0, 'playoff byes rule');
+  try { await syncSleeper('abc', { fetchJson: F.stubFetchJson({}), index }); msg = ''; } catch (e) { msg = e.message; }
+  ok(/digits/.test(msg), 'sleeper: non-numeric league ID refused before any request');
+}
+
+// ---------- ESPN ----------
+{
+  const raw = F.espnRaw();
+  const { state, warnings } = espnToState(clone(raw), { index, now: NOW });
+  ok(bothValid(state, 'espn'), 'GATE espn: state validates against schema.json', validate(state, schema).slice(0, 3).join('; '));
+  ok(unresolvedIds(state).length === 0, 'GATE espn: every player id resolves in players', JSON.stringify(unresolvedIds(state).slice(0, 3)));
+  ok(state.teams[0].roster.includes('KC') && state.players.KC.pos === 'DST', 'GATE espn: team defense -16012 becomes Sleeper DST "KC"');
+  ok(espnDstToSleeper(-16028) === 'WAS' && espnDstToSleeper(-16033) === 'BAL' && espnDstToSleeper(900001) === null, 'ESPN DST id mapping (WSH -> WAS)');
+  ok(!warnings.some(w => /DST_MISMATCH/.test(w)), 'espn: no defense team mismatch');
+  ok(state.teams[0].roster.includes('1001') && state.players['1001'].ids.espn === '900001', 'espn: ESPN id mapped to the Sleeper id');
+  ok(state.players['espn:990001'] && state.players['espn:990001'].ids.sleeper === null && warnings.some(w => /no Sleeper match/.test(w)), 'espn: unmatched player kept as espn:<id>, counted');
+  ok(warnings.some(w => /left out/.test(w)) && !state.draft.picks.some(p => p.playerId.includes('990002')), 'espn: unknown unrostered draft pick left out with a warning');
+  ok(state.settings.scoring.rec === 1 && state.settings.scoring.bonus_rec_te === 0.5 && state.settings.scoring.pass_yd === 0.04, 'espn: scoring mapped, TE premium as bonus_rec_te 0.5');
+  ok(warnings.some(w => /stat ids 80/.test(w)), 'espn: unmapped scoring rule reported');
+  ok(state.draftType === 'auction' && state.mode === 'keeper' && state.settings.keeper.keepersPerTeam === 2, 'espn: auction keeper league');
+  ok(state.teams[1].keepers.length === 1 && state.teams[1].keepers[0].costType === 'dollars' && state.teams[1].keepers[0].cost === 39, 'espn: keeper cost = its auction price');
+  ok(state.teams[0].ir.length === 1 && state.settings.irSlots === 1 && state.settings.benchSlots === 5, 'espn: IR and bench');
+  ok(state.settings.starterSlots.find(s => s.slot === 'FLEX')?.eligible.join() === 'RB,WR,TE', 'espn: slot 23 is RB/WR/TE flex');
+  ok(state.teams[3].name === 'Loc Nick4', 'espn: team name falls back to location + nickname');
+  ok(state.teams[2].faabRemaining === 90, 'espn: FAAB remaining');
+  ok(state.settings.playoffs.startWeek === 15 && state.settings.playoffs.teams === 4, 'espn: playoffs start after the regular season');
+  ok(state.matchups.length === 14 * 8 && state.matchups.every(m => m.week <= 14) && state.matchups[0].starters.length === 8 && !state.matchups[0].starters.includes('1009'), 'espn: matchups through the current week, bench not counted as starters');
+  ok(state.draft.slotToTeam['1'] === '1' && state.draft.lastPickSeen === 8 && state.draft.status === 'complete', 'espn: draft order and status');
+  const json = JSON.stringify(state);
+  ok(!F.GUIDS.some(g => json.includes(g) || json.includes(g.slice(1, -1))), 'espn: member GUIDs (same value as SWID) are never stored');
+  ok(state.teams[0].ownerIds[0] === hashMemberId(F.GUIDS[0]) && hashMemberId(F.GUIDS[0]) !== hashMemberId(F.GUIDS[1]), 'espn: owners hashed, distinct');
+  ok(mapEspnScoring([{ statId: 53, points: 0.5, pointsOverrides: { 6: 1 } }]).scoring.bonus_rec_te === 0.5, 'scoring map: half-PPR with TE at 1');
+}
+
+// ---------- credentials: the private ESPN path ----------
+{
+  const S2 = 'AEBzZXNzaW9uLXRlc3QtdmFsdWUtbm90LXJlYWwlMkZhYmMxMjM0NTY3ODk', SWID = F.GUIDS[0];
+  const calls = [];
+  const fetchFn = async (url, opts) => { calls.push({ url, opts }); return { ok: true, status: 200, json: async () => F.espnRaw() }; };
+  const { state } = await syncEspn(F.ESPN_LEAGUE, 2026, { index, creds: { espn_s2: S2, swid: SWID }, workerUrl: 'https://proxy.example.workers.dev', fetchFn, now: NOW });
+  ok(calls.length === 1 && calls[0].url === 'https://proxy.example.workers.dev' && calls[0].opts.method === 'POST', 'private ESPN: one request, to the Worker');
+  const sent = JSON.parse(calls[0].opts.body);
+  ok(sent.espn_s2 === S2 && sent.swid === SWID && sent.views.length === 5, 'private ESPN: cookies go only in the Worker request body');
+  const store = F.memoryStorage();
+  save(state, store);
+  const dump = store.dump();
+  ok(dump.length > 1000 && !dump.includes(S2) && !dump.includes(SWID) && !dump.includes(SWID.slice(1, -1)) && !/espn_s2|swid/i.test(dump),
+    'GATE no credential in localStorage after a private ESPN sync');
+  let threw = '';
+  try { save({ ...state, espn_s2: 'x' }, F.memoryStorage()); } catch (e) { threw = e.message; }
+  ok(/credential/.test(threw), 'save() refuses a state carrying an espn_s2 field');
+  try { assertNoCredentials({ teams: [{ meta: { SWID: 'x' } }] }); threw = ''; } catch (e) { threw = e.message; }
+  ok(/teams\.0\.meta\.SWID/.test(threw), 'credential check looks at nested keys');
+  // public league: direct GET, no cookies anywhere
+  const pub = [];
+  await syncEspn(F.ESPN_LEAGUE, 2026, { index, fetchFn: async (url, opts) => { pub.push({ url, opts }); return { ok: true, status: 200, json: async () => F.espnRaw() }; } });
+  ok(pub.length === 1 && pub[0].url.startsWith('https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/9000001?view=mSettings') && !pub[0].opts, 'public ESPN: direct GET with the five views, no options');
+  let e401 = '';
+  try { await syncEspn(F.ESPN_LEAGUE, 2026, { index, fetchFn: async () => ({ ok: false, status: 401 }) }); } catch (e) { e401 = e.message; }
+  ok(/private/.test(e401), 'public ESPN: a 401 says the league is private');
+}
+
+// ---------- persistence ----------
+{
+  const { state } = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: NOW });
+  const st = F.memoryStorage(); save(state, st);
+  const fresh = load(st, NOW.getTime() + 60e3), old = load(st, NOW.getTime() + 7 * 3600e3);
+  ok(fresh && !fresh.stale && old && old.stale, 'load: fresh state not stale, 7-hour-old state stale');
+  st.setItem(STORAGE_KEY, JSON.stringify({ ...state, schemaVersion: SCHEMA_VERSION + 1 }));
+  ok(load(st, NOW.getTime()) === null, 'load: another schema version is discarded');
+  st.setItem(STORAGE_KEY, '{not json'); ok(load(st) === null, 'load: unparseable storage is discarded');
+}
+
+// ---------- negative controls: each must be caught (so the gate checks above can fail) ----------
+{
+  const { state } = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: NOW });
+  const muts = [
+    ['bad mode', s => { s.mode = 'dynasty'; }],
+    ['W-L-T string record', s => { s.teams[0].record = '8-5-0'; }],
+    ['extra top-level key', s => { s.leagueName = 'x'; }],
+    ['NaN points', s => { s.teams[0].pf = NaN; }],
+    ['missing draft', s => { delete s.draft; }],
+    ['keeper without costType', s => { delete s.teams[0].keepers[0].costType; }],
+    ['bad slot position', s => { s.settings.starterSlots[0].eligible = ['IDP']; }],
+    ['string season', s => { s.season = '2026'; }],
+    ['negative FAAB budget', s => { s.teams[0].faabBudget = -1; }],
+    ['pick number 0', s => { s.draft.picks[0].pickNo = 0; }]
+  ];
+  for (const [name, f] of muts) {
+    const s = clone(state); f(s);
+    if (name === 'NaN points') { ok(validate(s, schema).length > 0, `negative control caught: ${name}`); continue; }   // JSON can't carry NaN; built-in check only
+    const mine = validate(s, schema).length > 0, ajv = !ajvCheck(s);
+    ok(mine && ajv, `negative control caught by both validators: ${name}`, `built-in ${mine}, Ajv ${ajv}`);
+  }
+  const s = clone(state); s.teams[0].roster.push('424242'); s.draft.picks[0].playerId = '535353';
+  const miss = unresolvedIds(s).map(x => x.id).sort();
+  ok(miss.join() === '424242,535353', 'negative control: unresolved ids found (roster and draft pick)', miss.join());
+  const s3 = clone(state); delete s3.players.ARI;
+  ok(unresolvedIds(s3).some(x => x.id === 'ARI'), 'negative control: a missing defense is caught');
+}
+
+// ---------- Worker ----------
+{
+  const seen = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts) => { seen.push({ url, opts }); return new Response('{"id":1}', { status: 200 }); };
+  const env = { ALLOWED_ORIGIN: 'https://calverrd.github.io' };
+  const req = (body, origin = env.ALLOWED_ORIGIN, method = 'POST') => new Request('https://w.example/', { method, headers: { 'content-type': 'application/json', origin }, body: method === 'POST' ? JSON.stringify(body) : undefined });
+  let r = await worker.fetch(req({ leagueId: '123', season: 2026, views: ['mSettings', 'mRoster', 'evil'], espn_s2: 'S2VAL', swid: '{G-U-I-D}' }), env);
+  ok(r.status === 200 && seen.length === 1 && seen[0].url === 'https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/123?view=mSettings&view=mRoster', 'worker: forwards to ESPN with allowed views only');
+  ok(seen[0].opts.headers.cookie === 'espn_s2=S2VAL; SWID={G-U-I-D}' && r.headers.get('cache-control') === 'no-store', 'worker: cookie header, no-store');
+  r = await worker.fetch(req({ leagueId: '123', season: 2026, views: ['mSettings'], espn_s2: 'a;b', swid: 'x' }), env);
+  ok(r.status === 400, 'worker: cookie with ; refused (no header injection)');
+  r = await worker.fetch(req({ leagueId: '../x', season: 2026, views: ['mSettings'] }), env);
+  ok(r.status === 400, 'worker: non-numeric league id refused');
+  r = await worker.fetch(req({ leagueId: '123', season: 2026, views: ['mSettings'] }, 'https://evil.example'), env);
+  ok(r.status === 403, 'worker: other origins refused');
+  r = await worker.fetch(new Request('https://w.example/', { method: 'GET' }), env);
+  ok(r.status === 405, 'worker: GET refused');
+  ok(seen.length === 1, 'worker: refused requests never reach ESPN');
+  globalThis.fetch = realFetch;
+  const src = fs.readFileSync(`${ROOT}/worker/espn-proxy.js`, 'utf8');
+  ok(!/console\.|\.put\(|caches\./.test(src), 'worker: no logging, storage or cache calls in the source');
+}
+
+// ---------- data builder (offline, made-up inputs) ----------
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rtc-build-'));
+  const out = path.join(dir, 'out'), fc = path.join(dir, 'fc'); fs.mkdirSync(fc);
+  const sleeper = {};
+  for (let i = 0; i < 3200; i++) sleeper[String(1001 + i)] = { player_id: String(1001 + i), full_name: `Built Player ${i}`, position: ['QB', 'RB', 'WR', 'TE', 'K', 'LB'][i % 6], team: F.TEAMS[i % 32], espn_id: i % 4 ? 800000 + i : null, gsis_id: null };
+  for (let i = 0; i < 1200; i++) sleeper[String(9001 + i)] = { player_id: String(9001 + i), full_name: `Extra ${i}`, position: 'WR', team: null };
+  for (const t of F.TEAMS) sleeper[t] = { player_id: t, first_name: t, last_name: 'Defense', position: 'DEF', team: t };
+  fs.writeFileSync(path.join(dir, 'sleeper.json'), JSON.stringify(sleeper));
+  fs.writeFileSync(path.join(dir, 'dp.csv'), 'sleeper_id,espn_id,gsis_id,name\n1001,777001,00-0000001,Built Player 0\n1005,NA,00-0000005,x\n');
+  const fcRows = n => Array.from({ length: n }, (_, i) => ({ player: { id: 70000 + i, name: `Built Player ${i}`, sleeperId: String(1001 + i), position: 'WR' }, value: 9000 - i, trend30Day: i % 7 - 3, maybeAdp: i < 100 ? i + 1.26 : null }));
+  for (const k of ['1qb-ppr0', '1qb-ppr05', '1qb-ppr1', 'sf-ppr0', 'sf-ppr05', 'sf-ppr1']) fs.writeFileSync(path.join(fc, `fc-${k}.json`), JSON.stringify(fcRows(300)));
+  const env = { ...process.env, SLEEPER_PLAYERS_FILE: path.join(dir, 'sleeper.json'), DP_IDS_FILE: path.join(dir, 'dp.csv'), FC_FILES_DIR: fc };
+  const run = () => { try { execFileSync('python3', ['-I', `${ROOT}/scripts/build_redraft_data.py`, out], { env, stdio: 'pipe' }); return 0; } catch (e) { return e.status; } };
+  ok(run() === 0, 'builder: runs on made-up inputs');
+  const pj = JSON.parse(fs.readFileSync(path.join(out, 'players.json'), 'utf8'));
+  const vj = JSON.parse(fs.readFileSync(path.join(out, 'values_redraft.json'), 'utf8'));
+  ok(Object.values(pj.p).filter(r => r[1] === 'DST').length === 32 && pj.p.KC[1] === 'DST', 'builder: 32 team defenses keyed by team');
+  ok(!Object.values(pj.p).some(r => !['QB', 'RB', 'WR', 'TE', 'K', 'DST'].includes(r[1])), 'builder: only fantasy positions (no LB)');
+  ok(pj.p['1002'][3] === '800001', "builder: Sleeper's own ESPN id kept");
+  ok(pj.p['1001'][3] === '777001' && pj.p['1001'][5] === '00-0000001', 'builder: DynastyProcess fills a blank ESPN id and gsis id');
+  ok(pj.p['1005'][3] === null && pj.p['1005'][5] === '00-0000005', "builder: DynastyProcess 'NA' treated as blank");
+  ok(pj.p['1001'][4] === 70000, 'builder: FantasyCalc id joined by Sleeper id');
+  ok(Object.keys(vj.formats).length === 6 && vj.formats['1qb-ppr1'][0].join() === '1001,9000,-3,1.3' && vj.formats['1qb-ppr1'][150][3] === null, 'builder: 6 formats, rows [sleeperId, value, trend30, adp]');
+  ok(makeIndex(pj).sleeperFromEspn('800002') === '1003', "builder output works as the adapters' index");
+  // a broken FantasyCalc format keeps the old rows and fails the run
+  fs.writeFileSync(path.join(fc, 'fc-sf-ppr1.json'), JSON.stringify(fcRows(20)));
+  ok(run() === 1, 'builder: a too-small FantasyCalc list makes the run fail');
+  const vj2 = JSON.parse(fs.readFileSync(path.join(out, 'values_redraft.json'), 'utf8'));
+  ok(vj2.formats['sf-ppr1'] && vj2.formats['sf-ppr1'].length === 300, 'builder: ...and keeps that format\'s previous rows');
+  fs.rmSync(dir, { recursive: true, force: true });
+}
+
+console.log(`\n${pass} passed, ${fails.length} failed`);
+for (const f of fails) console.log('FAIL:', f);
+process.exit(fails.length ? 1 : 0);

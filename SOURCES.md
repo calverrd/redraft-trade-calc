@@ -34,7 +34,10 @@ Seed files copied from `calverrd/dynasty-trade-calc` at commit `e9be521` (main, 
 | Site checks (`check_site.mjs` and the rest) | `tests/site/` | 1–2, rewritten for the new tabs |
 | GitHub Actions workflows | `.github/workflows/` | 1 (left out so nothing runs on a schedule before it's wanted; scheduled runs on a private repo use Actions minutes) |
 
-## Notes for Phase 1
+## Changed in Phase 1
 
-- `newlook.js` saves the look choice under the `localStorage` key `dtc_look`, shared with the dynasty site's prefix. Rename it (e.g. `rtc_look`) so the two sites don't share settings.
+- `newlook.js` storage keys renamed `dtc_*` -> `rtc_*`. Both sites would be served from the same origin (calverrd.github.io), where they share one `localStorage`, so the old names would have made the two sites share look and Glass settings. Its global objects keep their old names (`window.dtcLook`, `window.dtcGlass`); nothing here calls them yet.
+
+## Notes
+
 - GitHub Pages on a free plan needs a public repo. Before going public, re-run the personal-info scan above.
