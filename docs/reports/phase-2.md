@@ -1,6 +1,6 @@
 # Phase 2 change report: core engine (Trade Calc, Trade Chart, League page)
 
-Status: built and committed locally Dec 19, 2026; **not pushed** (waiting for the Gemini pass and the owner's OK).
+Status: **confirmed** (Gemini, Dec 19, 2026).
 Gate (CLAUDE.md §5): unit tests for keeper pick-shift math, VORP replacement baselines (FLEX / SF splits, 1.5 TEP),
 and mobile + desktop layout checks. All pass offline. The live gate (GitHub Actions) also gets Phase 2 checks on the
 real leagues; it runs after the push.
@@ -82,6 +82,8 @@ real leagues; it runs after the push.
   errors.
 
 ## Gemini review (Dec 19, 2026): confirmed with fixes, all fixed
+
+**Gemini's confirmation pass (Dec 19, 2026): all three fixes confirmed. Phase 2 is confirmed.** Its one new note (the live gate's odds check would fail on a pre-season league, where odds are now blank on purpose) is fixed: that check now accepts blank odds before Week 1 or without a schedule.
 
 | Finding | Fix | Test (fails on the old code) |
 | --- | --- | --- |
