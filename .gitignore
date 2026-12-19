@@ -1,0 +1,5 @@
+gemini-handoff*.md
+
+# Python bytecode (Dec 18: one .pyc was committed by mistake in the kicker lab)
+__pycache__/
+*.pyc

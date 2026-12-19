@@ -1,0 +1,276 @@
+# Redraft / Keeper / Auction Site — Build Handoff
+
+## 0. Working Rules (read first)
+
+* **Phases one at a time.** Build and commit one phase, then stop. Do not advance until that phase's verification gate passes.
+* **Review before push.** Write a change report for each phase before pushing to GitHub, so it can be reviewed (Gemini pass) first. Push only after the owner's OK.
+* **Old repo is read-only.** `calverrd/dynasty-trade-calc` is a source to copy from, never a target. Do not commit, branch, or open PRs there.
+* **No personal info in the repo.** Keep the owner's real name and personal email out of tracked files and commit history; commits land under the GitHub noreply address.
+* **Document every hand-set number.** Every constant (e.g. `alpha = 1.20`, the 15–25% future discount, FAAB scaling) gets a comment or doc entry saying where it came from. Otherwise we are guessing.
+* **No credentials in state.** ESPN `espn_s2` / `SWID` cookies are never written to `LeagueState`, `localStorage`, logs, or the repo. They are held in memory for the single Worker request only.
+
+---
+
+## 1. Mission & Repo Strategy
+
+Build a **100% redraft- and keeper-focused** fantasy football web app on GitHub Pages by copying the UI scaffolding, CSS/design system, and Python data-build pipeline from `calverrd/dynasty-trade-calc`.
+
+* **Keep from `dynasty-trade-calc`:** Base layout/theme, player card components, Sleeper API client helpers, Python projection/role-forecaster scripts, and automated verification scripts (Playwright/Node checks).
+* **Strip completely:** KTC dynasty curves, multi-year dynasty rookie picks (`2027 1st`, etc.), age-curve rebuild logic, and dynasty prospect/devy trackers.
+* **Fold in & rebuild:** Replace the rough `keeper.html` prototype with a unified **Redraft | Keeper** mode integrated directly into the main app.
+
+### Target Repo Structure
+
+```text
+/
+├── index.html                  # Single-page shell with tab routing (#league, #calc, #chart, #buysell, #waivers, #draft, #preseason)
+├── assets/
+│   ├── js/
+│   │   ├── state/leagueState.js        # Unified LeagueState schema, validator + localStorage persistence
+│   │   ├── state/schema.json           # JSON Schema for LeagueState (see §2)
+│   │   ├── adapters/sleeper.js         # Client-side Sleeper API adapter (league, rosters, matchups, traded picks, live draft)
+│   │   ├── adapters/espn.js            # ESPN adapter (direct for public leagues, Cloudflare Worker for private)
+│   │   ├── adapters/scoringMap.js      # ESPN statId -> Sleeper scoring key map
+│   │   ├── engines/vorp.js             # Custom-scoring VORP & replacement-level calculator
+│   │   ├── engines/auction.js          # VORP-to-dollar converter + 2-layer inflation engine
+│   │   ├── engines/trade.js            # Redraft/Keeper trade math, keeper pick-shift, auction $ swap
+│   │   ├── engines/mispricing.js       # Role Forecaster + xFP + TD regression Buy/Sell score
+│   │   └── views/                      # One module per tab
+│   └── css/
+├── data/
+│   ├── guides/                         # Raw pre-season draft guides (PDF/CSV/MD) for local ingestion
+│   ├── guide_signals.json              # Generated consensus sleepers/breakouts/busts
+│   ├── projections_weekly.json         # Weekly & ROS projections + Role Forecaster metrics
+│   ├── players.json                    # Player ID crosswalk (sleeper / espn / fantasycalc / gsis)
+│   └── values_redraft.json             # Cached FantasyCalc redraft values + ADP
+├── scripts/
+│   ├── build_redraft_data.py           # Fetches/caches FantasyCalc + merges projections & nflverse IDs
+│   └── ingest_guides.py                # Parses /data/guides/ -> guide_signals.json
+├── worker/
+│   └── espn-proxy.js                   # ~30-line stateless Cloudflare Worker for private ESPN cookies
+└── tests/                              # Node/Playwright smoke & math verification scripts
+```
+
+---
+
+## 2. Data Sources & Unified `LeagueState` Contract
+
+All UI views read **only** from `LeagueState`, never directly from raw Sleeper or ESPN responses.
+
+### External APIs
+
+1. **FantasyCalc Redraft Values & Crosswalk**
+   * Endpoint: `https://api.fantasycalc.com/values/current?isDynasty=false&numQbs={1|2}&numTeams={N}&ppr={0|0.5|1}&includeAdp=true`
+   * Provides redraft market value, `trend30Day`, `maybeAdp`, and cross-platform IDs (`sleeperId`, `espnId`) for roster joins.
+   * **Requirement:** Cache responses (refresh daily / no more than every 3h, in `build_redraft_data.py` or a client cache) and show visible attribution to `fantasycalc.com` in the footer.
+   * **Terms of Service note:** FantasyCalc's API terms restrict using its data to build a substitute trade calculator. This site's `#calc` and `#chart` overlap with that, the same as `dynasty-trade-calc`. The owner has knowingly accepted this for now (same approach as the dynasty site: caching + attribution). Keep FantasyCalc isolated behind `values_redraft.json` so it can be swapped for another value source without touching the engines.
+   * K and DST are often missing from FantasyCalc; engines must fall back to VORP-only value for them, never `NaN`.
+
+2. **Sleeper (Client-Side, No Auth)**
+   * League / rosters / matchups / traded picks: `https://api.sleeper.app/v1/league/{league_id}/...` (`/rosters`, `/users`, `/matchups/{week}`, `/traded_picks`)
+   * Live draft & auction bids: `https://api.sleeper.app/v1/draft/{draft_id}` (`type`, `settings.budget`, `slot_to_roster_id`) and `/picks` (`is_keeper`, `metadata.amount`).
+   * League type mapping: `settings.type` 0 = redraft, 1 = keeper (2 = dynasty, unsupported — show a message). Keeper count from `settings.max_keepers`.
+
+3. **ESPN (Public Direct / Private via Cloudflare Worker)**
+   * Endpoint: `https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/{season}/segments/0/leagues/{leagueId}?view=mSettings&view=mTeam&view=mRoster&view=mMatchup&view=mDraftDetail`
+   * Public leagues fetch directly with no cookies.
+   * Private leagues POST `{ leagueId, season, views, espn_s2, swid }` to `worker/espn-proxy.js`, which forwards `Cookie: espn_s2=...; SWID=...` to `lm-api-reads.fantasy.espn.com` and returns JSON **without logging or storing credentials**.
+   * ESPN scoring stat IDs are translated to Sleeper scoring keys via `adapters/scoringMap.js`.
+
+### Normalized `LeagueState` Schema
+
+Canonical example lives in `assets/js/state/leagueState.example.json`; `schema.json` is the JSON Schema that validates it.
+
+```json
+{
+  "schemaVersion": 1,
+  "syncedAt": "2026-12-18T20:36:00-06:00",
+  "platform": "sleeper | espn | manual",
+  "leagueId": "string",
+  "season": 2026,
+  "currentWeek": 16,
+  "mode": "redraft | keeper",
+  "draftType": "snake | auction",
+
+  "settings": {
+    "numTeams": 12,
+    "scoring": {
+      "pass_yd": 0.04, "pass_td": 4, "pass_int": -2, "pass_2pt": 2,
+      "rush_yd": 0.1, "rush_td": 6, "rush_2pt": 2,
+      "rec": 1.0, "rec_yd": 0.1, "rec_td": 6, "rec_2pt": 2,
+      "bonus_rec_te": 0.5,
+      "fum_lost": -2
+    },
+    "starterSlots": [
+      { "slot": "QB",   "count": 1, "eligible": ["QB"] },
+      { "slot": "RB",   "count": 2, "eligible": ["RB"] },
+      { "slot": "WR",   "count": 2, "eligible": ["WR"] },
+      { "slot": "TE",   "count": 1, "eligible": ["TE"] },
+      { "slot": "FLEX", "count": 1, "eligible": ["RB", "WR", "TE"] },
+      { "slot": "SF",   "count": 0, "eligible": ["QB", "RB", "WR", "TE"] },
+      { "slot": "K",    "count": 1, "eligible": ["K"] },
+      { "slot": "DST",  "count": 1, "eligible": ["DST"] }
+    ],
+    "benchSlots": 6,
+    "irSlots": 1,
+    "playoffs": { "teams": 6, "startWeek": 15, "byes": 2 },
+    "divisions": [],
+    "waivers": { "type": "faab | rolling | reverse_standings", "budget": 100 },
+    "keeper": {
+      "keepersPerTeam": 0,
+      "costType": "round | dollars",
+      "costRule": "string, e.g. 'previous round - 1' or 'previous price + 5'",
+      "maxYearsKept": null
+    },
+    "auction": { "budget": 200, "minBid": 1 }
+  },
+
+  "players": {
+    "4046": {
+      "name": "string",
+      "pos": "QB",
+      "nflTeam": "KC",
+      "ids": { "sleeper": "4046", "espn": "3139477", "fantasycalc": 0, "gsis": "00-0033873" }
+    }
+  },
+
+  "teams": [
+    {
+      "teamId": "string",
+      "name": "string",
+      "ownerIds": ["string"],
+      "division": null,
+      "record": { "wins": 0, "losses": 0, "ties": 0 },
+      "pf": 0,
+      "pa": 0,
+      "faabBudget": 100,
+      "faabRemaining": 100,
+      "auctionBudget": 200,
+      "roster": ["playerId"],
+      "ir": ["playerId"],
+      "keepers": [
+        { "playerId": "string", "forSeason": 2027, "costType": "round | dollars", "cost": 0, "yearsKept": 0 }
+      ]
+    }
+  ],
+
+  "matchups": [
+    { "week": 1, "matchupId": 1, "teamId": "string", "points": 0, "starters": ["playerId"], "starterPoints": [0] }
+  ],
+
+  "tradedPicks": [
+    { "season": 2027, "round": 1, "originalTeamId": "string", "ownerTeamId": "string" }
+  ],
+
+  "draft": {
+    "draftId": "string",
+    "type": "snake | auction",
+    "status": "pre_draft | drafting | complete",
+    "rounds": 15,
+    "slotToTeam": { "1": "teamId" },
+    "lastPickSeen": 0,
+    "picks": [
+      { "pickNo": 1, "round": 1, "teamId": "string", "playerId": "string", "isKeeper": false, "amount": 0 }
+    ]
+  }
+}
+```
+
+### Schema Rules
+
+* **Canonical player ID = Sleeper ID.** Every `roster`, `ir`, `keepers`, `matchups.starters`, and `draft.picks` entry uses it. ESPN, FantasyCalc and gsis IDs live only in `players[id].ids`.
+* **DST normalization:** Sleeper DST IDs are team abbreviations (`"KC"`); ESPN DSTs are negative numbers. Adapters convert ESPN DSTs to the Sleeper abbreviation.
+* **Scoring keys** use Sleeper's `scoring_settings` names. `bonus_rec_te` is the extra points per TE reception on top of `rec` (1.5 TEP = `rec: 1.0` + `bonus_rec_te: 0.5`), never a total.
+* **Slot eligibility** comes from `starterSlots[].eligible`; never hard-code which positions can fill FLEX or SF.
+* **Per-team budgets:** `teams[].auctionBudget` and `teams[].faabBudget` are each team's starting cap and may differ from `settings` (traded auction dollars / FAAB). Remaining FAAB % = `faabRemaining / faabBudget`.
+* **Keeper costs** always carry `costType`; `cost` is a round number or a dollar amount accordingly.
+* **Records are numeric**, never a `"W-L-T"` string.
+* **Live polling** processes only picks with `pickNo > draft.lastPickSeen`, then updates `lastPickSeen`.
+* **Cache invalidation:** on load, discard stored state if `schemaVersion` doesn't match the code's version; re-sync if `syncedAt` is stale.
+* **Never stored:** `espn_s2`, `SWID`, or any other credential (see §0).
+
+---
+
+## 3. Core Math & Engine Specifications
+
+### A. Custom-Scoring VORP (`engines/vorp.js`)
+
+* Compute league-specific projected points for every player from `settings.scoring` (every key, not just PPR and pass TD).
+* Replacement baseline per position from `numTeams × starter demand`, splitting `FLEX` / `SF` demand across the positions listed in each slot's `eligible` array, proportionally to where those starts actually go.
+* `VORP = ProjectedPoints - ReplacementBaseline`.
+* Replacement level must be consistent with the draftable pool: the number of players with positive VORP must not exceed `numTeams × totalRosterSpots` (starters + bench).
+
+### B. Auction Valuation & Two-Layer Inflation (`engines/auction.js`)
+
+1. **Base Auction Dollars**
+   * Draftable pool `N = numTeams × totalRosterSpots` (starters + bench; IR excluded). Only the top `N` players by VORP are priced; everyone else is `$0` (undrafted).
+   * `DiscretionaryPool = sum(teams[].auctionBudget) - N × minBid`
+   * `BaseValue[i] = minBid + (VORP[i]^alpha / sum(positiveVORP^alpha)) × DiscretionaryPool` for players in the pool with VORP > 0; pool players with VORP ≤ 0 get `minBid`.
+   * Default `alpha = 1.20` (configurable "Studs-and-Duds" slider from `1.0` linear to `1.35` top-heavy). Document the source of the default.
+
+2. **Layer 1 — Pre-Draft Keeper Inflation**
+   * `KeeperInflation = (TotalBudget - TotalKeeperCost - RemainingMinReserves) / (TotalDiscretionaryBase - KeeperDiscretionaryBase)`
+     * `RemainingMinReserves = (N - numKeepers) × minBid`
+     * `KeeperDiscretionaryBase = sum over keepers of (BaseValue - minBid)`
+   * Apply the multiplier **only to dollars above `minBid`**: `InflatedValue = minBid + (BaseValue - minBid) × KeeperInflation`.
+   * Include a **Top-Heavy vs. Flat** inflation distribution toggle.
+
+3. **Layer 2 — Live In-Draft Dynamic Inflation**
+   * Recompute after every newly seen pick: `LiveInflation = (RemainingLeagueCash - RemainingMinReserves) / RemainingUndraftedDiscretionaryBase`.
+   * Track every team's `RemainingCash` (from its own `auctionBudget` minus its picks' `amount`), `OpenSpots`, and `MaxLegalBid = RemainingCash - (OpenSpots - 1) × minBid`.
+
+### C. Trade Calculator (`engines/trade.js`)
+
+* **Single Player Value Table:** Blend FantasyCalc redraft value (`isDynasty=false`) with custom ROS VORP. Document the blend weights.
+* **Redraft Mode:** Players only; future picks hidden.
+* **Keeper Mode:** Same base player values + optional **Keeper Surplus** (`ProjectedValue - KeeperCost`) toggle, and unlocks:
+  * **Snake Keeper:** Next-year redraft picks (Rounds 1–15), owned per `tradedPicks`, priced by shifting the pick slot down by `numTeams × keepersPerTeam` and applying a configurable **15–25% future uncertainty discount**.
+  * **Auction Keeper:** Next-year auction dollars (`$1`–`$100`), discounted by the same future uncertainty factor.
+
+### D. Buy & Sell Engine (`engines/mispricing.js`)
+
+* Compute a **Redraft Mispricing Score** comparing FantasyCalc redraft value against:
+  * ROS projected PPG + the **Role Forecaster** metric (snap share, route participation, target/air-yard share, carry share).
+  * Expected Fantasy Points (xFP) vs. actual PPG, and TD regression flags.
+* Surface two ranked boards: **Buy Low** (strong underlying role/xFP vs. depressed market value) and **Sell High** (TD-inflated or shrinking role vs. inflated market value).
+* Players missing any input are excluded from the boards (with a count shown), never scored as `NaN`.
+
+---
+
+## 4. Tab-by-Tab Feature Requirements
+
+| Tab | Core Features |
+| --- | --- |
+| **`#league` (League Page)** | Standings (divisions if set), All-Play record from `matchups`, Monte Carlo playoff odds using `settings.playoffs`, remaining SOS. Top-level **Weekly / ROS** toggle: *Weekly* = optimal lineup / start-sit; *ROS* = power rankings + Weeks 15–17 playoff schedule matrix. |
+| **`#calc` (Trade Calc)** | Redraft / Keeper toggle, side-by-side trade evaluator, fairness meter, keeper surplus badges, and next-year pick or auction-dollar selector. |
+| **`#chart` (Trade Chart)** | Searchable, filterable tiered value chart showing overall/positional rank, blended redraft value, 30-day trend (`trend30Day`), and ROS PPG. |
+| **`#buysell` (Buy & Sell)** | Ranked Buy Low / Sell High cards driven by the Redraft Mispricing Score, with expandable Role Forecaster & xFP breakdown. |
+| **`#waivers` (Waiver Wire)** | Filters synced league free agents into **Role Forecaster Stashes**, **Weekly Streamers** (QB/TE/K/DST), and suggested **FAAB %** of the team's `faabRemaining` (relative to its `faabBudget`), scaled to positional need. Rolling/reverse-standings leagues show priority instead of FAAB. |
+| **`#draft` (Live Draft Board)** | Polls Sleeper or ESPN live picks. **Snake mode:** dynamic VORP best-available board adjusting for positional scarcity and roster need. **Auction mode:** 3-column pricing (Base / Inflated / Max Bid), Opponent Buying Power tracker, and Budget-Drain nomination suggestions. |
+| **`#preseason` (Pre-Season Hub)** | League-custom VORP draft rankings + evolving **Sleepers, Breakouts, Busts, and League Winners** from `guide_signals.json` combined with live redraft ADP (`maybeAdp`). |
+
+---
+
+## 5. Phased Execution Plan & Verification Gates
+
+Build and commit one phase at a time. Do not advance until the phase's gate passes and the change report is reviewed (§0).
+
+* **Phase 1 — Foundation, Adapters & `LeagueState`**
+  * Strip dynasty views from the copied files, set up the tab router, build `schema.json` + validator, `sleeper.js`, `espn.js`, `scoringMap.js`, `worker/espn-proxy.js`, and `build_redraft_data.py` (including `players.json` crosswalk).
+  * *Gate:* Syncing a live Sleeper league and a public ESPN league each produces a `LeagueState` that **validates against `schema.json`**, and **every player ID** in `roster`, `ir`, `keepers`, `matchups` and `draft.picks` **resolves in `players`** (DSTs included). No credential appears in `localStorage` after a private ESPN sync.
+
+* **Phase 2 — Core Engine (`#calc`, `#chart`, `#league`)**
+  * Implement `vorp.js`, `trade.js`, Trade Calc (Redraft/Keeper toggle + pick-shift math), Trade Chart, and League Page (Weekly / ROS toggle).
+  * *Gate:* Unit tests pass for keeper pick-shift math, VORP replacement baselines (including FLEX/SF eligibility splits and 1.5 TEP scoring), and mobile + desktop layout checks.
+
+* **Phase 3 — In-Season Alpha (`#buysell`, `#waivers`)**
+  * Port the Role Forecaster into `mispricing.js`, wire the Buy/Sell boards, and build the synced free-agent Waiver Wire with FAAB suggestions.
+  * *Gate:* Free-agent filter excludes every rostered (and IR) player in synced Sleeper/ESPN leagues; Buy/Sell scores sort cleanly with zero `NaN` values.
+
+* **Phase 4 — Draft Season (`#preseason`, `#draft`, Auction Inflation)**
+  * Build `auction.js` (VORP-to-dollars + Layer 1 & Layer 2 inflation), `ingest_guides.py`, the Pre-Season Hub, and the Live Draft Board (Snake + Auction).
+  * *Gate:* Budget conservation passes — `sum(BaseValues)` over the top `N = numTeams × totalRosterSpots` players equals `sum(teams[].auctionBudget)` within $1, and no more than `N` players have positive VORP. Keeper inflation math verified on mock keeper rosters (including uneven per-team budgets). Live polling updates remaining cash and inflation without a page reload, processing only picks after `lastPickSeen`.
+
+---
+
+**Kickoff:** Create the new GitHub repo, copy the base files from `dynasty-trade-calc` (old repo untouched), save this file as `CLAUDE.md` and the example as `assets/js/state/leagueState.example.json`, then: *"Read `CLAUDE.md` and execute Phase 1."*
