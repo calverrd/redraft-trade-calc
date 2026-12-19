@@ -1,7 +1,7 @@
 # Phase 1 change report: foundation, adapters and LeagueState
 
-Status: pushed Dec 18, 2026. Offline gate passes. **Live gate: Sleeper passes; ESPN not run yet** (needs a public
-ESPN league ID; private ESPN needs the Worker deployed).
+Status: pushed Dec 18, 2026. Offline gate passes. **Live gate passes on a Sleeper league and a public ESPN league.**
+Still open: the private-ESPN part on a real league, which needs the Worker deployed.
 
 Reviewed by Claude in place of Gemini (Gemini was out of usage); a Gemini pass can still be run on this report.
 
@@ -32,8 +32,8 @@ Changed: `assets/js/newlook.js` storage keys `dtc_*` -> `rtc_*` (both sites woul
 | Gate item | Made-up data | Live |
 |---|---|---|
 | Sleeper league validates against `schema.json` | PASS (built-in validator and Ajv agree) | PASS (owner's keeper league) |
-| ESPN league validates against `schema.json` | PASS | not run: needs a public league ID |
-| Every player id resolves in `players` (DSTs included) | PASS, both platforms | PASS for Sleeper (no DST slots in that league) |
+| ESPN league validates against `schema.json` | PASS | PASS (public 12-team auction keeper league) |
+| Every player id resolves in `players` (DSTs included) | PASS, both platforms | PASS, both (20 ESPN defenses mapped to the right teams) |
 | No credential in localStorage after a private ESPN sync | PASS (adapter with a stubbed Worker; browser test checks local + session storage) | needs the Worker deployed |
 
 The gate checks can fail: three deliberate breakages (raw ESPN owner ids stored, non-fantasy ids kept, the credential
@@ -46,6 +46,22 @@ draft, unresolved roster id, missing defense, and others) are caught by both val
 FAAB budget 100, slots QB 1 / RB 2 / WR 2 / TE 1 / FLEX 3. No warnings. Sleeper's raw `waiver_type` was 2 and the
 league uses FAAB, which confirms that code. The league starts no K or DST, so team defenses weren't exercised live;
 an ESPN league or a Sleeper league with a DST slot covers that.
+
+### Live run, ESPN (public 12-team auction keeper league, week 15)
+
+First run **failed** one check: 2 draft picks left out (players drafted, later dropped, with no ESPN id in
+`players.json`), plus 1 rostered player kept as `espn:<id>`. All three were 2025 rookies:
+- a two-way CB/WR: Sleeper lists his position as defensive, so the builder skipped him. Fix: the builder now falls
+  back to Sleeper's `fantasy_positions` (a pure CB is still left out).
+- two rookie kickers: Sleeper leaves their ESPN id blank and DynastyProcess hasn't linked them to Sleeper yet. Fix:
+  a DynastyProcess row with no Sleeper id is matched by name + position, only when exactly one row matches.
+After rebuilding (4,392 players, 3,459 with ESPN ids), the rerun passed: 235 players, 0 kept as `espn:<id>`, 180
+draft picks, 21 keepers with auction costs, FAAB 200, all 20 rostered defenses mapped to their teams. Remaining
+warning: 17 ESPN scoring rules not mapped (kicker and defense rules), as planned for Phase 2.
+
+Risk to watch: the name match could pair the wrong two players if a rookie shares a name and position with an
+unlinked DynastyProcess row; it only runs on rows DynastyProcess hasn't linked, and only on a unique match. Tests
+cover a two-candidate case (no guess).
 
 ### Data build (Actions)
 
@@ -72,8 +88,7 @@ chosen but not yet placed in the draft shows a warning and lists no keepers.
 These come from community API clients, not official docs; nothing here could reach Sleeper, ESPN or FantasyCalc.
 
 - ESPN field names and slot / position / stat id codes (from the open-source espn-api client).
-- ESPN team-defense id rule (`-(16000 + proTeamId)`) and the pro team table. Checked on every sync against each
-  defense's own `proTeamId`; a mismatch fails the live gate.
+- ~~ESPN team-defense id rule and pro team table~~: confirmed live (20 defenses, no mismatch).
 - Whether ESPN allows a browser to call it directly (CORS). If not, public leagues also go through the Worker, which
   then has to be deployed before any ESPN league works on the site.
 - ~~FantasyCalc redraft response fields and list size~~: confirmed (190 rows, above the 150 floor; field names logged).
@@ -108,7 +123,6 @@ These come from community API clients, not official docs; nothing here could rea
 
 ## To finish the gate
 
-1. ~~Push~~, ~~Build data~~, ~~Phase 1 gate on a Sleeper league~~: done.
-2. Actions -> **Phase 1 gate** -> Run with a public ESPN league ID.
-3. Private ESPN, live: deploy `worker/espn-proxy.js` to Cloudflare, put its URL in `assets/js/config.js`, then sync a
+1. ~~Push~~, ~~Build data~~, ~~Phase 1 gate on a Sleeper league and a public ESPN league~~: done.
+2. Private ESPN, live: deploy `worker/espn-proxy.js` to Cloudflare, put its URL in `assets/js/config.js`, then sync a
    private league on the site and check that nothing of the cookies is in the browser's storage.
