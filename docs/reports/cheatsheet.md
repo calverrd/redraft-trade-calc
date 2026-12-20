@@ -57,3 +57,11 @@ Not done (owner's call): injury tags from `data/depth.json` (Out / Doubtful / IR
 Tests: `check_phase2.mjs` +8 (matchup model rescaled, QB 6-point TDs, late outs, Doubtful, QB1 floor, Out = 0 next
 week only, a file for another week ignored, ROS = sum of the weeks). The data file `projections_ros.json` was rebuilt
 locally with the new week logic (as of Week 14, Week 15 games left for 28 teams).
+
+### Gemini's review of the weekly fixes (Dec 19): four fixes made
+* Week 1 mid-week: with no week final yet, projections start at Week 1 (was: skipped to Week 2).
+* A starter Out for one week stays QB1, so his backup doesn't get the 90% floor; only IR / PUP / NFI / suspended pass
+  the job on.
+* The Weekly note says Out = 0 / Doubtful = a quarter only for next week (the only week it applies).
+* A matchup projection for a player with no ROS stat line is used as is (was dropped to 0).
+Tests: `check_phase2.mjs` +3.

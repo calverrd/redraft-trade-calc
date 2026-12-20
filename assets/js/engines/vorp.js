@@ -112,13 +112,14 @@ export function kdstStats(state) {
 //   (judgement: Doubtful players seldom play). Later weeks keep the ROS model's chance of playing.
 // - a healthy QB1 on the depth chart (data/depth-chart.json) plays at least 90% of the weeks after next (judgement: the
 //   availability model reads past snaps, so a new starter looked like a backup).
-const OUT_TAG = /^(Out|IR|PUP|NFI|Sus)/i, DOUBTFUL_SHARE = 0.25, QB1_AVAIL = 0.9;
+const OUT_TAG = /^(Out|IR|PUP|NFI|Sus)/i, LONG_OUT = /^(IR|PUP|NFI|Sus)/i, DOUBTFUL_SHARE = 0.25, QB1_AVAIL = 0.9;
 const PPR_SCORING = { pass_yd: 0.04, pass_td: 4, pass_int: -2, pass_2pt: 2, rush_yd: 0.1, rush_td: 6, rush_2pt: 2, rec: 1, rec_yd: 0.1, rec_td: 6, rec_2pt: 2, fum_lost: -2 };
 export function injuryTag(news, id) { return news?.depth?.inj?.[id]?.[0] || news?.depth?.out?.[id] || null; }
 function qb1Set(chart) {
   const out = new Set();
   for (const rows of Object.values(chart?.teams || {})) {
-    const qb = rows.filter(r => r[2] === 'QB' && !OUT_TAG.test(r[4] || '')).sort((a, b) => a[3] - b[3])[0];
+    // a starter out for one week (Out) stays QB1: only long absences hand the job to the next man
+    const qb = rows.filter(r => r[2] === 'QB' && !LONG_OUT.test(r[4] || '')).sort((a, b) => a[3] - b[3])[0];
     if (qb) out.add(String(qb[0]));
   }
   return out;
@@ -146,7 +147,11 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       let next = 'ros';
       if (w0 != null && g.has(w0)) {
         const v = weekModel ? wk.p[id] : null, ppr = scoreLine(line, p.pos, PPR_SCORING);
-        if (v && ppr > 0) { weekly[w0] = (p.pos === 'QB' && qb6 && v[1] != null ? v[1] * perGame / scoreLine(line, p.pos, { ...PPR_SCORING, pass_td: 6 }) : v[0] * perGame / ppr); next = 'week-model'; }
+        if (v) {
+          const six = p.pos === 'QB' && qb6 && v[1] != null, raw = six ? v[1] : v[0], den = six ? scoreLine(line, p.pos, { ...PPR_SCORING, pass_td: 6 }) : ppr;
+          weekly[w0] = den > 0 ? raw * perGame / den : raw;   // no ROS stat line to rescale by: the matchup value as is
+          next = 'week-model';
+        }
         if (lateOut.has(id) || (tag && OUT_TAG.test(tag))) { weekly[w0] = 0; next = 'out'; }
         else if (tag && /^Doubtful/i.test(tag)) { weekly[w0] *= DOUBTFUL_SHARE; next = 'doubtful'; }
       }

@@ -3,8 +3,8 @@
 // league or the data changes. Views read league data only from the saved LeagueState.
 import { loadIndex } from './adapters/players.js?v=4a849f44';
 import { load } from './state/leagueState.js?v=8a835a73';
-import { buildValueTable } from './engines/trade.js?v=f122e380';
-import { DEFAULT_SETTINGS } from './engines/vorp.js?v=9341290c';
+import { buildValueTable } from './engines/trade.js?v=90fa0d18';
+import { DEFAULT_SETTINGS } from './engines/vorp.js?v=34a66d3f';
 import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, DEPTH_URL, DEPTH_CHART_URL } from './config.js?v=8dab53fa';
 
 const cache = {};

@@ -116,7 +116,7 @@ def main() -> int:
     # whose games are all final, and each team's remaining games are the ones not yet played.
     reg = games[(games.season == season) & (games.game_type == "REG")]
     done = [int(w) for w, g in reg.groupby("week") if g.home_score.notna().all()]
-    asof = max([w for w in done if w <= k], default=k)
+    asof = max([w for w in done if w <= k], default=0)   # Week 1 mid-week: nothing final yet, project from Week 1
     left = reg[reg.home_score.isna() & (reg.week > asof) & (reg.week <= LAST_REG_WEEK)]
     team_weeks = {}
     for r in left.itertuples():

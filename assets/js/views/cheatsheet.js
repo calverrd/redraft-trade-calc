@@ -1,7 +1,7 @@
 // Cheat Sheet (owner, Dec 19): every position side by side, ranked by this league's projections, rest of season or one
 // week, with each player marked as yours (blue ✓), the compared team's or a free agent (green +), or another team's.
 import { h, ACC } from './dom.js?v=3d269eee';
-import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=75f9eb0c';
+import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=1bf526c3';
 import { cheatSheet, CHEAT_POS } from '../engines/cheatsheet.js?v=4cc0b5f1';
 
 const S = { mode: 'ros', week: null, vs: 'free', hide: false, pos: 'All' };
@@ -72,7 +72,7 @@ export async function render(el) {
     };
     const note = S.mode === 'ros'
       ? `Rest of season: projected points in this league's scoring for ${sheet.weeks.length === 1 ? `week ${sheet.weeks[0]}` : `weeks ${sheet.weeks[0]}-${sheet.weeks[sheet.weeks.length - 1]}`} (the fantasy weeks left), so a bye or an injury counts against a player.`
-      : `Week ${sheet.week}: projected points in this league's scoring${sheet.week === table.proj.nextWeek && table.proj.weekModel ? ', from the weekly matchup model (usage, Vegas line, opponent, teammates out)' : ' (rest-of-season rate; the matchup model covers next week only)'}. Out / IR players score 0, Doubtful a quarter. Players without a game that week aren't listed.`;
+      : `Week ${sheet.week}: projected points in this league's scoring${sheet.week === table.proj.nextWeek && table.proj.weekModel ? ', from the weekly matchup model (usage, Vegas line, opponent, teammates out)' : ' (rest-of-season rate; the matchup model covers next week only)'}.${sheet.week === table.proj.nextWeek ? ' Out / IR players score 0, Doubtful a quarter.' : ''} Players without a game that week aren't listed.`;
     body.replaceChildren(controls(sheet.week),
       ...(state ? [] : [h('p', { class: 'text-sm text-amber-700 dark:text-amber-300 mb-2', 'data-cheat-nosync': '1' }, 'Default scoring. Sync a league on the League tab to see who\'s yours and who\'s available.')]),
       h('div', { class: `grid gap-4 ${show.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6' : ''}` }, ...show.map(col)),

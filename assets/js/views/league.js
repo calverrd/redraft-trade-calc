@@ -6,7 +6,7 @@ import { syncSleeper } from '../adapters/sleeper.js?v=631f638c';
 import { syncEspn } from '../adapters/espn.js?v=02822161';
 import { loadIndex } from '../adapters/players.js?v=4a849f44';
 import { ESPN_WORKER_URL, PLAYERS_URL } from '../config.js?v=8dab53fa';
-import { renderDash } from './leagueDash.js?v=252da585';
+import { renderDash } from './leagueDash.js?v=177f2672';
 
 let schemaP = null, indexP = null;
 const schema = () => (schemaP ||= fetch('./assets/js/state/schema.json').then(r => { if (!r.ok) throw new Error(`schema.json: HTTP ${r.status}`); return r.json(); }).catch(e => { schemaP = null; throw e; }));

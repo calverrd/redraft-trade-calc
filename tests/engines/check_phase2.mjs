@@ -298,6 +298,19 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(P.players[qb].avail === Math.max(base.players[qb].avail, 0.9) && (base.weeks.length < 2 || P.players[qb].weekly[base.weeks[1]] >= base.players[qb].weekly[base.weeks[1]]), 'healthy QB1: plays at least 90% of the later weeks');
   const O = buildProjections({ ros, settings, state, news: { depth: { inj: { [wr]: ['Out', 'Knee', ''] }, out: {} } } });
   ok(O.players[wr].weekly[w0] === 0 && (base.weeks.length < 2 || O.players[wr].weekly[base.weeks[1]] === base.players[wr].weekly[base.weeks[1]]) && injuryTag({ depth: { inj: { [wr]: ['Out'] } } }, wr) === 'Out', 'Out: 0 next week, later weeks unchanged');
+  // a starter Out one week stays QB1 (his backup gets no boost); on IR the job passes to the backup
+  const qbs = Object.keys(base.players).filter(id => base.players[id].pos === 'QB' && base.players[id].avail < 0.9).slice(0, 2);
+  if (qbs.length === 2) {
+    const [s1, s2] = qbs, ch = { teams: { XX: [[s1, 'S', 'QB', 1, 'Out', 'g'], [s2, 'B', 'QB', 2, '', 'g']] } };
+    const A = buildProjections({ ros, settings, state, news: { chart: ch } });
+    ok(A.players[s2].avail === base.players[s2].avail, 'starter Out one week: the backup gets no 90% floor');
+    const B = buildProjections({ ros, settings, state, news: { chart: { teams: { XX: [[s1, 'S', 'QB', 1, 'IR', 'g'], [s2, 'B', 'QB', 2, '', 'g']] } } } });
+    ok(B.players[s2].avail === 0.9, 'starter on IR: the backup is QB1');
+  }
+  const zid = Object.keys(ros.players).find(id => base.players[id]?.weekly[w0] > 0 && ros.players[id].pos === 'WR');
+  const rz = { ...ros, players: { ...ros.players, [zid]: { ...ros.players[zid], pg: ros.players[zid].pg.map(() => 0) } } };
+  const Z = buildProjections({ ros: rz, settings, state, news: { week: { season: ros.season, week: w0, p: { [zid]: [7.5] } } } });
+  ok(Z.players[zid].weekly[w0] === 7.5, 'no ROS stat line: the matchup value is used as is');
   const S = buildProjections({ ros, settings, state, news: { week: { ...week, week: w0 + 1 } } });
   ok(!S.weekModel && S.players[wr].weekly[w0] === base.players[wr].weekly[w0], 'a matchup file for another week is not used');
   ok(Object.values(P.players).every(p => Object.values(p.weekly).every(Number.isFinite) && Math.abs(p.ros - Object.values(p.weekly).reduce((a, b) => a + b, 0)) < 1e-9), 'every week finite; ROS = sum of the weeks');

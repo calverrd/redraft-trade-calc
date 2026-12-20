@@ -3,7 +3,7 @@
 // slots, playoff start, teams, and every valued or rostered player with the Trade Chart's blended value and owner), sizes
 // the frame from its height messages, and opens the Trade Chart searched for a tapped player (as the Weekly tab does).
 import { h } from './dom.js?v=3d269eee';
-import { getModel, myTeam } from '../model.js?v=75f9eb0c';
+import { getModel, myTeam } from '../model.js?v=1bf526c3';
 
 // Sleeper's roster_positions names, which the copied page reads (Gemini, Dec 19: one entry per starter, as Sleeper lists them)
 const SLOT = { DST: 'DEF', SF: 'SUPER_FLEX', RB_WR_FLEX: 'WRRB_FLEX', WR_TE_FLEX: 'REC_FLEX' };

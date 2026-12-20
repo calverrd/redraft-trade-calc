@@ -4,11 +4,11 @@
 // filter; and a position-by-round guide for this lineup from past seasons. The 2026 board is a look-back: what the
 // board would have said before the season (fit only on 2020-2025), next to how each player actually did.
 import { h, ACC } from './dom.js?v=3d269eee';
-import { getModel, fmt } from '../model.js?v=75f9eb0c';
-import { marketFormat } from '../engines/trade.js?v=f122e380';
+import { getModel, fmt } from '../model.js?v=1bf526c3';
+import { marketFormat } from '../engines/trade.js?v=90fa0d18';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { rankBoard, tiers, positionByRound, nudgeReport, draftLists, weeklyChanges, QB_TE, TARGET_ROUNDS, AVOID_FROM_ROUND, DART_FROM_ROUND, DARTS_PER_TEAM } from '../engines/preseason.js?v=f1bd0d42';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=3b41dddf';
+import { rankBoard, tiers, positionByRound, nudgeReport, draftLists, weeklyChanges, QB_TE, TARGET_ROUNDS, AVOID_FROM_ROUND, DART_FROM_ROUND, DARTS_PER_TEAM } from '../engines/preseason.js?v=e7c6fec1';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=21332ce6';
 
 const MODEL_URL = './data/preseason_model.json';
 const INDEX_URL = './data/preseason/index.json';
