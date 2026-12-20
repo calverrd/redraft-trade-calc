@@ -28,7 +28,6 @@ const draftBody = () => ({ ...body[dPath], status });
 const picksBody = () => { pickReads++; return allPicks.slice(0, shown); };
 
 // Tailwind is stubbed; the one class the sideways-scroll check depends on (the board's own scroll box) is added by hand
-const TW_STUB = "window.tailwind = {}; (function () { var s = document.createElement('style'); s.textContent = '.overflow-x-auto{overflow-x:auto}'; document.head.appendChild(s); })();";
 const PLAYERS = JSON.stringify(F.playersJson());   // the made-up league's players, so every pick resolves
 const browser = await chromium.launch();
 for (const width of [1280, 390]) {
@@ -38,7 +37,6 @@ for (const width of [1280, 390]) {
   await ctx.route('**/*', route => {
     const u = new URL(route.request().url());
     if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
-    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: TW_STUB });
     if (u.hostname === 'api.sleeper.app') {
       const p = u.pathname.replace(/^\/v1/, '');
       if (p === pPath && failNext) { failNext = false; return route.fulfill({ status: 503, body: '' }); }
@@ -119,7 +117,6 @@ for (const width of [1280, 390]) {
   await ctx.route('**/*', route => {
     const u = new URL(route.request().url());
     if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
-    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: TW_STUB });
     if (u.hostname === 'api.sleeper.app') {
       const p = u.pathname.replace(/^\/v1/, '');
       if (p === pPath && slowMs) { const ms = slowMs; inFlight++; return new Promise(res => setTimeout(res, ms)).then(() => { inFlight--; return route.fulfill({ contentType: 'application/json', body: JSON.stringify(picksBody()) }); }); }
@@ -155,7 +152,6 @@ for (const width of [1280, 390]) {
   await ctx.route('**/*', route => {
     const u = new URL(route.request().url());
     if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
-    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: TW_STUB });
     if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''); return rb[p] !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(rb[p]) }) : route.fulfill({ status: 404, body: '' }); }
     return route.abort();
   });

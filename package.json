@@ -2,13 +2,15 @@
   "name": "redraft-trade-calc",
   "private": true,
   "type": "module",
-  "description": "Static site; these packages are only for the checks in tests/.",
+  "description": "Static site; these packages are only for the checks in tests/ and for building assets/css/tailwind.css.",
   "scripts": {
-    "test": "node tests/state/check_phase1.mjs && node tests/site/check_shell.mjs && node tests/site/check_syntax.mjs ."
+    "test": "node tests/state/check_phase1.mjs && node tests/site/check_shell.mjs && node tests/site/check_syntax.mjs .",
+    "build:css": "tailwindcss -c tailwind.config.cjs -i assets/css/src/tailwind.src.css -o assets/css/tailwind.css --minify"
   },
   "devDependencies": {
     "ajv": "^8.17.1",
     "eslint": "^8.57.1",
-    "playwright": "1.63.0"
+    "playwright": "1.63.0",
+    "tailwindcss": "^3.4.19"
   }
 }

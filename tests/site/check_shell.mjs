@@ -41,7 +41,6 @@ for (const width of [1280, 390]) {
   await ctx.route('**/*', route => {
     const u = new URL(route.request().url());
     if (u.hostname === '127.0.0.1') return route.continue();
-    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: 'window.tailwind = {};' });
     if (u.hostname === 'api.sleeper.app') {
       const p = u.pathname.replace(/^\/v1/, '');
       return p in sleeper ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(sleeper[p]) }) : route.fulfill({ status: 404, body: '' });

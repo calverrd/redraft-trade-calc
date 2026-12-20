@@ -20,3 +20,16 @@ after that, every module it loads is the new one. An import cycle stops the scri
 re-stamps the view, `app.js` and `index.html` and nothing unrelated, a second run is a no-op, page scripts and the
 Glass sheet are stamped. All other suites pass with the stamped files (shell 218, Pre-Season page 86, draft 37,
 stats 30, engines unchanged).
+
+## Built Tailwind stylesheet (Dec 19, owner + Gemini)
+
+Tailwind's Play CDN (a script that builds the styles in the browser on every visit; meant for development) is replaced
+by `assets/css/tailwind.css`, built ahead of time with Tailwind v3 (`npm run build:css`; config `tailwind.config.cjs`:
+`darkMode: 'class'` as before, content = `index.html`, `stats.html`, `assets/js/**/*.js`). 28 KB, about 6 KB gzipped,
+version-stamped like the other sheets. It sits at the end of `<head>`, where the CDN put its styles, so the cascade is
+unchanged. `legacy/keeper.html` (the old prototype) still uses the CDN.
+
+The browser checks now run against the real styles (their hand-written CDN stand-ins are gone): shell 242, Pre-Season
+86+12, draft 37, stats 30 all pass. `tests/site/check_css.mjs` (6, in `checks.yml`): a fresh build matches the committed
+file (a new class in a view without a rebuild fails CI), dark mode by class, `sm:` variants and the site's orange are
+there, and neither page loads the CDN.

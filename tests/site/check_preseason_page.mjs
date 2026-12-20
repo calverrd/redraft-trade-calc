@@ -16,7 +16,6 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}/`;
 let pass = 0; const fails = [];
 const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
-const TW_STUB = "window.tailwind = {}; (function () { var s = document.createElement('style'); s.textContent = '.overflow-x-auto{overflow-x:auto}.hidden{display:none}@media (min-width:640px){.sm\\\\:table-cell{display:table-cell}}'; document.head.appendChild(s); })();";
 const B26 = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/2026.json'), 'utf8'));
 const IDX = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/index.json'), 'utf8'));
 const first = IDX.boards.find(b => b.status === 'ready' && b.players > 0).season;
@@ -31,7 +30,6 @@ for (const width of [1280, 390]) {
     const u = new URL(route.request().url());
     if (u.hostname === '127.0.0.1' && fakeHistory && u.pathname.endsWith(`/data/preseason/history/${first}.json`)) return route.fulfill({ contentType: 'application/json', body: JSON.stringify(fakeHistory) });
     if (u.hostname === '127.0.0.1') return route.continue();
-    if (u.hostname === 'cdn.tailwindcss.com') return route.fulfill({ contentType: 'text/javascript', body: TW_STUB });
     if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''); return sleeper[p] !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(sleeper[p]) }) : route.fulfill({ status: 404, body: '' }); }
     return route.abort();
   });
