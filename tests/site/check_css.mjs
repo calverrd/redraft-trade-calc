@@ -16,4 +16,5 @@ for (const page of ['index.html', 'stats.html']) {
   const html = fs.readFileSync(path.join(ROOT, page), 'utf8');
   ok(!html.includes('cdn.tailwindcss.com') && /assets\/css\/tailwind\.css\?v=[0-9a-f]{8}/.test(html), `${page}: built stylesheet, no Play CDN`);
 }
+fs.rmSync(path.dirname(out), { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
