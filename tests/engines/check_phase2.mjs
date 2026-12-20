@@ -300,6 +300,16 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(CHEAT_POS.flatMap(p => HV.byPos[p]).every(x => x.status === 'mine' || x.status === 'vs'), 'hide others when comparing: yours and theirs');
   const rFA = R.byPos.WR.find(x => x.status === 'free'), hFA = H.byPos.WR.find(x => x.id === rFA?.id);
   ok(rFA && hFA && hFA.rank === rFA.rank, 'hidden rows keep the full ranking numbers');
+  const U = cheatSheet(tk, { mode: 'ros', mine, hideOthers: true, synced: false });
+  ok(CHEAT_POS.every(p => U.byPos[p].length === R.byPos[p].length) && CHEAT_POS.flatMap(p => U.byPos[p]).every(x => x.status === 'none'), 'no league synced: nobody marked, nothing hidden');
+  // byes: a week his team doesn't play; a week he alone is out (injured) isn't a bye
+  {
+    const wk = [15, 16, 17], P = (id, team, pts) => ({ id, pos: 'WR', nflTeam: team, perGame: 10, weekly: Object.fromEntries(wk.map((w, i) => [w, pts[i]])), ros: pts.reduce((a, b) => a + b, 0) });
+    const players = { a: P('a', 'AAA', [10, 0, 10]), b: P('b', 'AAA', [10, 10, 10]), c: P('c', 'BBB', [10, 0, 10]), d: P('d', 'BBB', [10, 0, 10]) };
+    const fake = { proj: { weeks: wk, nextWeek: 15, players }, rows: Object.values(players).map(p => ({ id: p.id, name: p.id, pos: 'WR', nflTeam: p.nflTeam, owner: null })) };
+    const by = Object.fromEntries(cheatSheet(fake, { mode: 'ros' }).byPos.WR.map(x => [x.id, x.bye]));
+    ok(by.a === null && by.b === null && by.c === 16 && by.d === 16, 'bye = a week his NFL team has no game; an injured week on a playing team is not a bye', JSON.stringify(by));
+  }
   const N = cheatSheet(tk, { mode: 'ros' });
   ok(CHEAT_POS.flatMap(p => N.byPos[p]).every(x => x.status !== 'mine'), 'no team picked: nothing marked yours');
 }

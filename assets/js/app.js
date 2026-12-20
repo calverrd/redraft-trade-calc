@@ -10,7 +10,7 @@ import * as preseason from './views/preseason.js?v=4806da50';
 import { ACC } from './views/dom.js?v=3d269eee';
 import * as buysell from './views/buysell.js?v=dc07078b';
 import * as waivers from './views/waivers.js?v=c080e0bc';
-import * as cheatsheet from './views/cheatsheet.js?v=4d694e26';
+import * as cheatsheet from './views/cheatsheet.js?v=39277a8f';
 
 const TABS = {
   league: el => league.render(el),

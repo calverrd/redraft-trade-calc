@@ -25,3 +25,13 @@ the deep positions in a 12-team league; judgement).
 match rosters and IR, weekly = that week's projection, out-of-range week falls back, compare / hide rules, ranks kept
 when hiding, no team picked); `check_shell.mjs` +9 a width (all six columns, the three marks, available players on no
 roster or IR, Weekly with its week picker, Hide others, compare, one position at a time, no NaN, no sideways scroll).
+
+## Gemini's review (Dec 19): four fixes made
+
+* No league synced: nobody is marked (status `none`: no tint, no +, no tooltip); *Hide others* does nothing.
+* Bye = a remaining week the player's NFL team has no game (no projected player on the team scores); a week he alone is
+  out (injured, suspended) is no longer called a bye.
+* Phone: the two team pickers are capped at the screen width; position buttons are narrower on phones.
+* The week picker shows the week actually ranked; a one-week season left reads "week 17", not "weeks 17-17".
+Tests: `check_phase2.mjs` +2 (unsynced, byes vs. injuries), `check_shell.mjs` +1 a width (unsynced page has no marks).
+Not done (owner's call): injury tags from `data/depth.json` (Out / Doubtful / IR / PUP / NFI / Sus), which is built daily.

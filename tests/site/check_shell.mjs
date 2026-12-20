@@ -62,6 +62,13 @@ for (const width of [1280, 390]) {
     const sideways = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     ok(!sideways, `${width}: #${t} has no sideways scroll`);
   }
+  // Cheat Sheet before any league is synced: rankings, but nobody marked available or yours
+  await page.goto(`${BASE}#cheatsheet`);
+  await page.waitForSelector('[data-col="QB"] [data-player], [data-cheat-empty]');
+  if (await page.locator('[data-cheat-empty]').count() === 0) {
+    const un = await page.locator('#view [data-status]').evaluateAll(l => l.map(x => x.dataset.status));
+    ok(un.length > 0 && un.every(k => k === 'none') && await page.locator('[data-cheat-nosync]').count() === 1, `${width}: unsynced Cheat Sheet: no availability marks, and a note to sync`);
+  }
   ok(await page.evaluate(() => document.documentElement.classList.contains('nl')), `${width}: New look applied`);
   // bottom tab bar (Dec 19): four sections, the open one marked; the header lists only that section's tabs; each
   // section's link returns to the tab last opened in it
