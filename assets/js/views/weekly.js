@@ -2,7 +2,7 @@
 // leaders, running hot / cold, role risers and fallers, carries inside the 10, end-zone targets, team trends. The page
 // sends its height and "ready"; this tab answers with the synced league's owners (the report's "dtc-league" message),
 // so it can show YOU / FA / team names and filter to your roster or free agents.
-import { h } from './dom.js?v=3d269eee';
+import { h } from './dom.js?v=87b39916';
 import { load } from '../state/leagueState.js?v=8a835a73';
 import { myTeam } from '../model.js?v=1bf526c3';
 

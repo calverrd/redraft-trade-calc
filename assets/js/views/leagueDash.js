@@ -1,12 +1,12 @@
 // League page, Phase 2: standings with all-play, playoff odds and remaining strength of schedule, and a Weekly / ROS
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
-import { h, ACC } from './dom.js?v=3d269eee';
+import { h, ACC, teamSelect } from './dom.js?v=87b39916';
 import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=1bf526c3';
 import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../engines/leagueMath.js?v=90343902';
 import { optimalLineup } from '../engines/lineup.js?v=ccfdee7c';
 import { fantasyWeeks } from '../engines/vorp.js?v=34a66d3f';
-import { notes } from './chart.js?v=82126579';
+import { notes } from './chart.js?v=49c4a3eb';
 
 const VIEW = 'rtc_league_view';
 const pctTxt = x => (x == null ? '—' : x >= 0.995 && x < 1 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
@@ -52,8 +52,7 @@ export async function renderDash(el) {
       cell(s.oppAvg == null ? '—' : `${sosVals.indexOf(s.oppAvg) + 1}`, 'text-right tabular-nums hidden md:table-cell'));
   }));
 
-  const teamSel = h('select', { class: 'border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900', 'aria-label': 'Your team' },
-    state.teams.map(t => h('option', { value: t.teamId, selected: t.teamId === team }, t.name)));
+  const teamSel = teamSelect(state.teams, team);
   teamSel.addEventListener('change', () => { team = teamSel.value; setMyTeam(state, team); box.replaceChildren(); box.remove(); renderDash(el); });
 
   const toggle = h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'Weekly or rest of season' });

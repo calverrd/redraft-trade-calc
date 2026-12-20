@@ -1,6 +1,6 @@
 // Waiver Wire: the synced league's free agents as Role Forecaster stashes, weekly streamers (QB / TE / K / DST) and
 // bids for your team (FAAB % of your remaining budget, or a claim order in rolling / reverse-standings leagues).
-import { h } from './dom.js?v=3d269eee';
+import { h, teamSelect } from './dom.js?v=87b39916';
 import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=1bf526c3';
 import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=0460ee04';
 import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=8148a536';
@@ -22,7 +22,7 @@ export async function render(el) {
   if (!state) { el.append(h('p', { class: 'text-sm' }, 'Sync a league on the League tab to see its free agents.')); return; }
   let team = myTeam(state);
   const body = h('div');
-  const sel = h('select', { class: 'border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900', 'aria-label': 'Your team' }, state.teams.map(t => h('option', { value: t.teamId, selected: t.teamId === team }, t.name)));
+  const sel = teamSelect(state.teams, team);
   sel.addEventListener('change', () => { team = sel.value; setMyTeam(state, team); draw(); });
 
   function draw() {

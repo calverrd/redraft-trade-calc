@@ -3,7 +3,7 @@
 // auction pricing (Base / Inflated / Max Bid), opponents' buying power and budget-drain nominations.
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
-import { h, ACC } from './dom.js?v=3d269eee';
+import { h, ACC } from './dom.js?v=87b39916';
 import { getModel, fmt, myTeam, teamName } from '../model.js?v=1bf526c3';
 import { save, load } from '../state/leagueState.js?v=8a835a73';
 import { marketFormat } from '../engines/trade.js?v=90fa0d18';
@@ -12,7 +12,7 @@ import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflat
 import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=d5d1540a';
 import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=631f638c';
 import { pollEspnDraft } from '../adapters/espn.js?v=02822161';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=21332ce6';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=7aec62cc';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.

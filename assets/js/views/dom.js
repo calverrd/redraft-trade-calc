@@ -14,3 +14,16 @@ export function h(tag, attrs = {}, ...kids) {
 // Selected / main-action style: Claude orange (glass.css .acc: #B85636, white text 4.75:1). The Tailwind classes are the
 // same colour, so the look holds if glass.css is off (?glass=0).
 export const ACC = 'acc bg-[#B85636] text-white hover:bg-[#A04628]';
+
+// Shared controls (Dec 19, owner + Gemini: small helpers, so a phone fix lands everywhere at once). Tables stay per tab.
+/** A segmented button group; each item is a button from segBtn. */
+export const segGroup = (label, ...kids) => h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': label }, ...kids);
+/** One button of a segmented group: orange when on. pad: e.g. 'px-2 sm:px-3' where seven buttons share a phone row. */
+export const segBtn = (on, label, attrs = {}, pad = 'px-3') => h('button', { type: 'button', 'aria-pressed': String(on), class: `${pad} py-1 ${on ? ACC : 'bg-white dark:bg-slate-900'}`, ...attrs }, label);
+/** A team picker, never wider than the screen (long custom team names). teams: [{teamId, name}]; prefix: e.g. '✓ '. */
+export function teamSelect(teams, selected, { label = 'Your team', prefix = '', extra = [], attrs = {} } = {}) {
+  return h('select', { class: 'border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900 max-w-full', 'aria-label': label, ...attrs },
+    ...extra, ...teams.map(t => h('option', { value: t.teamId, selected: t.teamId === selected }, `${prefix}${t.name}`)));
+}
+/** Position colours for text (rankings, lists). */
+export const POS_TEXT = { QB: 'text-rose-700 dark:text-rose-300', RB: 'text-emerald-700 dark:text-emerald-300', WR: 'text-sky-700 dark:text-sky-300', TE: 'text-amber-700 dark:text-amber-300', K: 'text-violet-700 dark:text-violet-300', DST: 'text-slate-600 dark:text-slate-300' };

@@ -1,12 +1,12 @@
 // League tab: sync a league (Sleeper or ESPN) into LeagueState and show what came through; below it, the standings,
 // playoff odds and the Weekly / ROS views (leagueDash.js).
-import { h, ACC } from './dom.js?v=3d269eee';
+import { h, ACC } from './dom.js?v=87b39916';
 import { validate, unresolvedIds, save, load, clear } from '../state/leagueState.js?v=8a835a73';
 import { syncSleeper } from '../adapters/sleeper.js?v=631f638c';
 import { syncEspn } from '../adapters/espn.js?v=02822161';
 import { loadIndex } from '../adapters/players.js?v=4a849f44';
 import { ESPN_WORKER_URL, PLAYERS_URL } from '../config.js?v=8dab53fa';
-import { renderDash } from './leagueDash.js?v=177f2672';
+import { renderDash } from './leagueDash.js?v=4095eeb1';
 
 let schemaP = null, indexP = null;
 const schema = () => (schemaP ||= fetch('./assets/js/state/schema.json').then(r => { if (!r.ok) throw new Error(`schema.json: HTTP ${r.status}`); return r.json(); }).catch(e => { schemaP = null; throw e; }));

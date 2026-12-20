@@ -3,12 +3,12 @@
 // most a round, with its reasons shown; descriptive profile flags; keepers marked (and hideable); a late-rounds
 // filter; and a position-by-round guide for this lineup from past seasons. The 2026 board is a look-back: what the
 // board would have said before the season (fit only on 2020-2025), next to how each player actually did.
-import { h, ACC } from './dom.js?v=3d269eee';
+import { h, ACC, POS_TEXT } from './dom.js?v=87b39916';
 import { getModel, fmt } from '../model.js?v=1bf526c3';
 import { marketFormat } from '../engines/trade.js?v=90fa0d18';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
 import { rankBoard, tiers, positionByRound, nudgeReport, draftLists, weeklyChanges, QB_TE, TARGET_ROUNDS, AVOID_FROM_ROUND, DART_FROM_ROUND, DARTS_PER_TEAM } from '../engines/preseason.js?v=e7c6fec1';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=21332ce6';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=7aec62cc';
 
 const MODEL_URL = './data/preseason_model.json';
 const INDEX_URL = './data/preseason/index.json';
@@ -20,7 +20,7 @@ const VIEWS = ['Overall', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
 const OVERALL_ROWS = 250;
 const POS_MAX_ADP = 250;     // display: position lists stop at ADP 250 (players past it are rarely drafted)     // display: the top 250 overall (about 20 rounds of a 12-team draft)
 const TIER_DEPTH = { Overall: 150, QB: 30, RB: 40, WR: 50, TE: 25 };   // tiers past these depths are noise (judgement)
-const POS_CLS = { QB: 'text-rose-700 dark:text-rose-300', RB: 'text-emerald-700 dark:text-emerald-300', WR: 'text-sky-700 dark:text-sky-300', TE: 'text-amber-700 dark:text-amber-300', K: 'text-violet-700 dark:text-violet-300', DST: 'text-slate-600 dark:text-slate-300' };
+const POS_CLS = POS_TEXT;
 const FLAG_NOTE = 'Describes the player (ideas from preseason guides). None of these showed an edge over ADP when backtested, so they don\'t move the ranking.';
 
 const getJson = async url => { const r = await fetch(url, { cache: 'no-cache' }); if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.json(); };

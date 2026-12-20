@@ -1,12 +1,10 @@
 // Cheat Sheet (owner, Dec 19): every position side by side, ranked by this league's projections, rest of season or one
 // week, with each player marked as yours (blue ✓), the compared team's or a free agent (green +), or another team's.
-import { h, ACC } from './dom.js?v=3d269eee';
+import { h, segBtn as btn, segGroup as group, teamSelect } from './dom.js?v=87b39916';
 import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=1bf526c3';
 import { cheatSheet, CHEAT_POS } from '../engines/cheatsheet.js?v=4cc0b5f1';
 
 const S = { mode: 'ros', week: null, vs: 'free', hide: false, pos: 'All' };
-const btn = (on, label, attrs = {}, pad = 'px-3') => h('button', { type: 'button', 'aria-pressed': String(on), class: `${pad} py-1 ${on ? ACC : 'bg-white dark:bg-slate-900'}`, ...attrs }, label);
-const group = (label, ...kids) => h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': label }, ...kids);
 const INJ = t => /^Doubtful/i.test(t) ? 'D' : /^Out/i.test(t) ? 'O' : /^IR/i.test(t) ? 'IR' : /^Sus/i.test(t) ? 'SUS' : /^PUP/i.test(t) ? 'PUP' : /^NFI/i.test(t) ? 'NFI' : t;
 const ROW = {
   mine: 'bg-sky-100 dark:bg-sky-900/40', vs: 'bg-emerald-100 dark:bg-emerald-900/40', free: 'bg-emerald-50 dark:bg-emerald-900/20', other: '', none: ''
@@ -36,12 +34,10 @@ export async function render(el) {
       kids.push(wk);
     }
     if (state) {
-      const me = h('select', { class: 'border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900 max-w-full', 'aria-label': 'Your team', 'data-mine': '1' },
-        state.teams.map(t => h('option', { value: t.teamId, selected: t.teamId === mine }, `✓ ${t.name}`)));
+      const me = teamSelect(state.teams, mine, { prefix: '✓ ', attrs: { 'data-mine': '1' } });
       me.addEventListener('change', () => { mine = me.value; setMyTeam(state, mine); if (S.vs === mine) S.vs = 'free'; draw(); });
-      const vs = h('select', { class: 'border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900 max-w-full', 'aria-label': 'Compare with', 'data-vs': '1' },
-        h('option', { value: 'free', selected: S.vs === 'free' }, '+ All available'),
-        ...state.teams.filter(t => t.teamId !== mine).map(t => h('option', { value: t.teamId, selected: t.teamId === S.vs }, `+ ${t.name}`)));
+      const vs = teamSelect(state.teams.filter(t => t.teamId !== mine), S.vs, { label: 'Compare with', prefix: '+ ', attrs: { 'data-vs': '1' },
+        extra: [h('option', { value: 'free', selected: S.vs === 'free' }, '+ All available')] });
       vs.addEventListener('change', () => { S.vs = vs.value; draw(); });
       const hide = h('label', { class: 'inline-flex items-center gap-1 text-sm' }, h('input', { type: 'checkbox', checked: S.hide, 'data-hide': '1', onchange: e => { S.hide = e.target.checked; draw(); } }), 'Hide others');
       kids.push(me, h('span', { class: 'text-sm text-slate-500' }, 'vs.'), vs, hide);

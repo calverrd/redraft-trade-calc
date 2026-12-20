@@ -33,3 +33,10 @@ The browser checks now run against the real styles (their hand-written CDN stand
 86+12, draft 37, stats 30 all pass. `tests/site/check_css.mjs` (6, in `checks.yml`): a fresh build matches the committed
 file (a new class in a view without a rebuild fails CI), dark mode by class, `sm:` variants and the site's orange are
 there, and neither page loads the CDN.
+
+## Shared controls (Dec 19, light)
+
+`views/dom.js` now has `segGroup` / `segBtn` (segmented buttons), `teamSelect` (team picker, always `max-w-full` so a
+long team name can't push a phone sideways) and `POS_TEXT` (position text colours). Used by the Cheat Sheet (buttons,
+both pickers), the League page and Waivers (team picker, which gain the phone guard), and Pre-Season (colours). Other
+tabs adopt them when next touched; tables stay per tab (each has its own mechanics). All suites pass unchanged.
