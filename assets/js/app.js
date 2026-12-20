@@ -10,6 +10,7 @@ import * as preseason from './views/preseason.js?v=4806da50';
 import { ACC } from './views/dom.js?v=3d269eee';
 import * as buysell from './views/buysell.js?v=dc07078b';
 import * as waivers from './views/waivers.js?v=c080e0bc';
+import * as cheatsheet from './views/cheatsheet.js?v=4d694e26';
 
 const TABS = {
   league: el => league.render(el),
@@ -20,6 +21,7 @@ const TABS = {
   keepers: el => keepers.render(el),
   buysell: el => buysell.render(el),
   waivers: el => waivers.render(el),
+  cheatsheet: el => cheatsheet.render(el),
   draft: el => draft.render(el),
   preseason: el => preseason.render(el)
 };
@@ -29,7 +31,7 @@ const TABS = {
 export const GROUPS = [
   { id: 'league', tabs: ['league'] },
   { id: 'trade', tabs: ['calc', 'chart', 'keepers', 'buysell'] },
-  { id: 'weekly', tabs: ['weekly', 'stats', 'waivers'] },
+  { id: 'weekly', tabs: ['weekly', 'stats', 'waivers', 'cheatsheet'] },
   { id: 'more', tabs: ['draft', 'preseason'] }
 ];
 const LAST = 'rtc_group_tab';

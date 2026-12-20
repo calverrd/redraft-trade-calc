@@ -4,6 +4,7 @@
 import { scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
 import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES } from '../../assets/js/engines/keeper.js';
+import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
 import { valueAdjustment, ADJ, marketFormat, buildValueTable, pointsWeight, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
 import { teamScoring, SPREAD_STAND_IN, standings, allPlay, playoffOdds, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
@@ -275,6 +276,32 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const pr = powerRankings(state, proj);
   ok(pr.rows.length === 10 && pr.playoffWeeks.join() === '15,16,17' && pr.rows.every(r => r.matrix.length === 3 && r.matrix.every(c => c.pts === null || Number.isFinite(c.pts))), 'power rankings with the weeks 15-17 matrix, numbers only');
   ok(pr.rows.every((r, i) => i === 0 || pr.rows[i - 1].perWeek >= r.perWeek), 'power rankings sorted by projected lineup points');
+}
+
+// ---------- Cheat Sheet ----------
+{
+  const tk = buildValueTable({ ros, values, names, settings, state, kdst: kdstJson() });
+  const mine = state.teams[0].teamId, other = state.teams[1].teamId;
+  const R = cheatSheet(tk, { mode: 'ros', mine }), all = CHEAT_POS.flatMap(p => R.byPos[p]);
+  ok(CHEAT_POS.every(p => R.byPos[p].length > 0 && R.byPos[p].length <= CHEAT_DEPTH[p]), 'cheat sheet: every position listed (QB RB WR TE K DST), capped', CHEAT_POS.map(p => R.byPos[p].length).join());
+  ok(CHEAT_POS.every(p => R.byPos[p].every((x, i, a) => x.rank === i + 1 && (!i || a[i - 1].pts >= x.pts) && x.pts > 0 && Number.isFinite(x.pts))), 'ranked by projected points, no NaN');
+  ok(all.every(x => x.pts === tk.proj.players[x.id].ros), 'ROS = the sum of the fantasy weeks left');
+  const own = id => state.teams.find(t => t.roster.includes(id) || t.ir.includes(id))?.teamId ?? null;
+  ok(all.every(x => x.status === (own(x.id) == null ? 'free' : own(x.id) === mine ? 'mine' : 'other')), 'status: yours / free agent / another team (IR counts as rostered)');
+  ok(all.some(x => x.status === 'mine') && all.some(x => x.status === 'free') && all.some(x => x.status === 'other'), 'all three kinds appear');
+  const w = tk.proj.weeks[tk.proj.weeks.length - 1], W = cheatSheet(tk, { mode: 'week', week: w, mine });
+  ok(W.week === w && CHEAT_POS.every(p => W.byPos[p].every(x => x.pts === tk.proj.players[x.id].weekly[w] && x.pts > 0)), `weekly: week ${w}'s projection, no one without a game`);
+  ok(cheatSheet(tk, { mode: 'week', week: 99, mine }).week === tk.proj.nextWeek, 'weekly: a week outside the season falls back to next week');
+  const V = cheatSheet(tk, { mode: 'ros', mine, vs: other }), vall = CHEAT_POS.flatMap(p => V.byPos[p]);
+  ok(vall.some(x => x.status === 'vs') && vall.filter(x => x.status === 'vs').every(x => own(x.id) === other), 'compare with a team: its players marked');
+  const H = cheatSheet(tk, { mode: 'ros', mine, hideOthers: true }), hall = CHEAT_POS.flatMap(p => H.byPos[p]);
+  ok(hall.length > 0 && hall.every(x => x.status === 'mine' || x.status === 'free'), 'hide others: only yours and free agents');
+  const HV = cheatSheet(tk, { mode: 'ros', mine, vs: other, hideOthers: true });
+  ok(CHEAT_POS.flatMap(p => HV.byPos[p]).every(x => x.status === 'mine' || x.status === 'vs'), 'hide others when comparing: yours and theirs');
+  const rFA = R.byPos.WR.find(x => x.status === 'free'), hFA = H.byPos.WR.find(x => x.id === rFA?.id);
+  ok(rFA && hFA && hFA.rank === rFA.rank, 'hidden rows keep the full ranking numbers');
+  const N = cheatSheet(tk, { mode: 'ros' });
+  ok(CHEAT_POS.flatMap(p => N.byPos[p]).every(x => x.status !== 'mine'), 'no team picked: nothing marked yours');
 }
 
 console.log(fails.length ? `FAILED:\n${fails.map(f => `  ${f}`).join('\n')}` : '');

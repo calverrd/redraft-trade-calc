@@ -32,7 +32,7 @@ const BASE = `http://127.0.0.1:${server.address().port}/`;
 let pass = 0; const fails = [];
 const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
 const sleeper = F.sleeperBodies(), espn = JSON.stringify(F.espnRaw());
-const TABS = ['league', 'calc', 'chart', 'weekly', 'stats', 'keepers', 'buysell', 'waivers', 'draft', 'preseason'];
+const TABS = ['league', 'calc', 'chart', 'weekly', 'stats', 'keepers', 'buysell', 'waivers', 'cheatsheet', 'draft', 'preseason'];
 
 const browser = await chromium.launch();
 for (const width of [1280, 390]) {
@@ -70,7 +70,7 @@ for (const width of [1280, 390]) {
     const onGroup = () => page.evaluate(() => [...document.querySelectorAll('#bar [aria-current="true"]')].map(a => a.dataset.group).join());
     ok(await page.evaluate(() => document.querySelectorAll('#bar .bar-item').length) === 4, `${width}: bottom bar has 4 sections`);
     await page.goto(`${BASE}#stats`); await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="stats"]')?.getAttribute('aria-current') === 'page');
-    ok(await onGroup() === 'weekly' && await shown() === 'weekly,stats,waivers', `${width}: on Stats: Weekly section open, header shows Weekly / Stats / Waivers`, `${await onGroup()} / ${await shown()}`);
+    ok(await onGroup() === 'weekly' && await shown() === 'weekly,stats,waivers,cheatsheet', `${width}: on Stats: Weekly section open, header shows Weekly / Stats / Waivers / Cheat Sheet`, `${await onGroup()} / ${await shown()}`);
     await page.goto(`${BASE}#chart`); await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="chart"]')?.getAttribute('aria-current') === 'page');
     ok(await onGroup() === 'trade' && await shown() === 'calc,chart,keepers,buysell', `${width}: on Trade Chart: Trades section, its four tabs`, await shown());
     await page.goto(`${BASE}#league`); await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="league"]')?.getAttribute('aria-current') === 'page');
@@ -296,6 +296,31 @@ for (const width of [1280, 390]) {
   ok(await page.isVisible('section[aria-label="K streamers"]') && (await page.textContent('#view')).includes('Role Forecaster stashes'), `${width}: streamers and stashes`);
   ok(await page.locator('section[aria-label="K streamers"] li').count() > 0 && await page.locator('section[aria-label="DST streamers"] li').count() > 0, `${width}: K and DST streamers filled (Schedule Edge)`);
   await noNaN('waivers'); await noSide('waivers');
+
+  // Cheat Sheet: every position, availability marks, ROS / Weekly toggle, hide others
+  await page.goto(`${BASE}#cheatsheet`);
+  await page.waitForSelector('[data-col="QB"] [data-player]');
+  ok((await page.locator('[data-col]').evaluateAll(c => c.map(x => x.dataset.col))).join() === 'QB,RB,WR,TE,K,DST', `${width}: Cheat Sheet has every position`);
+  const stc = await page.locator('#view [data-status]').evaluateAll(l => l.map(x => x.dataset.status));
+  ok(['mine', 'free', 'other'].every(k => stc.includes(k)), `${width}: yours, free agents and other teams marked`);
+  const stc2 = JSON.parse(await page.evaluate(() => localStorage.getItem('rtc_league_state')));
+  const freeIds = await page.locator('#view [data-status="free"]').evaluateAll(l => l.map(x => x.dataset.player));
+  const taken = new Set(stc2.teams.flatMap(t => [...t.roster, ...t.ir]));
+  ok(freeIds.length > 0 && freeIds.every(id => !taken.has(id)), `${width}: a player marked available is on no roster or IR`);
+  await page.click('[data-mode="week"]');
+  await page.waitForSelector('select[data-week]');
+  ok(await page.locator('[data-col="RB"] [data-player]').count() > 0 && (await page.textContent('#view')).includes('Players without a game that week'), `${width}: Weekly rankings with a week picker`);
+  await page.check('[data-hide]');
+  const st3 = await page.locator('#view [data-status]').evaluateAll(l => l.map(x => x.dataset.status));
+  ok(st3.length > 0 && st3.every(k => k === 'mine' || k === 'free'), `${width}: Hide others leaves yours and the available ones`);
+  await page.selectOption('select[data-vs]', { index: 1 });
+  const st4 = await page.locator('#view [data-status]').evaluateAll(l => l.map(x => x.dataset.status));
+  ok(st4.length > 0 && st4.every(k => k === 'mine' || k === 'vs') && st4.includes('vs'), `${width}: compare with a team`);
+  await page.uncheck('[data-hide]'); await page.selectOption('select[data-vs]', 'free'); await page.click('[data-mode="ros"]');
+  await page.click('[data-pos="K"]');
+  ok((await page.locator('[data-col]').count()) === 1 && await page.locator('[data-col="K"] [data-player]').count() > 0, `${width}: one position at a time (K filled)`);
+  await page.click('[data-pos="All"]');
+  await noNaN('cheatsheet'); await noSide('cheatsheet');
 
   await page.goto(`${BASE}#league`);
   await page.waitForSelector('#view h3:text-is("League synced")');
