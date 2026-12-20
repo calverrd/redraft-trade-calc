@@ -1,8 +1,8 @@
 // Trade Chart: every player's blended redraft value for the synced league (or default 12-team PPR settings), tiered,
 // with overall and position rank, 30-day market trend and rest-of-season points per game.
 import { h, ACC } from './dom.js?v=3d269eee';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=5003ad08';
-import { tiers } from '../engines/trade.js?v=e32b4080';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=75f9eb0c';
+import { tiers } from '../engines/trade.js?v=f122e380';
 
 const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
 const PAGE = 150;

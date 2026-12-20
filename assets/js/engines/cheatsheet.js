@@ -28,10 +28,12 @@ export function cheatSheet(table, { mode = 'ros', week = null, mine = null, vs =
     const rows = table.rows.filter(r => r.pos === pos && proj.players[r.id]).map(r => {
       const p = proj.players[r.id];
       const pts = mode === 'week' ? (w == null ? 0 : p.weekly[w] || 0) : p.ros || 0;
-      const games = plays.get(p.nflTeam);
-      const byeWeek = p.nflTeam && games ? weeks.find(x => !games.has(x)) ?? null : null;
+      // the schedule's byes when the projections carry them (a game already played this week isn't a bye); else a
+      // week no projected player on his team scores
+      const games = plays.get(p.nflTeam), sb = proj.byes?.[p.nflTeam];
+      const byeWeek = sb ? weeks.find(x => sb.includes(x)) ?? null : p.nflTeam && games ? weeks.find(x => !games.has(x)) ?? null : null;
       const status = !synced ? 'none' : r.owner == null ? 'free' : r.owner === mine ? 'mine' : r.owner === vs ? 'vs' : 'other';
-      return { id: r.id, name: r.name, nflTeam: r.nflTeam, pts, status, owner: r.owner, bye: mode === 'week' ? null : byeWeek };
+      return { id: r.id, name: r.name, nflTeam: r.nflTeam, pts, status, owner: r.owner, bye: mode === 'week' ? null : byeWeek, injury: p.injury || null };
     }).filter(x => x.pts > 0)   // weekly: players on a bye or out that week aren't ranked
       .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name)).slice(0, CHEAT_DEPTH[pos]);
     rows.forEach((x, i) => { x.rank = i + 1; });

@@ -3,9 +3,9 @@
 // league or the data changes. Views read league data only from the saved LeagueState.
 import { loadIndex } from './adapters/players.js?v=4a849f44';
 import { load } from './state/leagueState.js?v=8a835a73';
-import { buildValueTable } from './engines/trade.js?v=e32b4080';
-import { DEFAULT_SETTINGS } from './engines/vorp.js?v=eac972b8';
-import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL } from './config.js?v=33144484';
+import { buildValueTable } from './engines/trade.js?v=f122e380';
+import { DEFAULT_SETTINGS } from './engines/vorp.js?v=9341290c';
+import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, DEPTH_URL, DEPTH_CHART_URL } from './config.js?v=8dab53fa';
 
 const cache = {};
 function once(key, f) { return (cache[key] ||= f().catch(e => { delete cache[key]; throw e; })); }
@@ -21,15 +21,16 @@ export const getUsage = () => optional('usage', USAGE_URL);
 
 /** {state|null, settings, table, ros, values, index}. */
 export async function getModel() {
-  const [index, ros, values, kdst] = await Promise.all([playersIndex(), optional('ros', ROS_URL), optional('values', VALUES_URL), optional('kdst', KDST_URL)]);
+  const [index, ros, values, kdst, week, depth, chart] = await Promise.all([playersIndex(), optional('ros', ROS_URL), optional('values', VALUES_URL), optional('kdst', KDST_URL),
+    optional('week', WEEK_PROJ_URL), optional('depth', DEPTH_URL), optional('chart', DEPTH_CHART_URL)]);
   const state = load()?.state || null;
   const settings = state?.settings || DEFAULT_SETTINGS;
-  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}`;
+  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}|${week?.built || '-'}|${depth?.updatedAt || '-'}|${chart?.updatedAt || '-'}`;
   if (key !== tableKey) {
-    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst });
+    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst, news: { week, depth, chart } });
     tableKey = key;
   }
-  return { state, settings, table: tableVal, ros, values, index, kdst };
+  return { state, settings, table: tableVal, ros, values, index, kdst, depth };
 }
 
 /** "Your team", remembered per league on this device (not league data, not a credential). */

@@ -1,12 +1,13 @@
 // Cheat Sheet (owner, Dec 19): every position side by side, ranked by this league's projections, rest of season or one
 // week, with each player marked as yours (blue ✓), the compared team's or a free agent (green +), or another team's.
 import { h, ACC } from './dom.js?v=3d269eee';
-import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=5003ad08';
-import { cheatSheet, CHEAT_POS } from '../engines/cheatsheet.js?v=871ba9e5';
+import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=75f9eb0c';
+import { cheatSheet, CHEAT_POS } from '../engines/cheatsheet.js?v=4cc0b5f1';
 
 const S = { mode: 'ros', week: null, vs: 'free', hide: false, pos: 'All' };
 const btn = (on, label, attrs = {}, pad = 'px-3') => h('button', { type: 'button', 'aria-pressed': String(on), class: `${pad} py-1 ${on ? ACC : 'bg-white dark:bg-slate-900'}`, ...attrs }, label);
 const group = (label, ...kids) => h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': label }, ...kids);
+const INJ = t => /^Doubtful/i.test(t) ? 'D' : /^Out/i.test(t) ? 'O' : /^IR/i.test(t) ? 'IR' : /^Sus/i.test(t) ? 'SUS' : /^PUP/i.test(t) ? 'PUP' : /^NFI/i.test(t) ? 'NFI' : t;
 const ROW = {
   mine: 'bg-sky-100 dark:bg-sky-900/40', vs: 'bg-emerald-100 dark:bg-emerald-900/40', free: 'bg-emerald-50 dark:bg-emerald-900/20', other: '', none: ''
 };
@@ -62,6 +63,7 @@ export async function render(el) {
         },
           h('span', { class: 'w-7 text-right tabular-nums text-slate-500' }, `${x.rank}.`),
           h('span', { class: 'flex-1 min-w-0 truncate' }, h('span', { class: 'font-medium' }, x.name), ' ',
+            ...(x.injury ? [h('span', { class: 'text-[10px] font-semibold text-red-600 dark:text-red-400', 'data-injury': x.injury, title: x.injury }, INJ(x.injury)), ' '] : []),
             h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${x.nflTeam || 'FA'}${S.mode === 'ros' && x.bye ? ` · bye ${x.bye}` : ''}`)),
           h('span', { class: 'tabular-nums text-xs text-slate-500 dark:text-slate-400' }, fmt(x.pts, 1)),
           h('span', { class: 'w-5 text-center', 'aria-label': { mine: 'your team', vs: 'compared team', free: 'free agent', other: 'on another team', none: '' }[x.status] },
@@ -70,7 +72,7 @@ export async function render(el) {
     };
     const note = S.mode === 'ros'
       ? `Rest of season: projected points in this league's scoring for ${sheet.weeks.length === 1 ? `week ${sheet.weeks[0]}` : `weeks ${sheet.weeks[0]}-${sheet.weeks[sheet.weeks.length - 1]}`} (the fantasy weeks left), so a bye or an injury counts against a player.`
-      : `Week ${sheet.week}: projected points in this league's scoring. Players without a game that week aren't listed.`;
+      : `Week ${sheet.week}: projected points in this league's scoring${sheet.week === table.proj.nextWeek && table.proj.weekModel ? ', from the weekly matchup model (usage, Vegas line, opponent, teammates out)' : ' (rest-of-season rate; the matchup model covers next week only)'}. Out / IR players score 0, Doubtful a quarter. Players without a game that week aren't listed.`;
     body.replaceChildren(controls(sheet.week),
       ...(state ? [] : [h('p', { class: 'text-sm text-amber-700 dark:text-amber-300 mb-2', 'data-cheat-nosync': '1' }, 'Default scoring. Sync a league on the League tab to see who\'s yours and who\'s available.')]),
       h('div', { class: `grid gap-4 ${show.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6' : ''}` }, ...show.map(col)),

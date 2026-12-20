@@ -1,7 +1,7 @@
 // Phase 2 gate, offline, on made-up data: node tests/engines/check_phase2.mjs
 // Keeper pick-shift math, VORP replacement baselines (FLEX / SF eligibility splits, 1.5 TE premium), the value
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
-import { scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
+import { injuryTag, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
 import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES } from '../../assets/js/engines/keeper.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
@@ -276,6 +276,31 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const pr = powerRankings(state, proj);
   ok(pr.rows.length === 10 && pr.playoffWeeks.join() === '15,16,17' && pr.rows.every(r => r.matrix.length === 3 && r.matrix.every(c => c.pts === null || Number.isFinite(c.pts))), 'power rankings with the weeks 15-17 matrix, numbers only');
   ok(pr.rows.every((r, i) => i === 0 || pr.rows[i - 1].perWeek >= r.perWeek), 'power rankings sorted by projected lineup points');
+}
+
+// ---------- next week: matchup model, injury tags, QB1 (Dec 19) ----------
+{
+  const base = buildProjections({ ros, settings, state }), w0 = base.weeks[0];
+  const ids = Object.keys(base.players).filter(id => base.players[id].source === 'ros' && base.players[id].weekly[w0] > 0);
+  const qb = ids.find(id => base.players[id].pos === 'QB'), wr = ids.find(id => base.players[id].pos === 'WR'), rb = ids.find(id => base.players[id].pos === 'RB'), te = ids.find(id => base.players[id].pos === 'TE');
+  const line = id => Object.fromEntries(ros.stats.map((s, i) => [s, ros.players[id].pg[i] || 0]));
+  const PPR = { pass_yd: 0.04, pass_td: 4, pass_int: -2, pass_2pt: 2, rush_yd: 0.1, rush_td: 6, rush_2pt: 2, rec: 1, rec_yd: 0.1, rec_td: 6, rec_2pt: 2, fum_lost: -2 };
+  const week = { season: ros.season, week: w0, p: { [wr]: [20.0], [qb]: [18.0, 21.0] }, late_out: [te] };
+  const depth = { inj: { [rb]: ['Doubtful', 'Ankle', ''] }, out: {} };
+  const chart = { teams: { XX: [[qb, 'Q', 'QB', 1, '', 'g']] } };
+  const P = buildProjections({ ros, settings, state, news: { week, depth, chart } });
+  const wrLeague = 20 * base.players[wr].perGame / scoreLine(line(wr), 'WR', PPR);
+  ok(P.weekModel && Math.abs(P.players[wr].weekly[w0] - wrLeague) < 1e-9 && P.players[wr].next === 'week-model', 'next week = the matchup model rescaled to league scoring', `${P.players[wr].weekly[w0]} vs ${wrLeague}`);
+  const six = (settings.scoring.pass_td ?? 4) >= 6, qbWant = six ? 21 * base.players[qb].perGame / scoreLine(line(qb), 'QB', { ...PPR, pass_td: 6 }) : 18 * base.players[qb].perGame / scoreLine(line(qb), 'QB', PPR);
+  ok(Math.abs(P.players[qb].weekly[w0] - qbWant) < 1e-9, `QB: the ${six ? '6' : '4'}-point passing TD projection`);
+  ok(P.players[te].weekly[w0] === 0 && P.players[te].next === 'out', 'listed out late: 0 next week');
+  ok(Math.abs(P.players[rb].weekly[w0] - 0.25 * base.players[rb].weekly[w0]) < 1e-9 && P.players[rb].injury === 'Doubtful', 'Doubtful: a quarter of his projection');
+  ok(P.players[qb].avail === Math.max(base.players[qb].avail, 0.9) && (base.weeks.length < 2 || P.players[qb].weekly[base.weeks[1]] >= base.players[qb].weekly[base.weeks[1]]), 'healthy QB1: plays at least 90% of the later weeks');
+  const O = buildProjections({ ros, settings, state, news: { depth: { inj: { [wr]: ['Out', 'Knee', ''] }, out: {} } } });
+  ok(O.players[wr].weekly[w0] === 0 && (base.weeks.length < 2 || O.players[wr].weekly[base.weeks[1]] === base.players[wr].weekly[base.weeks[1]]) && injuryTag({ depth: { inj: { [wr]: ['Out'] } } }, wr) === 'Out', 'Out: 0 next week, later weeks unchanged');
+  const S = buildProjections({ ros, settings, state, news: { week: { ...week, week: w0 + 1 } } });
+  ok(!S.weekModel && S.players[wr].weekly[w0] === base.players[wr].weekly[w0], 'a matchup file for another week is not used');
+  ok(Object.values(P.players).every(p => Object.values(p.weekly).every(Number.isFinite) && Math.abs(p.ros - Object.values(p.weekly).reduce((a, b) => a + b, 0)) < 1e-9), 'every week finite; ROS = sum of the weeks');
 }
 
 // ---------- Cheat Sheet ----------

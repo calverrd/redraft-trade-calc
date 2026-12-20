@@ -103,21 +103,54 @@ export function kdstStats(state) {
  *   weekly = expected points in each remaining fantasy week (0 on a bye)
  *   ros    = the sum of weekly
  */
-export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null }) {
+// Dec 19 (owner: an Out QB was a streamer; a QB who'd taken over the job was projected for 2 points):
+// - next week = the weekly matchup model (data/proj.json, scripts/proj/build_proj.py: usage, Vegas, opponent, teammates
+//   out; PPR, and 6-point passing TDs for QBs), rescaled to this league's scoring by the player's ROS stat line
+//   (league points / PPR points per game). Its backtest miss, 4.81 PPR points a player-week on 2026 Weeks 1-12, beat
+//   a flat season rate. Only when the file is for that week.
+// - injury tags (data/depth.json): Out, IR, PUP, NFI or suspended = no points next week; Doubtful = a quarter
+//   (judgement: Doubtful players seldom play). Later weeks keep the ROS model's chance of playing.
+// - a healthy QB1 on the depth chart (data/depth-chart.json) plays at least 90% of the weeks after next (judgement: the
+//   availability model reads past snaps, so a new starter looked like a backup).
+const OUT_TAG = /^(Out|IR|PUP|NFI|Sus)/i, DOUBTFUL_SHARE = 0.25, QB1_AVAIL = 0.9;
+const PPR_SCORING = { pass_yd: 0.04, pass_td: 4, pass_int: -2, pass_2pt: 2, rush_yd: 0.1, rush_td: 6, rush_2pt: 2, rec: 1, rec_yd: 0.1, rec_td: 6, rec_2pt: 2, fum_lost: -2 };
+export function injuryTag(news, id) { return news?.depth?.inj?.[id]?.[0] || news?.depth?.out?.[id] || null; }
+function qb1Set(chart) {
+  const out = new Set();
+  for (const rows of Object.values(chart?.teams || {})) {
+    const qb = rows.filter(r => r[2] === 'QB' && !OUT_TAG.test(r[4] || '')).sort((a, b) => a[3] - b[3])[0];
+    if (qb) out.add(String(qb[0]));
+  }
+  return out;
+}
+export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null, news = null }) {
   const fw = fantasyWeeks(settings);
   const inSeason = ros && (!state || state.season === ros.season);
   const asof = inSeason ? ros.asofWeek : (state?.currentWeek || 0);
   const weeks = [];
   for (let w = asof + 1; w <= fw.end; w++) weeks.push(w);
   const players = {}, teamGames = {};
+  const w0 = weeks[0], wk = news?.week;
+  const weekModel = inSeason && wk && wk.p && Number(wk.season) === Number(ros.season) && Number(wk.week) === w0;
+  const lateOut = new Set((weekModel && wk.late_out) || []), qb1 = qb1Set(news?.chart);
+  const qb6 = (settings.scoring?.pass_td ?? 4) >= 6;
   if (inSeason) {
     for (const [id, p] of Object.entries(ros.players)) {
       const line = Object.fromEntries(ros.stats.map((s, i) => [s, p.pg[i] || 0]));
       const perGame = scoreLine(line, p.pos, settings.scoring);
       const g = new Set(p.games || []);
       (teamGames[p.team] ||= g);
-      const weekly = Object.fromEntries(weeks.map(w => [w, g.has(w) ? perGame * p.avail : 0]));
-      players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail: p.avail, ppg: perGame * p.avail, weekly, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros' };
+      const tag = injuryTag(news, id);
+      const avail = p.pos === 'QB' && qb1.has(id) && !tag ? Math.max(p.avail, QB1_AVAIL) : p.avail;
+      const weekly = Object.fromEntries(weeks.map(w => [w, g.has(w) ? perGame * avail : 0]));
+      let next = 'ros';
+      if (w0 != null && g.has(w0)) {
+        const v = weekModel ? wk.p[id] : null, ppr = scoreLine(line, p.pos, PPR_SCORING);
+        if (v && ppr > 0) { weekly[w0] = (p.pos === 'QB' && qb6 && v[1] != null ? v[1] * perGame / scoreLine(line, p.pos, { ...PPR_SCORING, pass_td: 6 }) : v[0] * perGame / ppr); next = 'week-model'; }
+        if (lateOut.has(id) || (tag && OUT_TAG.test(tag))) { weekly[w0] = 0; next = 'out'; }
+        else if (tag && /^Doubtful/i.test(tag)) { weekly[w0] *= DOUBTFUL_SHARE; next = 'doubtful'; }
+      }
+      players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail, ppg: perGame * avail, weekly, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, injury: tag };
     }
   }
   const kdstOk = kdst && kdst.teams && kdst.season === (state?.season ?? ros?.season) && inSeason;
@@ -149,7 +182,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
   // who've been started have data, so the usual "best player left over" would sit far below the waiver wire). With
   // every team projected, the usual replacement level works and no override is needed.
   const kdstReplacement = kdstOk ? {} : Object.fromEntries(Object.entries(kd.posAvg).map(([pos, a]) => [pos, a * weeks.length]));
-  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, inSeason: !!inSeason, kdstReplacement, kdst: !!kdstOk, unprojected: ros ? unprojectedKeys(settings.scoring, ros.stats) : [] };
+  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, byes: inSeason ? ros.byes || null : null, weekModel: !!weekModel, inSeason: !!inSeason, kdstReplacement, kdst: !!kdstOk, unprojected: ros ? unprojectedKeys(settings.scoring, ros.stats) : [] };
 }
 
 /**

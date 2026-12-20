@@ -111,8 +111,22 @@ def main() -> int:
             c = coef["stat_stack"][pos][s]
             p.loc[m, f"f_{s}"] = np.clip(p.loc[m, f"c_{s}"] * c[0] + p.loc[m, f"std_{s}"] * c[1] + c[2], 0, None)
 
-    rem = tg[(tg.season == season) & (tg.week > k) & (tg.week <= LAST_REG_WEEK)]
-    team_weeks = {t: sorted(int(w) for w in g.week) for t, g in rem.groupby("team")}
+    # (Dec 19, owner: an Out QB showed as next week's streamer) mid-week, the stats already hold the week's Thursday /
+    # Saturday games, so "through week k" skipped the rest of week k. The projected weeks start after the last week
+    # whose games are all final, and each team's remaining games are the ones not yet played.
+    reg = games[(games.season == season) & (games.game_type == "REG")]
+    done = [int(w) for w, g in reg.groupby("week") if g.home_score.notna().all()]
+    asof = max([w for w in done if w <= k], default=k)
+    left = reg[reg.home_score.isna() & (reg.week > asof) & (reg.week <= LAST_REG_WEEK)]
+    team_weeks = {}
+    for r in left.itertuples():
+        for t in (r.home_team, r.away_team): team_weeks.setdefault(t, set()).add(int(r.week))
+    team_weeks = {t: sorted(w) for t, w in team_weeks.items()}
+    # byes: a projected week with no game on a team's schedule at all (a game already played isn't a bye)
+    sched = {}
+    for r in reg[(reg.week > asof) & (reg.week <= LAST_REG_WEEK)].itertuples():
+        for t in (r.home_team, r.away_team): sched.setdefault(t, set()).add(int(r.week))
+    byes = {t: [w for w in range(asof + 1, LAST_REG_WEEK + 1) if w not in ws] for t, ws in sched.items()}
     bucket = str(min(max(k, 4), 14) // 2 * 2)                       # nearest graded cutoff (4, 6, ..., 14)
     out_p, unmatched = {}, 0
     for _, r in p.iterrows():
@@ -124,7 +138,7 @@ def main() -> int:
         out_p[sid] = {"pos": r.position, "team": r.team, "avail": round(float(r.avail), 3),
                       "pg": [round(float(r[f"f_{s}"]), 3) for s in STATS],
                       "games": team_weeks.get(r.team, []), "range": q}
-    doc = {"updated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "season": season, "asofWeek": k,
+    doc = {"updated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "season": season, "asofWeek": asof, "statsThroughWeek": k, "byes": byes,
            "throughWeek": LAST_REG_WEEK, "stats": STATS, "provisional": PROVISIONAL,
            "model": "ROS lab run 3 (scripts/backtests/ros_lab)", "count": len(out_p), "players": out_p,
            "notes": "pg = projected stats per game played; expected points per remaining team game = score(pg) x avail; "

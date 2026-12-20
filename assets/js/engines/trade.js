@@ -4,7 +4,7 @@
 // the league's own scoring and slots). VORP is put on FantasyCalc's scale first: it's multiplied so the players above
 // replacement add up to the same total as the same number of FantasyCalc's top players.
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
-import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=eac972b8';
+import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=9341290c';
 import { rosLineupPoints } from './lineup.js?v=ccfdee7c';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND } from './keeper.js?v=0dded8ed';
 
@@ -46,8 +46,8 @@ export function marketFormat(settings) {
  * (id -> {name, pos, nflTeam}), settings, state (optional; gives K/DST from league starts and roster owners).
  * Every value is a finite number: a player with neither a market value nor a projection isn't in the table.
  */
-export function buildValueTable({ ros, values, names = () => null, settings, state = null, kdst = null }) {
-  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '', kdst });
+export function buildValueTable({ ros, values, names = () => null, settings, state = null, kdst = null, news = null }) {
+  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '', kdst, news });
   const v = computeVorp(proj, settings);
   const fmt = marketFormat(settings);
   const market = new Map();
