@@ -101,7 +101,7 @@ backtests above are the evidence.
 ## Checks
 
 Phase 1 146, Phase 2 149, Phase 3 53, Phase 4 63, Keepers 54, Pre-Season engine 69, shell 242, Stats 30, draft 37, Pre-Season
-page 98, stamps 7, styles 6, new builder tests 61, defense builder 11, syntax and the other Python suites pass. The Pre-Season
+page 98, stamps 7, styles 6, new builder tests 63, defense builder 11, syntax and the other Python suites pass. The Pre-Season
 page test had started failing by itself (it assumed the changes tracker was under a week old); it now uses its own
 snapshot. Opened with the owner's real Sleeper league: League, Cheat Sheet, Waivers, Buy & Sell and Trade Chart, no errors.
 
@@ -113,3 +113,12 @@ snapshot. Opened with the owner's real Sleeper league: League, Cheat Sheet, Waiv
 | Medium: `teamScoring` can return `NaN` for a team with no games | Not so: this file's `mean()` returns 0 for an empty list, so such a team already got the league average. Written as a plain sum anyway, with a test |
 | Low: `load_tags()` skips `depth.json`'s `out`; strip `.0` from ids | Added both. No effect today: all 196 players in `out` are in `inj`, and no id ends in `.0` |
 | Low: if one of two weeks fails, `build_sleeper_week.py` drops it; `week-refresh.yml` has no guard | Right. The last build's numbers for that week are kept (same season only), with a warning in the run; the workflow skips when there is no projections file |
+
+## Follow-up (Dec 21): the same data now gives the same projections
+
+Two builds from the same data gave wide receivers different chances of playing (230 of 243 moved, by up to 7 points).
+Cause: past 10,000 training rows scikit-learn starts holding out a random tenth of them to decide when to stop training;
+only WR had that many (12,018), and RB would have joined in about three seasons. Fix: `early_stopping=False` in
+`ros_lab.py`, so every row is always used, as at the other positions. Accuracy is unchanged (WR availability error,
+2019-2026: 0.2932 fixed, 0.2933 average of six random runs), and it is how the model was graded in every season but 2025
+and 2026, so the weights stay. Checked: three builds from the same data are identical.

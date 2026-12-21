@@ -41,6 +41,16 @@ for m in C:
             ok(tot == sorted(tot, reverse=True), f"{m} {p}: a better consensus rank gives more points")
 ok(RB.flags("Questionable") == (0, 0, 1) and RB.flags("PUP") == (1, 0, 0) and RB.flags("Doubtful") == (0, 1, 0) and RB.flags(None) == (0, 0, 0), "injury tags")
 
+# ---- the same data gives the same model, past scikit-learn's 10,000-row switch to a random holdout
+from sklearn.ensemble import HistGradientBoostingRegressor  # noqa: E402
+rng = np.random.default_rng(0)
+Xr = rng.normal(size=(10500, 4))
+yr = Xr[:, 0] + rng.normal(size=10500)
+two = [HistGradientBoostingRegressor(max_iter=20, **B.L.HGB).fit(Xr, yr).predict(Xr[:200]) for _ in range(2)]
+ok(np.array_equal(*two), "two fits on over 10,000 rows are identical")
+lab = open(os.path.join(ROOT, "scripts/backtests/ros_lab/ros_lab.py")).read()
+ok(lab.count("HistGradientBoostingRegressor(") == lab.count("**HGB)") == 2, "every boosting model in the lab uses those settings")
+
 # ---- mid-week: Thursday's teams have played Week 15, the others haven't (or are on a bye)
 reg = pd.DataFrame([(14, "2026-12-13", "KC", "NE", 20), (14, "2026-12-13", "SF", "LAC", 20), (15, "2026-12-17", "SF", "LAC", 24),
                     (15, "2026-12-21", "KC", "NE", np.nan), (13, "2026-12-06", "DAL", "NYG", 10), (16, "2026-12-27", "DAL", "NYG", np.nan)],

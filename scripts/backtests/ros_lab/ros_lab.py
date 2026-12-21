@@ -181,6 +181,13 @@ def feats(f):
     return X.fillna(0.0)
 
 
+# early_stopping=False (Dec 21, 2026): left on "auto", scikit-learn holds out a random tenth of the rows once there are over
+# 10,000, so the same data gave a different model every run. Only WR had reached that (12,018 rows): receivers' chance of
+# playing moved by up to 7 points between two builds. Always training on every row is as accurate (WR availability error
+# 0.2932 against 0.2933 with the random holdout, 2019-2026) and repeats exactly.
+HGB = dict(learning_rate=0.05, min_samples_leaf=40, early_stopping=False)
+
+
 def fit_models(train, variant):
     """Per position: one model per stat (per-game rate over the rest of the season) + availability."""
     models = {}
@@ -193,13 +200,13 @@ def fit_models(train, variant):
             y = t.loc[played, f"y_{s}"].values
             w = t.loc[played, "ros_games"].values
             if variant.get("hgb"):
-                r = HistGradientBoostingRegressor(max_iter=200, learning_rate=0.05, min_samples_leaf=40)
+                r = HistGradientBoostingRegressor(max_iter=200, **HGB)
                 r.fit(X[played], y, sample_weight=w)
             else:
                 r = make_pipeline(StandardScaler(), RidgeCV(alphas=np.logspace(-2, 3, 12)))
                 r.fit(X[played], y, ridgecv__sample_weight=w)
             m[s] = r
-        a = HistGradientBoostingRegressor(max_iter=150, learning_rate=0.05, min_samples_leaf=40)
+        a = HistGradientBoostingRegressor(max_iter=150, **HGB)
         a.fit(X, (t.ros_games / t.ros_team_games).clip(0, 1))
         m["_avail"] = a
         models[pos] = m
