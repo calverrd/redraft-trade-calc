@@ -1,7 +1,7 @@
 // Phase 2 gate, offline, on made-up data: node tests/engines/check_phase2.mjs
 // Keeper pick-shift math, VORP replacement baselines (FLEX / SF eligibility splits, 1.5 TE premium), the value
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
-import { injuryTag, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
+import { injuryTag, staleTag, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
 import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES } from '../../assets/js/engines/keeper.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
@@ -262,6 +262,8 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(Object.values(sos).every(s => s.games === 1 && Number.isFinite(s.oppAvg)), 'remaining SOS: one opponent each, a number');
   const t0 = sc[state.teams[0].teamId], lgAvg = playedRows(state).reduce((a, r) => a + r.points, 0) / playedRows(state).length;
   ok(near(t0.mean, (t0.avg * t0.games + lgAvg * MEAN_PULL_GAMES) / (t0.games + MEAN_PULL_GAMES), 1e-9) && near(t0.meanSd, t0.sd / Math.sqrt(t0.games + MEAN_PULL_GAMES), 1e-9), 'team averages are pulled toward the league by 4 games, with their uncertainty');
+  const zero = teamScoring({ ...state, matchups: state.matchups.filter(m => m.teamId !== state.teams[0].teamId) })[state.teams[0].teamId];
+  ok(zero.games === 0 && zero.mean === zero.avg && Number.isFinite(zero.mean) && zero.meanSd > 0, 'a team with no games yet: the league average, not NaN');
   const o = playoffOdds(state, { sims: 2000 });
   const sumP = Object.values(o.odds).reduce((a, x) => a + x.playoff, 0), sumB = Object.values(o.odds).reduce((a, x) => a + x.bye, 0);
   ok(near(sumP, 6, 1e-9) && near(sumB, 2, 1e-9), 'playoff odds add up to 6 spots and 2 byes');
@@ -325,9 +327,14 @@ const table = buildValueTable({ ros, values, names, settings, state });
   // tags left over from a game already played (found Dec 21: Sunday's inactives were 0 for the next week on Monday)
   const rl = { ...ros, lastGame: { [ros.players[wr].team]: '2026-12-20' } };
   const tagged = (when, tag) => buildProjections({ ros: rl, settings, state, news: { week: wkb, sleeper, depth: { updatedAt: when, inj: { [wr]: [tag, 'Knee', ''] }, out: {} } } }).players[wr];
-  const mon = tagged('2026-12-21T10:00:00Z', 'Out'), wed = tagged('2026-12-23T10:00:00Z', 'Out');
+  const mon = tagged('2026-12-21T10:00:00Z', 'Out'), wed = tagged('2026-12-23T10:00:00Z', 'Out'), thu = tagged('2026-12-24T10:00:00Z', 'Out');
   ok(mon.weekly[w0] === B.players[wr].weekly[w0] && mon.injury === null && mon.lastWeekTag === 'Out', "Monday after a Sunday game: Sunday's Out tag doesn't count for next week");
-  ok(wed.weekly[w0] === 0 && wed.injury === 'Out', 'Wednesday: the same tag counts');
+  ok(wed.injury === null && thu.weekly[w0] === 0 && thu.injury === 'Out', "Wednesday morning (before the practice reports) it still doesn't; Thursday it does");
+  const st = (when, last) => staleTag('Out', when, last), wk16 = ['2026-12-18', '2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23'];
+  ok(wk16.every(x => st(x, '2026-12-17')) && !st('2026-12-24', '2026-12-17'), 'a Thursday-night Out tag stays stale through the weekend to Wednesday');
+  ok(['2026-12-17', '2026-12-19', '2026-12-20', '2026-12-21', '2026-12-22'].every(g => st('2026-12-23', g) && !st('2026-12-24', g)), 'every team in a week turns over on the same Thursday');
+  ok(st('2026-12-24', '2026-12-23') && !st('2026-12-31', '2026-12-23'), 'a Wednesday game waits for the next Thursday');
+  ok(!staleTag('IR', '2026-12-18', '2026-12-17') && !staleTag('Out', '2026-12-18', undefined), 'IR is never stale; no game date: the tag counts');
   ok(tagged('2026-12-21T10:00:00Z', 'IR').weekly[w0] === B.players[wr].weekly[w0], 'on IR but Sleeper has him back: the projection stands');
   const irOut = buildProjections({ ros: rl, settings, state, news: { week: wkb, depth: { updatedAt: '2026-12-21T10:00:00Z', inj: { [wr]: ['IR', '', ''] }, out: {} } } }).players[wr];
   ok(irOut.weekly[w0] === 0 && irOut.injury === 'IR', 'on IR with no word from Sleeper: 0, however recent his last game');

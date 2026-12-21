@@ -1,7 +1,7 @@
 // League page math (CLAUDE.md §4 #league): standings, all-play, Monte Carlo playoff odds, remaining strength of
 // schedule, power rankings and the playoff-weeks matrix. A week counts as played once the league's current week is
 // past it (the current week's games may still be going).
-import { fantasyWeeks } from './vorp.js?v=48de5940';
+import { fantasyWeeks } from './vorp.js?v=d3f648d4';
 import { optimalLineup } from './lineup.js?v=ccfdee7c';
 
 export const playedRows = state => {
@@ -69,7 +69,7 @@ export function teamScoring(state) {
   const spread = cnt > n + 10 ? Math.sqrt(ss / (cnt - n)) : SPREAD_STAND_IN;
   return Object.fromEntries(state.teams.map(t => {
     const p = pts[t.teamId] || [];
-    return [t.teamId, { avg: p.length ? mean(p) : lm, mean: (mean(p) * p.length + lm * MEAN_PULL_GAMES) / (p.length + MEAN_PULL_GAMES), meanSd: spread / Math.sqrt(p.length + MEAN_PULL_GAMES), sd: spread, games: p.length }];
+    return [t.teamId, { avg: p.length ? mean(p) : lm, mean: (p.reduce((a, x) => a + x, 0) + lm * MEAN_PULL_GAMES) / (p.length + MEAN_PULL_GAMES), meanSd: spread / Math.sqrt(p.length + MEAN_PULL_GAMES), sd: spread, games: p.length }];
   }));
 }
 

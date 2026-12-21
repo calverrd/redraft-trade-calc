@@ -50,6 +50,16 @@ ok(c["SF"] == {"games": 2, "last": 15, "day": "2026-12-17", "k": 15}, "a team th
 ok(c["KC"]["games"] == 1 and c["KC"]["last"] == 14 and c["KC"]["k"] == 14, "a team still to play this week is not a game behind")
 ok(c["DAL"]["k"] == 15 and c["DAL"]["last"] == 13, "a team on a bye is through the week")
 
+ok([str(B.tags_fresh_from(x).date()) for x in ("2026-12-17", "2026-12-20", "2026-12-21", "2026-12-23")] == ["2026-12-24"] * 3 + ["2026-12-31"],
+   "injury tags turn over on the Thursday after the week's games, for every team")
+r0 = B.ROOT
+B.ROOT = tempfile.mkdtemp()
+os.makedirs(f"{B.ROOT}/data")
+json.dump({"teams": {"KC": [["1", "A", "WR", 1, "Questionable", "g"], ["2", "B", "WR", 2, "", "g"]]}}, open(f"{B.ROOT}/data/depth-chart.json", "w"))
+json.dump({"inj": {"3": ["Out", "", ""]}, "out": {"3": "IR", "4": "IR"}}, open(f"{B.ROOT}/data/depth.json", "w"))
+ok(B.load_tags() == {"1": "Questionable", "3": "Out", "4": "IR"}, "injury tags from the depth chart, inj, then out")
+B.ROOT = r0
+
 # ---- consensus: used when fresh and complete, else status only
 d = tempfile.mkdtemp()
 rows = [{"fp_page": pg, "id": i * 10 + j, "ecr": i, "scrape_date": "2026-12-18"} for j, pg in enumerate(RB.PAGES) for i in range(1, 61)]
@@ -76,6 +86,12 @@ run = lambda: subprocess.run([sys.executable, os.path.join(ROOT, "scripts/proj/b
                              env={**os.environ, "SLEEPER_PROJ_DIR": d}, capture_output=True, text=True).returncode
 ok(run() == 0 and list(json.load(open(f"{d}/out.json"))["weeks"]) == ["16"], "writes the weeks that loaded")
 os.remove(f"{d}/proj-16.json")
+before = open(f"{d}/out.json").read()
+json.dump([mk(i, 17) for i in range(250)], open(f"{d}/proj-17.json", "w"))
+ok(run() == 0 and list(json.load(open(f"{d}/out.json"))["weeks"]) == ["16", "17"], "one week fails: the last build's numbers for it are kept")
+json.dump({**json.load(open(f"{d}/out.json")), "season": 2025}, open(f"{d}/out.json", "w"))
+ok(run() == 0 and list(json.load(open(f"{d}/out.json"))["weeks"]) == ["17"], "never another season's")
+os.remove(f"{d}/proj-17.json")
 before = open(f"{d}/out.json").read()
 ok(run() == 1 and open(f"{d}/out.json").read() == before, "nothing loaded: the old file stays, and the step fails")
 print(f"{n - bad} passed, {bad} failed")

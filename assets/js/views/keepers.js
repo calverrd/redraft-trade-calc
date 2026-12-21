@@ -5,9 +5,9 @@
 //   keeper in, untick to lock him out, and every team's keepers and pick values recalculate.
 //   Pick ownership: next season's picks by round (extra = green, traded away = red).
 import { h } from './dom.js?v=87b39916';
-import { getModel, fmt, myTeam } from '../model.js?v=160900f6';
+import { getModel, fmt, myTeam } from '../model.js?v=dca0dd0a';
 import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=0dded8ed';
-import { marketFormat } from '../engines/trade.js?v=455a0caa';
+import { marketFormat } from '../engines/trade.js?v=ae660fd7';
 
 const LS_RULES = 'rtc_keeper_rules', LS_LOCKS = 'rtc_keeper_locks';
 const getLS = (k, league) => { try { return JSON.parse(localStorage.getItem(k) || '{}')[league] || {}; } catch { return {}; } };

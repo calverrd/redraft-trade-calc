@@ -97,7 +97,7 @@ def load_consensus(today):
         if not (0 <= (pd.Timestamp(today) - day).days <= ECR_MAX_DAYS):
             print(f"consensus ranks are from {day.date()}: not used")
             return {}, None
-        m = pd.read_csv(ids, dtype=str)[["fantasypros_id", "sleeper_id"]].dropna()
+        m = pd.read_csv(ids, dtype=str)[["fantasypros_id", "sleeper_id"]].dropna().apply(lambda c: c.str.replace(r"\.0$", "", regex=True))
         m = m[(m.fantasypros_id != "NA") & (m.sleeper_id != "NA")].drop_duplicates("fantasypros_id").set_index("fantasypros_id").sleeper_id
         out = {}
         for page, pos in zip(RB.PAGES, ["QB", "RB", "WR", "TE"]):
@@ -121,11 +121,21 @@ def load_tags():
             for x in rows:
                 if x[4]:
                     tags[str(x[0])] = x[4]
-        for sid, x in json.load(open(os.path.join(ROOT, "data/depth.json")))["inj"].items():
+        depth = json.load(open(os.path.join(ROOT, "data/depth.json")))
+        for sid, x in depth["inj"].items():
             tags[str(sid)] = x[0]
+        for sid, x in depth.get("out", {}).items():   # long absences; all in inj today, read as vorp.js injuryTag() does
+            tags.setdefault(str(sid), x)
     except (OSError, KeyError, ValueError) as err:
         print(f"no injury tags ({err})")
     return tags
+
+
+def tags_fresh_from(last):
+    """The first date injury tags are about a team's next game: the Thursday after its week's games (engines/vorp.js
+    tagsFreshFrom, the same rule; 1970-01-01 was a Thursday)."""
+    n = (pd.Timestamp(last) - pd.Timestamp("1970-01-01")).days + 2
+    return pd.Timestamp("1970-01-01") + pd.Timedelta(days=-(-n // 7) * 7)
 
 
 def team_clock(reg, k):
@@ -190,6 +200,7 @@ def main() -> int:
 
     # run 4: consensus rank and injury status. A team whose last game is older than the ranks has "late" information
     # (this week's ranks and injury report); otherwise "early" (the ranks and tags are from before its last game).
+    # Thursday's teams have newer ranks by Friday, but their tags are still about Thursday's game: early until those turn over.
     today = os.environ.get("ROS_TODAY") or now.strftime("%Y-%m-%d")
     ranks, ecr_day = load_consensus(today)
     tags = load_tags()
@@ -199,7 +210,8 @@ def main() -> int:
     p["ecr"] = [ranks.get((a, b), np.nan) for a, b in zip(p.position, p.sid)]
     p["tag"] = p.sid.map(tags).fillna("")
     p["left"] = p.team.map(to17).fillna(0)
-    late = p.team.map(lambda t: ecr_day is not None and t in clock and pd.Timestamp(clock[t]["day"]) < ecr_day)
+    late = p.team.map(lambda t: ecr_day is not None and t in clock and pd.Timestamp(clock[t]["day"]) < ecr_day
+                      and pd.Timestamp(today) >= tags_fresh_from(clock[t]["day"]))
     p["set"] = np.where(late, "late", "early") if ranks else "none"
     p["scale"] = 1.0
     for (pos, name), g in p.groupby(["position", "set"]):

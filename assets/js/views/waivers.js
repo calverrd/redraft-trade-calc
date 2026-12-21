@@ -1,7 +1,7 @@
 // Waiver Wire: the synced league's free agents as Role Forecaster stashes, weekly streamers (QB / TE / K / DST) and
 // bids for your team (FAAB % of your remaining budget, or a claim order in rolling / reverse-standings leagues).
 import { h, teamSelect } from './dom.js?v=87b39916';
-import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=160900f6';
+import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=dca0dd0a';
 import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=b7c08c19';
 import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=5ba32b13';
 

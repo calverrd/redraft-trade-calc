@@ -114,13 +114,13 @@ export function kdstStats(state) {
 //   points a game averaged 0.1.
 // - injury tags (data/depth.json): Out, IR, PUP, NFI, suspended or Doubtful = no points (Doubtful players played 1% of
 //   the time, 139 reports, 2020-2025). A tag left over from a game already played says nothing about the next one, so an
-//   Out or Doubtful tag counts from the third day after his team's last game (the first practice report of the new
-//   week); until then, and for a player on IR whom Sleeper projects to return, the projection decides.
+//   Out or Doubtful tag counts from the Thursday after his team's last game (Wednesday brings the new week's first
+//   practice reports); until then, and for a player on IR whom Sleeper projects to return, the projection decides.
 // Later weeks: the rest-of-season model's rate x his chance of playing (it has the injury tags in it). When he's ruled
 // out of next week, the games he's expected to play fall in the weeks after it.
 // The projected weeks start with the first one that has at least half its teams still to play, so on Sunday night and
 // Monday the site is on the coming week, not on the last game or two of the old one.
-const LONG_OUT = /^(IR|PUP|NFI|Sus)/i, WEEK_OUT = /^(Out|Doubtful)/i, STALE_TAG_DAYS = 2, SLEEPER_MIN = 1;
+const LONG_OUT = /^(IR|PUP|NFI|Sus)/i, WEEK_OUT = /^(Out|Doubtful)/i, SLEEPER_MIN = 1;
 const ROS_THROUGH = 17;   // the model's chance of playing is over the games through Week 17
 const PPR_SCORING = { pass_yd: 0.04, pass_td: 4, pass_int: -2, pass_2pt: 2, rush_yd: 0.1, rush_td: 6, rush_2pt: 2, rec: 1, rec_yd: 0.1, rec_td: 6, rec_2pt: 2, fum_lost: -2 };
 const QB6_SCORING = { pass_yd: 0.04, pass_td: 6, pass_int: -4, rush_yd: 0.1, rush_td: 6, fum_lost: -2 };   // build_proj.py's 6-point QB number
@@ -129,8 +129,14 @@ const day = t => Math.floor(Date.parse(String(t).slice(0, 10)) / 864e5);
 /** Is this Out / Doubtful tag about a game his team has already played? */
 export function staleTag(tag, updatedAt, lastGame) {
   if (!tag || !WEEK_OUT.test(tag) || !lastGame || !updatedAt) return false;
-  return day(updatedAt) - day(lastGame) <= STALE_TAG_DAYS;
+  return day(updatedAt) < tagsFreshFrom(day(lastGame));
 }
+/** The day (since 1970) tags start to be about a team's next game: the Thursday (UTC) after its week's games, the first
+ *  daily build after Wednesday's practice reports. Same day for every team in a week, so a Thursday-night player isn't
+ *  ruled out of the next game over the weekend (Gemini, Dec 21). Two days are added first so that a Wednesday game
+ *  (Christmas) waits for the following week's Thursday. 1970-01-01 was a Thursday, so Thursdays are multiples of 7.
+ *  build_ros.py's tags_fresh_from() is the same rule. */
+export const tagsFreshFrom = lastDay => Math.ceil((lastDay + 2) / 7) * 7;
 const statPts = (cols, vals, sc) => cols.reduce((a, c, i) => a + (sc[c] ? sc[c] * vals[i] : 0), 0);
 export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null, news = null }) {
   const fw = fantasyWeeks(settings);

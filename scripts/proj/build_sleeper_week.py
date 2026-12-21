@@ -9,8 +9,8 @@ own scoring, so this file keeps Sleeper's stat lines rather than points.
 
 Two weeks: the week in progress and the one after it, because the site moves on to the next week once most of a week's
 games are over. Each week: {"cols": [Sleeper stat keys], "p": {sleeper id: [values]}}; zeros are left out of nothing, so a
-player missing from a week isn't projected by Sleeper at all. A week with too few players is left out (the site then uses
-our own numbers for it). Writes nothing and exits 1 if no week loads; exits 0 without writing when no weeks remain.
+player missing from a week isn't projected by Sleeper at all. A week that doesn't load, or has too few players,
+keeps the last build's numbers for it (same season), and is left out if there are none (the site then uses our own). Writes nothing and exits 1 if no week loads; exits 0 without writing when no weeks remain.
 Offline testing: SLEEPER_PROJ_DIR = a folder with proj-<week>.json responses.
 """
 from __future__ import annotations
@@ -72,15 +72,24 @@ def main() -> int:
     if not want:
         print("no regular-season weeks left")
         return 0
-    d, weeks = os.environ.get("SLEEPER_PROJ_DIR"), {}
+    d, weeks, fresh = os.environ.get("SLEEPER_PROJ_DIR"), {}, 0
+    try:
+        old = json.load(open(out))
+        old = old["weeks"] if int(old["season"]) == season else {}
+    except (OSError, ValueError, KeyError):
+        old = {}
     for w in want:
         rows = json.load(open(f"{d}/proj-{w}.json")) if d and os.path.exists(f"{d}/proj-{w}.json") else None if d else get(URL.format(s=season, w=w))
         t = week_table(rows, season, w)
         if t:
             weeks[str(w)] = t
+            fresh += 1
+        elif str(w) in old:
+            weeks[str(w)] = old[str(w)]
+            print(f"::warning::week {w}: no full set of projections, the last build's kept")
         else:
-            print(f"week {w}: no full set of projections, left out")
-    if not weeks:
+            print(f"::warning::week {w}: no full set of projections, left out")
+    if not fresh:
         return 1
     doc = {"built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "season": season, "source": "Sleeper projections API", "weeks": weeks}
     with open(out + ".tmp", "w") as f:

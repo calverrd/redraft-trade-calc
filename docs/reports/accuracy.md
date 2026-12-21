@@ -1,6 +1,6 @@
 # Change report: accuracy audit (Dec 21, 2026)
 
-Status: built locally, **not pushed** (waiting for the Gemini pass and the owner's OK).
+Status: reviewed by Gemini Dec 21 (confirmed with fixes, applied below); **not pushed** (waiting for the owner's OK).
 
 The owner asked for a review of all the work so far and for ways to make the site more predictive. Everything that feeds
 a number on the site was reread, the live projections were graded against Week 15, and each idea was backtested on past
@@ -12,7 +12,7 @@ seasons before it was built. "Miss" = average error in PPR points; lower is bett
 | --- | --- | --- | --- |
 | 1 | Next week used our matchup model alone. It was built and graded as a blend with Sleeper's projection; only the Stats page blended it | Cheat Sheet, Waivers, League lineups, trade values: miss 4.81 instead of 4.65 (2026 Weeks 1-12) | `data/sleeper_week.json` + the blend in `engines/vorp.js`, in the league's own scoring |
 | 2 | From Thursday night to Monday the rest-of-season build treated every team that hadn't played yet as if its players had missed a game | Starters' chance of playing fell from 0.68 to 0.56 every weekend (KC and NE players still marked down today) | `team_clock()` in `build_ros.py`: each team has its own cutoff |
-| 3 | On Monday, Sunday's "Out" tags zeroed players for the following week | 18 fantasy-relevant players today, e.g. Trevor Lawrence 0 where Sleeper has 21.9 | A tag counts from the third day after his team's last game; until then the projection decides, and he's marked DNP |
+| 3 | On Monday, Sunday's "Out" tags zeroed players for the following week | 18 fantasy-relevant players today, e.g. Trevor Lawrence 0 where Sleeper has 21.9 | A tag counts from the Thursday after his team's last game (Wednesday brings the first practice reports); until then the projection decides, and he's marked DNP |
 | 4 | This morning's build ran while nflverse was replacing its play-by-play file, got "not found", and went on | Every defense projection gone (Cheat Sheet, Waivers, Schedule Edge) and the Weekly Report's play-by-play sections; the run showed green | Waits for the file (4 more tries, 90 s apart); carries over the last defense stats; `build_kdst.py` needs kickers **and** defenses |
 | 5 | `build_kdst.py` needed 28 teams | A week with six teams on a bye (26 playing) would have failed | 90% of the week's schedule, at least 24 |
 | 6 | The 2026 holdout graded an unplayed Week 15 as zeros | TE wrongly marked "provisional" | Regraded on complete weeks; label removed |
@@ -78,7 +78,7 @@ backtests above are the evidence.
 
 | Number | Where | Why |
 | --- | --- | --- |
-| Tag is stale for 2 days after a game | `vorp.js` STALE_TAG_DAYS | The first practice reports of a new week come out Wednesday |
+| Tags turn over on the Thursday (UTC) after a week's games | `vorp.js` tagsFreshFrom, `build_ros.py` tags_fresh_from | The first practice reports of a new week come out Wednesday afternoon; the daily build runs before that, so its first tags about the next game are Thursday's |
 | Sleeper under 1 point = believe it | `vorp.js` SLEEPER_MIN | See above; 1 point separates "not playing" from a bench role |
 | Move on when under half the teams are left | `vorp.js` | Judgement: after Sunday's games the next decision is the next week |
 | Unranked = 150; scale limits 0.25-4; availability 0.01-1 | `ros_blend.py` | Guards for fringe players |
@@ -100,7 +100,16 @@ backtests above are the evidence.
 
 ## Checks
 
-Phase 1 146, Phase 2 144, Phase 3 53, Phase 4 63, Keepers 54, Pre-Season engine 69, shell 242, Stats 30, draft 37, Pre-Season
-page 98, stamps 7, styles 6, new builder tests 57, defense builder 11, syntax and the other Python suites pass. The Pre-Season
+Phase 1 146, Phase 2 149, Phase 3 53, Phase 4 63, Keepers 54, Pre-Season engine 69, shell 242, Stats 30, draft 37, Pre-Season
+page 98, stamps 7, styles 6, new builder tests 61, defense builder 11, syntax and the other Python suites pass. The Pre-Season
 page test had started failing by itself (it assumed the changes tracker was under a week old); it now uses its own
 snapshot. Opened with the owner's real Sleeper league: League, Cheat Sheet, Waivers, Buy & Sell and Trade Chart, no errors.
+
+## Gemini review (Dec 21): confirmed with fixes
+
+| Finding | Result |
+| --- | --- |
+| Medium: the 2-day stale-tag rule zeroed a player ruled out of a Thursday game from Sunday to Tuesday | Right. Every team's tags now turn over on the same day, the Thursday after the week's games. Gemini suggested Wednesday; the daily build runs Wednesday 3:17 am Central, before that day's practice reports, so its tags are still last week's. **Found while fixing it:** `build_ros.py` had the same mistake (a Thursday team's old tags were weighted as this week's injury report over the weekend); it uses the same rule now |
+| Medium: `teamScoring` can return `NaN` for a team with no games | Not so: this file's `mean()` returns 0 for an empty list, so such a team already got the league average. Written as a plain sum anyway, with a test |
+| Low: `load_tags()` skips `depth.json`'s `out`; strip `.0` from ids | Added both. No effect today: all 196 players in `out` are in `inj`, and no id ends in `.0` |
+| Low: if one of two weeks fails, `build_sleeper_week.py` drops it; `week-refresh.yml` has no guard | Right. The last build's numbers for that week are kept (same season only), with a warning in the run; the workflow skips when there is no projections file |
