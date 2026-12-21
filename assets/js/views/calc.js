@@ -2,10 +2,10 @@
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
 import { h, ACC } from './dom.js?v=87b39916';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=1bf526c3';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=160900f6';
 import { cleanRules } from '../engines/keeper.js?v=0dded8ed';
-import { savedKeeperRules } from './keepers.js?v=7aec62cc';
-import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=90fa0d18';
+import { savedKeeperRules } from './keepers.js?v=43937664';
+import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=455a0caa';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"

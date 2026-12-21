@@ -29,6 +29,10 @@ jobs:
           cp data/projections_ros.json /tmp/ros_prev.json 2>/dev/null || true
           python3 scripts/proj/build_ros.py data/projections_ros.json
           if [ -f data/projections_ros.json ]; then python3 tests/proj/check_ros_output.py data/projections_ros.json || { cp /tmp/ros_prev.json data/projections_ros.json 2>/dev/null || git checkout -- data/projections_ros.json 2>/dev/null || rm -f data/projections_ros.json; exit 1; }; fi
+      - name: Sleeper's weekly stat lines (scripts/proj/build_sleeper_week.py), blended with our weekly model on the site
+        # needs projections_ros.json for the week; a failed load keeps yesterday's file. week-refresh.yml reruns it before kickoffs
+        if: success() || failure()
+        run: "[ ! -f data/projections_ros.json ] || python3 scripts/proj/build_sleeper_week.py"
       - name: Season usage for Buy & Sell and Waivers (scripts/build_stats.py, copied from dynasty-trade-calc, then build_usage.py)
         # the current season only; a failed build keeps yesterday's usage.json (build_usage.py writes nothing on a bad result)
         if: success() || failure()
@@ -36,10 +40,14 @@ jobs:
           pip install -q pandas
           SEASON=$(python3 -c "from datetime import date; d = date.today(); print(d.year if d.month >= 8 else d.year - 1)")
           FETCH_FIRST=$SEASON python3 scripts/fetch_nflverse.py /tmp/nflverse_raw
-          STATS_FIRST=$SEASON python3 scripts/build_stats.py /tmp/nflverse_raw /tmp/stats
-          python3 scripts/build_usage.py /tmp/stats/$SEASON.json data/usage.json
+          # start from the last build, so its checks compare with it and keep it if today's is broken
+          mkdir -p /tmp/stats && cp data/stats/* /tmp/stats/ 2>/dev/null || true
+          err=0
+          STATS_FIRST=$SEASON python3 scripts/build_stats.py /tmp/nflverse_raw /tmp/stats || err=1
+          python3 scripts/build_usage.py /tmp/stats/$SEASON.json data/usage.json || err=1
           # the Stats page reads this season's file (build_stats.py checks it before writing; nothing written = keep yesterday's)
           if [ -f /tmp/stats/$SEASON.json ] && [ -f /tmp/stats/index.json ]; then mkdir -p data/stats && cp /tmp/stats/$SEASON.json /tmp/stats/index.json data/stats/; fi
+          exit $err
       - name: Weekly Report edition (scripts/report/build_report.py, copied from dynasty-trade-calc)
         # one edition per finished week into data/reports (an edition for the same week is replaced); a failed build
         # keeps the editions there. --stale-ok: the dynasty site holds an edition back while its rookie odds lag; this
@@ -95,6 +103,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add data/players.json data/values_redraft.json
           git add data/projections_ros.json 2>/dev/null || true
+          git add data/sleeper_week.json 2>/dev/null || true
           git add data/usage.json 2>/dev/null || true
           git add data/kdst.json 2>/dev/null || true
           git add data/stats data/proj.json data/lines.json data/sleeper-names.json 2>/dev/null || true

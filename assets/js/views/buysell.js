@@ -1,8 +1,8 @@
 // Buy & Sell: Buy Low / Sell High boards from the Redraft Mispricing Score (engines/mispricing.js), each card with an
 // expandable Role Forecast and expected-points breakdown.
 import { h } from './dom.js?v=87b39916';
-import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=1bf526c3';
-import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js?v=8148a536';
+import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=160900f6';
+import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js?v=5ba32b13';
 
 export async function render(el) {
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Buy & Sell'));
@@ -19,7 +19,7 @@ export async function render(el) {
   let filter = 'all';
 
   el.append(h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' },
-    `Players whose trade market (FantasyCalc redraft) disagrees with their production: rest-of-season points, the Role Forecast and expected points, ranked against their position${state ? ', in your league\'s scoring' : ''}. Usage through week ${usage.throughWeek}.`));
+    `Players whose trade market (FantasyCalc redraft) disagrees with their production: rest-of-season points and the Role Forecast, ranked against their position${state ? ', in your league\'s scoring' : ''}. Usage through week ${usage.throughWeek}.`));
   const sel = state ? h('select', { class: 'mt-3 border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900', 'aria-label': 'Whose players' },
     h('option', { value: 'all' }, 'All players'), h('option', { value: 'mine' }, 'My team'), h('option', { value: 'others' }, 'Other teams'), h('option', { value: 'fa' }, 'Free agents')) : null;
   const boards = h('div', { class: 'mt-4 grid gap-4 md:grid-cols-2' });
@@ -59,9 +59,9 @@ export async function render(el) {
   const ex = res.excluded;
   el.append(sel || h('span'), boards,
     h('ul', { class: 'mt-4 text-xs text-slate-500 dark:text-slate-400 list-disc pl-5 space-y-0.5' },
-      h('li', {}, `Score = his production percentile (the average of rest-of-season PPG, the Role Forecast and expected PPG) minus his market percentile, among ${res.scored.length} RBs, WRs and TEs. Boards show gaps of ${BOARD_CUT}+ points, ordered by value: the market value of a player at his production percentile minus his own. A ranking rule with equal weights, not a backtested forecast.`),
+      h('li', {}, `Score = his production percentile (the average of rest-of-season PPG and the Role Forecast) minus his market percentile, among ${res.scored.length} RBs, WRs and TEs. Boards show gaps of ${BOARD_CUT}+ points, ordered by value: the market value of a player at his production percentile minus his own. Backtest, 2021-2025, with FantasyPros' rest-of-season ranks standing in for the market: the strongest buys beat what their market rank usually scores by 0.9 points a game (58% beat it); the strongest sells fell short by 0.5 (42% beat it). A small edge, so treat it as a tiebreaker.`),
       h('li', {}, `Role Forecast: the dynasty calculator's tested forecast of the next 4 games' PPR points from snap, rush, target and air-yard shares and PPG (held out: misses of RB 3.4, WR 3.2, TE 2.5 PPG). "Role rising / shrinking" = last 4 games ${ROLE_MOVE}+ points off his season on its 0-100 scale.`),
-      h('li', {}, 'Expected PPG: ffopportunity expected points, moved to your catch, TE-premium, pass-TD and interception values; compared with actual points on the same scoring. TD flags: 2+ touchdowns off expected.'),
+      h('li', {}, 'Expected PPG: ffopportunity expected points, moved to your catch, TE-premium, pass-TD and interception values; compared with actual points on the same scoring. TD flags: 2+ touchdowns off expected. Context only: in the same backtest neither one predicted who beat the market.'),
       ex.count ? h('li', {}, `Left off (${ex.count}): ${Object.entries(ex.why).map(([k, n]) => `${k} ${n}`).join(', ')}. QBs have no Role Forecast.`) : null));
   draw();
 }

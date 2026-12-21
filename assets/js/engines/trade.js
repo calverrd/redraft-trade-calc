@@ -4,13 +4,14 @@
 // the league's own scoring and slots). VORP is put on FantasyCalc's scale first: it's multiplied so the players above
 // replacement add up to the same total as the same number of FantasyCalc's top players.
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
-import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=34a66d3f';
+import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=48de5940';
 import { rosLineupPoints } from './lineup.js?v=ccfdee7c';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND } from './keeper.js?v=0dded8ed';
 
-// Blend weight on the market value (the rest goes to scaled VORP). 0.5 is an even split chosen as the starting point:
-// FantasyCalc is what other managers will pay, VORP is what the player is projected to add to a lineup, and neither
-// has been backtested against the other for trade value yet. Document any change here.
+// Blend weight on the market value (the rest goes to scaled VORP). Chosen as an even split, then backtested Dec 21, 2026
+// (2021-2025, FantasyPros' rest-of-season rank standing in for the market; docs/reports/accuracy.md): how well the blend
+// ranks the points over replacement players went on to score is flat from 0.25 to 0.75 (0.476, 0.475, 0.470) and lower
+// at either end (market alone 0.457, points alone 0.470), so 0.5 stays.
 export const W_MARKET = 0.5;
 // (owner, Dec 19) The points part covers only the weeks left, so it fades as the season ends: its weight is
 // (1 - W_MARKET) x (fantasy weeks left / the league's last fantasy week), linear by judgement. Week 1: the full 0.5;

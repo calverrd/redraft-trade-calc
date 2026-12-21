@@ -6,10 +6,14 @@
 // by season it missed by RB 3.39, WR 3.16, TE 2.45 PPG and beat xFP/G fitted the same way at every position. RB / WR /
 // TE only (no QB version). The WR calibration curve (its J17) is staged off there, so it's left out here too.
 //
-// Redraft Mispricing Score, per position: the player's average percentile on three production reads (rest-of-season
-// PPG in the league's scoring, the Role Forecast, expected points per game in the league's scoring) minus his
-// percentile on market value (FantasyCalc redraft). Positive = the market rates him below his production (Buy Low);
-// negative = above it (Sell High). A ranking rule, not a backtested forecast: equal weights on the three reads.
+// Redraft Mispricing Score, per position: the player's average percentile on two production reads (rest-of-season PPG in
+// the league's scoring and the Role Forecast) minus his percentile on market value (FantasyCalc redraft). Positive = the
+// market rates him below his production (Buy Low); negative = above it (Sell High).
+// Backtested Dec 21, 2026 (docs/reports/accuracy.md; 2021-2025, FantasyPros' rest-of-season rank standing in for the
+// market, since old FantasyCalc values don't exist): the top 15% of buys beat what their market rank usually scores by
+// 0.9 points a game, the bottom 15% fell short by 0.5. Expected points per game was a third read until then; it had no
+// tie to beating the market (rank correlation 0.02) and diluted the other two (0.074 with it, 0.110 without; as good or
+// better in all 5 seasons). Expected points and touchdown luck stay on the cards as context.
 // The boards are ordered by the value gap: the market value of a player at his production percentile minus his own.
 
 export const ROLE_W = {   // UTIL_W: v1 = b0 + w . [snap %, rush share, target share, air-yard share, PPR PPG]
@@ -118,12 +122,12 @@ export function mispricing({ table, usage, scoring }) {
   const scored = [];
   for (const pos of ['RB', 'WR', 'TE']) {
     const g = rows.filter(x => x.row.pos === pos);
-    const pm = pctRanks(g, 'market'), pr = pctRanks(g, 'ros'), pf = pctRanks(g, 'role'), px = pctRanks(g, 'xppg');
+    const pm = pctRanks(g, 'market'), pr = pctRanks(g, 'ros'), pf = pctRanks(g, 'role');
     // the market value a player at his production percentile has at this position: "produces like a player worth X"
     const mk = g.map(x => x.market).sort((a, b) => a - b);
     const atPct = p => { const f = (p / 100) * (mk.length - 1), lo = Math.floor(f), hi = Math.ceil(f); return mk[lo] + (mk[hi] - mk[lo]) * (f - lo); };
     g.forEach((x, i) => {
-      x.pMarket = pm[i]; x.pProd = (pr[i] + pf[i] + px[i]) / 3;
+      x.pMarket = pm[i]; x.pProd = (pr[i] + pf[i]) / 2;
       x.score = Math.round((x.pProd - x.pMarket) * 10) / 10;
       x.implied = mk.length ? atPct(x.pProd) : x.market;
       x.valueGap = x.implied - x.market;

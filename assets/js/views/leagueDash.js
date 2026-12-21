@@ -2,11 +2,11 @@
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect } from './dom.js?v=87b39916';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=1bf526c3';
-import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../engines/leagueMath.js?v=90343902';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=160900f6';
+import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../engines/leagueMath.js?v=1b5a50b9';
 import { optimalLineup } from '../engines/lineup.js?v=ccfdee7c';
-import { fantasyWeeks } from '../engines/vorp.js?v=34a66d3f';
-import { notes } from './chart.js?v=49c4a3eb';
+import { fantasyWeeks, weekSource } from '../engines/vorp.js?v=48de5940';
+import { notes } from './chart.js?v=666e1706';
 
 const VIEW = 'rtc_league_view';
 const pctTxt = x => (x == null ? '—' : x >= 0.995 && x < 1 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
@@ -75,7 +75,7 @@ export async function renderDash(el) {
     const L = optimalLineup([...t.roster], pts, state.settings.starterSlots);
     const nm = id => table.byId.get(id)?.name || state.players[id]?.name || id;
     const posOf = id => state.players[id]?.pos || table.byId.get(id)?.pos || '';
-    const why = id => { const p = proj.players[id]; if (!p) return 'no projection'; if (!p.weekly[w]) return 'bye'; return p.source === 'starts' ? `${p.starts} start${p.starts === 1 ? '' : 's'} so far` : p.source === 'schedule-edge' ? 'Schedule Edge' : `${Math.round(p.avail * 100)}% to play`; };
+    const why = id => { const p = proj.players[id]; if (!p) return 'no projection'; if (!p.weekly[w]) return p.next === 'out' ? p.injury || 'out' : p.next === 'sleeper-out' ? 'not expected to play' : 'bye'; if (p.next === 'blend' || p.next === 'sleeper' || p.next === 'week-model') return p.lastWeekTag ? 'missed his last game' : `week ${w} matchup`; return p.source === 'starts' ? `${p.starts} start${p.starts === 1 ? '' : 's'} so far` : p.source === 'schedule-edge' ? 'Schedule Edge' : `${Math.round(p.avail * 100)}% to play`; };
     const bench = L.bench.map(id => ({ id, v: pts(id)?.value ?? null })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
     return h('div', {},
       h('h3', { class: 'font-semibold' }, `Best lineup for week ${w}`),
@@ -86,8 +86,8 @@ export async function renderDash(el) {
       h('p', { class: 'mt-1 text-sm' }, `Projected: ${fmt(L.total, 1)} points.`),
       h('h4', { class: 'mt-3 font-semibold text-sm' }, 'Bench'),
       h('ul', { class: 'text-sm' }, bench.map(b => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' },
-        h('span', {}, `${nm(b.id)} (${posOf(b.id)})`), h('span', { class: 'tabular-nums text-slate-500' }, b.v == null ? 'no projection' : `${fmt(b.v, 1)}${proj.players[b.id] && !proj.players[b.id].weekly[w] ? ' · bye' : ''}`)))),
-      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, 'From the rest-of-season model\'s per-game projection times each player\'s chance of playing; not a week-specific matchup projection. IR players are left out.'));
+        h('span', {}, `${nm(b.id)} (${posOf(b.id)})`), h('span', { class: 'tabular-nums text-slate-500' }, b.v == null ? 'no projection' : `${fmt(b.v, 1)}${proj.players[b.id] && !proj.players[b.id].weekly[w] ? ` · ${why(b.id)}` : ''}`)))),
+      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, `${weekSource(proj)} IR players are left out.`));
   }
 
   // ---------- ROS: power rankings + playoff weeks ----------
@@ -112,7 +112,7 @@ export async function renderDash(el) {
       ? 'Regular season over: the playoff field is set.'
       : od.status === 'preseason' ? "The season hasn't started: playoff odds appear after Week 1."
       : od.status === 'no_schedule' ? "The rest of the schedule isn't available, so playoff odds can't be simulated. Sync again to refresh it."
-      : `Playoff odds from ${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left (each team's average score this season and the league's spread); seeds by wins, then points for. Division winners aren't given automatic spots.`),
+      : `Playoff odds from ${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left (each team's average score this season, pulled a little toward the league's, and the league's week-to-week spread); seeds by wins, then points for. Division winners aren't given automatic spots.`),
     stTable,
     h('div', { class: 'mt-6 flex flex-wrap items-center gap-3' }, toggle, h('label', { class: 'flex items-center gap-2 text-sm' }, 'Your team', teamSel)),
     body, notes(m));

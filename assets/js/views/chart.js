@@ -1,8 +1,8 @@
 // Trade Chart: every player's blended redraft value for the synced league (or default 12-team PPR settings), tiered,
 // with overall and position rank, 30-day market trend and rest-of-season points per game.
 import { h, ACC } from './dom.js?v=87b39916';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=1bf526c3';
-import { tiers } from '../engines/trade.js?v=90fa0d18';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=160900f6';
+import { tiers } from '../engines/trade.js?v=455a0caa';
 
 const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
 const PAGE = 150;
@@ -86,8 +86,9 @@ export async function render(el) {
 
 export function notes({ table, ros, values, state }) {
   const lines = [];
-  if (ros && table.proj.inSeason) lines.push(`Projections through week ${ros.asofWeek} (${new Date(ros.updated).toLocaleDateString()}); the fantasy season's remaining weeks: ${table.proj.weeks.join(', ') || 'none'}.`);
+  if (ros && table.proj.inSeason) lines.push(`Projections through ${table.proj.overWeek ? `week ${table.proj.overWeek}'s finished games` : `week ${ros.asofWeek}`} (${new Date(ros.updated).toLocaleDateString()}); the fantasy season's remaining weeks: ${table.proj.weeks.join(', ') || 'none'}.`);
   else lines.push('No rest-of-season projections for this season yet: values are the market alone.');
+  if (ros?.consensus?.used && table.proj.inSeason) lines.push(`Rest-of-season projections: our model blended with FantasyPros' expert consensus rank (${ros.consensus.date}, via DynastyProcess) and injury status.`);
   if (ros?.provisional?.length) lines.push(`${ros.provisional.join(', ')} projections are provisional (they missed the holdout test on points).`);
   if (table.proj.unprojected.length) lines.push(`Not in the projections: your scoring's ${table.proj.unprojected.join(', ')} points.`);
   if (table.proj.kdst) lines.push('Kickers and defenses: the Schedule Edge projection (each team\'s scoring, the opponent, the betting line, domes; standard scoring), from the dynasty calculator. No market value.');

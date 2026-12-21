@@ -1,0 +1,28 @@
+# Refreshes data/sleeper_week.json before the main kickoff windows, so players ruled out that day drop to 0 on the site
+# (the daily build runs at 09:17 UTC, before Sunday's news). Sleeper's projections only: its player list stays at one
+# download a day, as Sleeper asks. Sunday 16:23 and 19:23 UTC = 10:23 am and 1:23 pm Central in winter (an hour later in
+# daylight time), Thursday / Monday 23:23 UTC. Does nothing outside the season (no regular-season weeks left to project).
+name: Refresh weekly projections
+on:
+  schedule:
+    - cron: '23 16,19 * 9-12,1 0'
+    - cron: '23 23 * 9-12,1 1,4'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: data-commit, cancel-in-progress: false }
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/proj/build_sleeper_week.py
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/sleeper_week.json
+          git diff --cached --quiet || git commit -m "Data: Sleeper weekly projections"
+          git pull --rebase -q origin main
+          git push

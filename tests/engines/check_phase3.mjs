@@ -96,6 +96,11 @@ const usage = usageJson();
   ok(res.buy.every((x, i) => x.score >= BOARD_CUT && (i === 0 || res.buy[i - 1].valueGap >= x.valueGap)), 'GATE: Buy Low sorted by value gap, all 10+ points under their production');
   ok(res.sell.every((x, i) => x.score <= -BOARD_CUT && (i === 0 || res.sell[i - 1].valueGap <= x.valueGap)), 'GATE: Sell High sorted by value gap, all 10+ points over their production');
   ok(res.scored.every(x => x.score >= -100 && x.score <= 100 && x.pMarket >= 0 && x.pMarket <= 100), 'scores within -100..100');
+  {
+    // the production percentile is the average of two reads; expected points is context, not part of the score (Dec 21)
+    const g = res.scored.filter(x => x.row.pos === 'WR'), pc = (k, x) => { const v = g.map(y => y[k]).sort((a, b) => a - b); const lo = v.indexOf(x[k]), hi = v.lastIndexOf(x[k]); return 100 * ((lo + hi) / 2) / (v.length - 1); };
+    ok(g.length > 2 && g.every(x => near(x.pProd, (pc('ros', x) + pc('role', x)) / 2, 1e-9)), 'production = rest-of-season PPG and Role Forecast, equal weights');
+  }
   ok(res.excluded.why['QB (no Role Forecast)'] > 0 && res.excluded.why['no usage this season'] > 0 && res.excluded.why[`fewer than ${MIN_GAMES} games`] > 0, 'players missing an input are left off and counted by reason', JSON.stringify(res.excluded.why));
   ok(!res.scored.some(x => x.row.pos === 'QB' || x.row.pos === 'K'), 'no QB or K on the boards');
   const infl = res.scored.find(x => x.ex.td - x.ex.tdx >= TD_FLAG), unl = res.scored.find(x => x.ex.td - x.ex.tdx <= -TD_FLAG);

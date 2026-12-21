@@ -6,7 +6,7 @@ import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.j
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES } from '../../assets/js/engines/keeper.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
 import { valueAdjustment, ADJ, marketFormat, buildValueTable, pointsWeight, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
-import { teamScoring, SPREAD_STAND_IN, standings, allPlay, playoffOdds, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
+import { teamScoring, SPREAD_STAND_IN, MEAN_PULL_GAMES, standings, allPlay, playoffOdds, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
 import * as F from '../state/fixtures.mjs';
@@ -260,6 +260,8 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(Object.keys(sched).join() === '14' && sched[14].length === 5, 'remaining regular season: week 14, 5 games');
   const sos = remainingSos(state);
   ok(Object.values(sos).every(s => s.games === 1 && Number.isFinite(s.oppAvg)), 'remaining SOS: one opponent each, a number');
+  const t0 = sc[state.teams[0].teamId], lgAvg = playedRows(state).reduce((a, r) => a + r.points, 0) / playedRows(state).length;
+  ok(near(t0.mean, (t0.avg * t0.games + lgAvg * MEAN_PULL_GAMES) / (t0.games + MEAN_PULL_GAMES), 1e-9) && near(t0.meanSd, t0.sd / Math.sqrt(t0.games + MEAN_PULL_GAMES), 1e-9), 'team averages are pulled toward the league by 4 games, with their uncertainty');
   const o = playoffOdds(state, { sims: 2000 });
   const sumP = Object.values(o.odds).reduce((a, x) => a + x.playoff, 0), sumB = Object.values(o.odds).reduce((a, x) => a + x.bye, 0);
   ok(near(sumP, 6, 1e-9) && near(sumB, 2, 1e-9), 'playoff odds add up to 6 spots and 2 byes');
@@ -278,7 +280,7 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(pr.rows.every((r, i) => i === 0 || pr.rows[i - 1].perWeek >= r.perWeek), 'power rankings sorted by projected lineup points');
 }
 
-// ---------- next week: matchup model, injury tags, QB1 (Dec 19) ----------
+// ---------- next week: Sleeper blend, matchup model, injury tags (Dec 19, 21) ----------
 {
   const base = buildProjections({ ros, settings, state }), w0 = base.weeks[0];
   const ids = Object.keys(base.players).filter(id => base.players[id].source === 'ros' && base.players[id].weekly[w0] > 0);
@@ -291,22 +293,52 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const P = buildProjections({ ros, settings, state, news: { week, depth, chart } });
   const wrLeague = 20 * base.players[wr].perGame / scoreLine(line(wr), 'WR', PPR);
   ok(P.weekModel && Math.abs(P.players[wr].weekly[w0] - wrLeague) < 1e-9 && P.players[wr].next === 'week-model', 'next week = the matchup model rescaled to league scoring', `${P.players[wr].weekly[w0]} vs ${wrLeague}`);
-  const six = (settings.scoring.pass_td ?? 4) >= 6, qbWant = six ? 21 * base.players[qb].perGame / scoreLine(line(qb), 'QB', { ...PPR, pass_td: 6 }) : 18 * base.players[qb].perGame / scoreLine(line(qb), 'QB', PPR);
+  const six = (settings.scoring.pass_td ?? 4) >= 6, qbWant = six ? 21 * base.players[qb].perGame / scoreLine(line(qb), 'QB', { pass_yd: 0.04, pass_td: 6, pass_int: -4, rush_yd: 0.1, rush_td: 6, fum_lost: -2 }) : 18 * base.players[qb].perGame / scoreLine(line(qb), 'QB', PPR);
   ok(Math.abs(P.players[qb].weekly[w0] - qbWant) < 1e-9, `QB: the ${six ? '6' : '4'}-point passing TD projection`);
   ok(P.players[te].weekly[w0] === 0 && P.players[te].next === 'out', 'listed out late: 0 next week');
-  ok(Math.abs(P.players[rb].weekly[w0] - 0.25 * base.players[rb].weekly[w0]) < 1e-9 && P.players[rb].injury === 'Doubtful', 'Doubtful: a quarter of his projection');
-  ok(P.players[qb].avail === Math.max(base.players[qb].avail, 0.9) && (base.weeks.length < 2 || P.players[qb].weekly[base.weeks[1]] >= base.players[qb].weekly[base.weeks[1]]), 'healthy QB1: plays at least 90% of the later weeks');
+  ok(P.players[rb].weekly[w0] === 0 && P.players[rb].injury === 'Doubtful', 'Doubtful: 0 next week');
+  ok(P.players[qb].avail === base.players[qb].avail, 'a depth-chart starter gets no hand-set chance of playing');
   const O = buildProjections({ ros, settings, state, news: { depth: { inj: { [wr]: ['Out', 'Knee', ''] }, out: {} } } });
-  ok(O.players[wr].weekly[w0] === 0 && (base.weeks.length < 2 || O.players[wr].weekly[base.weeks[1]] === base.players[wr].weekly[base.weeks[1]]) && injuryTag({ depth: { inj: { [wr]: ['Out'] } } }, wr) === 'Out', 'Out: 0 next week, later weeks unchanged');
-  // a starter Out one week stays QB1 (his backup gets no boost); on IR the job passes to the backup
-  const qbs = Object.keys(base.players).filter(id => base.players[id].pos === 'QB' && base.players[id].avail < 0.9).slice(0, 2);
-  if (qbs.length === 2) {
-    const [s1, s2] = qbs, ch = { teams: { XX: [[s1, 'S', 'QB', 1, 'Out', 'g'], [s2, 'B', 'QB', 2, '', 'g']] } };
-    const A = buildProjections({ ros, settings, state, news: { chart: ch } });
-    ok(A.players[s2].avail === base.players[s2].avail, 'starter Out one week: the backup gets no 90% floor');
-    const B = buildProjections({ ros, settings, state, news: { chart: { teams: { XX: [[s1, 'S', 'QB', 1, 'IR', 'g'], [s2, 'B', 'QB', 2, '', 'g']] } } } });
-    ok(B.players[s2].avail === 0.9, 'starter on IR: the backup is QB1');
-  }
+  const wg = ros.players[wr].games.filter(w => w >= w0 && w <= 17).length, w1 = base.weeks.slice(1).find(w => base.players[wr].weekly[w] > 0);
+  ok(O.players[wr].weekly[w0] === 0 && injuryTag({ depth: { inj: { [wr]: ['Out'] } } }, wr) === 'Out', 'Out: 0 next week');
+  ok(w1 == null || Math.abs(O.players[wr].weekly[w1] - base.players[wr].perGame * Math.min(1, base.players[wr].avail * wg / (wg - 1))) < 1e-9, 'Out next week: the games he is expected to play fall in the later weeks');
+
+  // the Sleeper blend: Sleeper(league) + share x (ours - Sleeper(same scoring as ours))
+  const cols = ['rec', 'rec_yd', 'rec_td', 'bonus_rec_te', 'pass_yd', 'pass_td', 'pass_int', 'rec_fd'];
+  const slp = { [wr]: [6, 80, 0.5, 0, 0, 0, 0, 4], [qb]: [0, 0, 0, 0, 250, 1.5, 0.5, 0], [te]: [0.1, 1, 0, 0.1, 0, 0, 0, 0.1] };
+  const sleeper = { season: ros.season, weeks: { [w0]: { cols, p: slp } } };
+  const wkb = { ...week, late_out: [], blend: { QB: 0.6, RB: 0.25, WR: 0.3, TE: 0.45 }, p: { ...week.p, [te]: [9] } };
+  const B = buildProjections({ ros, settings, state, news: { week: wkb, sleeper } });
+  const pts = (id, sc) => cols.reduce((t, c, i) => t + (sc[c] || 0) * slp[id][i], 0);
+  ok(B.sleeperWeek && Math.abs(B.players[wr].weekly[w0] - (pts(wr, settings.scoring) + 0.3 * (20 - pts(wr, PPR)))) < 1e-9 && B.players[wr].next === 'blend', "next week = Sleeper in this league's scoring, moved our share of the way");
+  const fd = buildProjections({ ros, settings: { ...settings, scoring: { ...settings.scoring, rec_fd: 1 } }, state, news: { week: wkb, sleeper } });
+  ok(Math.abs(fd.players[wr].weekly[w0] - B.players[wr].weekly[w0] - 4) < 1e-9, 'scoring the rest-of-season model has no column for (first downs) counts next week');
+  const six6 = { pass_yd: 0.04, pass_td: 6, pass_int: -4 }, q6 = buildProjections({ ros, settings: { ...settings, scoring: { ...PPR, pass_td: 6 } }, state, news: { week: wkb, sleeper } });
+  ok(Math.abs(q6.players[qb].weekly[w0] - (pts(qb, { ...PPR, pass_td: 6 }) + 0.6 * (21 - pts(qb, six6)))) < 1e-9, '6-point passing TD leagues use the 6-point QB number, in its own scoring');
+  ok(B.players[te].weekly[w0] < 1 && B.players[te].next === 'sleeper-out', 'Sleeper has him under a point: our 9 does not count');
+  ok(B.players[rb].weekly[w0] === 0 && B.players[rb].next === 'sleeper-out', 'not in Sleeper\'s week at all: 0');
+  const SO = buildProjections({ ros, settings, state, news: { sleeper } });
+  ok(Math.abs(SO.players[wr].weekly[w0] - pts(wr, settings.scoring)) < 1e-9 && SO.players[wr].next === 'sleeper', 'no matchup model yet: Sleeper alone');
+  const old = buildProjections({ ros, settings, state, news: { sleeper: { ...sleeper, season: ros.season - 1 } } });
+  ok(!old.sleeperWeek && old.players[wr].weekly[w0] === base.players[wr].weekly[w0], "last season's Sleeper file is not used");
+
+  // tags left over from a game already played (found Dec 21: Sunday's inactives were 0 for the next week on Monday)
+  const rl = { ...ros, lastGame: { [ros.players[wr].team]: '2026-12-20' } };
+  const tagged = (when, tag) => buildProjections({ ros: rl, settings, state, news: { week: wkb, sleeper, depth: { updatedAt: when, inj: { [wr]: [tag, 'Knee', ''] }, out: {} } } }).players[wr];
+  const mon = tagged('2026-12-21T10:00:00Z', 'Out'), wed = tagged('2026-12-23T10:00:00Z', 'Out');
+  ok(mon.weekly[w0] === B.players[wr].weekly[w0] && mon.injury === null && mon.lastWeekTag === 'Out', "Monday after a Sunday game: Sunday's Out tag doesn't count for next week");
+  ok(wed.weekly[w0] === 0 && wed.injury === 'Out', 'Wednesday: the same tag counts');
+  ok(tagged('2026-12-21T10:00:00Z', 'IR').weekly[w0] === B.players[wr].weekly[w0], 'on IR but Sleeper has him back: the projection stands');
+  const irOut = buildProjections({ ros: rl, settings, state, news: { week: wkb, depth: { updatedAt: '2026-12-21T10:00:00Z', inj: { [wr]: ['IR', '', ''] }, out: {} } } }).players[wr];
+  ok(irOut.weekly[w0] === 0 && irOut.injury === 'IR', 'on IR with no word from Sleeper: 0, however recent his last game');
+
+  // a week with most games over: the site moves to the next one; the last fantasy week never drops
+  const teams = [...new Set(Object.values(ros.players).map(p => p.team))], cut = (n, r) => ({ ...r, byes: r.byes || {}, players: Object.fromEntries(Object.entries(r.players).map(([id, p]) => [id, teams.indexOf(p.team) < n ? { ...p, games: p.games.filter(w => w !== w0) } : p])) });
+  const most = buildProjections({ ros: cut(teams.length - 1, ros), settings, state }), few = buildProjections({ ros: cut(1, ros), settings, state });
+  ok(base.weeks.length < 2 || (most.nextWeek === base.weeks[1] && most.overWeek === w0 && !most.weeks.includes(w0)), 'most of the week is over: next week is the week after');
+  ok(few.nextWeek === w0 && few.overWeek === null, 'after Thursday night: still this week');
+  const end = buildProjections({ ros: cut(teams.length - 1, { ...ros, asofWeek: 16, players: Object.fromEntries(Object.entries(ros.players).map(([id, p]) => [id, { ...p, games: teams.indexOf(p.team) === teams.length - 1 ? [17] : [] }])) }), settings, state });
+  ok(end.nextWeek === 17, "the season's last fantasy week stays until it's over");
   const zid = Object.keys(ros.players).find(id => base.players[id]?.weekly[w0] > 0 && ros.players[id].pos === 'WR');
   const rz = { ...ros, players: { ...ros.players, [zid]: { ...ros.players[zid], pg: ros.players[zid].pg.map(() => 0) } } };
   const Z = buildProjections({ ros: rz, settings, state, news: { week: { season: ros.season, week: w0, p: { [zid]: [7.5] } } } });

@@ -47,6 +47,7 @@ Build a **100% redraft- and keeper-focused** fantasy football web app on GitHub 
 │   └── values_redraft.json             # Cached FantasyCalc redraft values + ADP
 ├── scripts/
 │   ├── build_redraft_data.py           # Fetches/caches FantasyCalc + merges projections & nflverse IDs
+│   ├── proj/                           # build_ros.py (ROS model + ros_blend.py: FantasyPros ROS consensus and injury status), build_proj.py (weekly matchup model), build_sleeper_week.py (Sleeper's weekly stat lines; week-refresh.yml reruns it before kickoffs)
 │   └── preseason/                      # preseason.py (shared), fit_model.py (offline), build_preseason.py (daily)
 ├── worker/
 │   └── espn-proxy.js                   # ~30-line stateless Cloudflare Worker for private ESPN cookies
@@ -236,6 +237,7 @@ Canonical example lives in `assets/js/state/leagueState.example.json`; `schema.j
 
 ### D. Buy & Sell Engine (`engines/mispricing.js`)
 
+* (Dec 21, backtested, `docs/reports/accuracy.md`: the score uses ROS PPG and the Role Forecaster, equal weights; xFP and TD regression showed no tie to beating the market, so they're context on the cards.)
 * Compute a **Redraft Mispricing Score** comparing FantasyCalc redraft value against:
   * ROS projected PPG + the **Role Forecaster** metric (snap share, route participation, target/air-yard share, carry share).
   * Expected Fantasy Points (xFP) vs. actual PPG, and TD regression flags.

@@ -83,8 +83,27 @@ SNAP_COLS = ["snp", "snpp"]
 NULLABLE = set(EP_COLS) | set(COV_COLS) | set(SNAP_COLS)
 
 
-def get(url, path, optional=False):
-    """Download to path (kept for later runs in the same job). Returns False if optional and unavailable."""
+# (Dec 21, 2026, this site) nflverse replaces a file by deleting and re-uploading it, so for a minute or so it answers
+# 404. That morning's build asked for the play-by-play in that gap (09:17 schedule, started 10:03; new copy stamped
+# 10:01) and quietly went on without defenses. A file that should exist is now asked for again: 4 more times, 90 seconds
+# apart (hand-set: 6 minutes, far longer than an upload, well inside the job's 25-minute limit).
+WAIT_404 = float(os.environ.get("STATS_WAIT_404", 90))
+
+
+def get(url, path, optional=False, expected=False):
+    """Download to path (kept for later runs in the same job). Returns False if optional and unavailable. expected: an
+    optional file that should be there, so a 404 is waited out."""
+    waits = 4 if expected else 0
+    while True:
+        r = get_once(url, path, optional)
+        if r or not waits:
+            return r
+        waits -= 1
+        print(f"  waiting {WAIT_404:.0f}s for {url.split('/')[-1]}, which may be mid-upload")
+        time.sleep(WAIT_404)
+
+
+def get_once(url, path, optional=False):
     if os.path.exists(path) and os.path.getsize(path) > 0:
         return True
     for attempt in range(4):
@@ -349,7 +368,7 @@ def build(y):
     drop = None
     pbp_fum = None
     pbp_path = os.path.join(RAW, f"play_by_play_{y}.csv.gz")
-    if get(EXTRA["pbp"](y), pbp_path, optional=True):
+    if get(EXTRA["pbp"](y), pbp_path, optional=True, expected=True):   # box scores are in, so play-by-play exists too
         use = ["game_id", "play_id", "week", "season_type", "yards_gained", "pass_touchdown", "rush_touchdown",
                "passer_player_id", "receiver_player_id", "rusher_player_id", "qb_dropback",
                "fumble", "fumble_lost", "fumbled_1_player_id", "fumbled_2_player_id"]
@@ -511,6 +530,9 @@ for y in sorted(FINAL, reverse=True):
         if old:
             index.append({"season": y, "final": bool(old.get("final")), "built": old.get("built"), "weeks": old.get("weeks")})
         continue
+    if old and old.get("def") and not new.get("def"):   # no play-by-play today: yesterday's defense games beat none
+        new["def"] = old["def"]
+        print(f"::warning::{y}: no play-by-play, so defense stats are carried over from the last build")
     bad = check(y, new, old)
     if bad:
         problems.append(bad)

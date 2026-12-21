@@ -10,10 +10,10 @@ def ok(c, name):
     if not c: fails.append(name)
 
 
-def build(raw, weeks_played=3, last=5, teams=TEAMS, bye=("KC", 5)):
+def build(raw, weeks_played=3, last=5, teams=TEAMS, bye=("KC", 5), off=()):
     games, krows, drows, pw = [], [], [], []
     for w in range(1, last + 1):
-        tms = [t for t in teams if t not in (bye[0], "LV")] if w == bye[1] else list(teams)   # KC and LV off in the bye week
+        tms = [t for t in teams if t not in (bye[0], "LV")] if w == bye[1] else [t for t in teams if t not in off] if w == weeks_played + 1 else list(teams)   # KC and LV off in the bye week
         for i in range(0, len(tms) - 1, 2):
             h, a = tms[i], tms[i + 1]
             played = w <= weeks_played
@@ -65,4 +65,11 @@ ok(code2 == 0 and not os.path.exists(os.path.join(raw2, "kdst.json")), "no week 
 raw3 = tempfile.mkdtemp(); sp3, pp3 = build(raw3, teams=TEAMS[:20])
 code3, _ = run(raw3, sp3, os.path.join(raw3, "kdst.json"), pp3)
 ok(code3 == 1 and not os.path.exists(os.path.join(raw3, "kdst.json")), "too few teams projected: nothing written, exit 1")
+raw4 = tempfile.mkdtemp(); sp4, pp4 = build(raw4)
+st4 = json.load(open(sp4)); del st4["def"]; json.dump(st4, open(sp4, "w"))   # play-by-play missing that day
+code4, log4 = run(raw4, sp4, os.path.join(raw4, "kdst.json"), pp4)
+ok(code4 == 1 and "0 defenses" in log4 and not os.path.exists(os.path.join(raw4, "kdst.json")), "kickers but no defenses: nothing written, exit 1")
+raw5 = tempfile.mkdtemp(); sp5, pp5 = build(raw5, off=("ARI", "ATL", "BAL", "BUF", "CAR", "CHI"))
+code5, log5 = run(raw5, sp5, os.path.join(raw5, "kdst.json"), pp5)
+ok(code5 == 0, "a week with six teams on a bye still builds" + ("" if code5 == 0 else f": {log5[-200:]}"))
 sys.exit(1 if fails else 0)

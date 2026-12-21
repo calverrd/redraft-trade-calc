@@ -3,7 +3,7 @@
 // seasons only). The nudge (points per week, from the backtested model) moves him along that curve, capped at one
 // round either way, and the board ranks by value over a replacement starter in the synced league's lineup, so a
 // superflex, 3-WR or TE-flex league reorders positions. Tiers split the ranked list where the value drops most.
-import { replacementBaselines } from './vorp.js?v=34a66d3f';
+import { replacementBaselines } from './vorp.js?v=48de5940';
 
 export const QB_TE = ['QB', 'RB', 'WR', 'TE'];
 export const SEASON_WEEKS = 17;   // points per week -> a season, only to make the value column readable

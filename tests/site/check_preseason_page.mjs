@@ -39,6 +39,7 @@ for (const width of [1280, 390]) {
   const rows = () => page.locator('tr[data-player]').count();
 
   // ---- no league: the default lineup ----
+  fakeHistory = [{ date: new Date().toISOString().slice(0, 10), p: {} }];   // the tracker's first day, whatever the real file holds by now
   await page.goto(`${BASE}#preseason`);
   await page.waitForSelector('[data-board]');
   ok(await page.getAttribute(`[data-season="${first}"]`, 'aria-pressed') === 'true', `${width}: opens on the newest board (${first})`);
@@ -112,6 +113,7 @@ for (const width of [1280, 390]) {
     for (const p of st.draft.picks.filter(p => p.isKeeper && p !== ks[0] && p !== k2)) p.isKeeper = false;
     localStorage.setItem('rtc_league_state', JSON.stringify(s));
   }, [real, kick]);
+  fakeHistory = [{ date: new Date().toISOString().slice(0, 10), p: {} }];   // the tracker's first day, whatever the real file holds by now
   await page.goto(`${BASE}#preseason`); await page.waitForSelector('[data-board]');
   ok(await page.locator('[data-changes-empty]').count() === 1, `${width}: changes tracker: says tracking started, before a week of snapshots`);
   ok((await page.textContent('[data-fp-note]') || '').includes('June'), `${width}: before FantasyPros' draft ranks, the board says Avoids use the main nudge`);

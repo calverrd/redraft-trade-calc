@@ -8,5 +8,6 @@ export const VALUES_URL = './data/values_redraft.json';
 export const USAGE_URL = './data/usage.json';
 export const KDST_URL = './data/kdst.json';
 export const WEEK_PROJ_URL = './data/proj.json';      // next week's matchup projections (scripts/proj/build_proj.py)
+export const SLEEPER_WEEK_URL = './data/sleeper_week.json';   // Sleeper's stat lines for this week and next (scripts/proj/build_sleeper_week.py)
 export const DEPTH_URL = './data/depth.json';          // injury tags (scripts/build_redraft_data.py)
 export const DEPTH_CHART_URL = './data/depth-chart.json';

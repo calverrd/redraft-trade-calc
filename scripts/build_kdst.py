@@ -16,8 +16,8 @@ line yet, from each team's last 6 posted lines ("est"). Backtested there on 2023
 Each team's kicker = the kicker who kicked for it in its latest game (nflverse weekly stats), as a Sleeper id: from
 DynastyProcess's id table, else this site's data/players.json (its gsis id, then a unique kicker name on that team). A team whose
 kicker can't be matched still gets its D/ST and its K number (kicker null).
-Writes nothing and exits 1 if fewer than MIN_TEAMS teams get a projection for the first remaining week; exits 0 with
-nothing written when no regular-season week is left.
+Writes nothing and exits 1 if too few teams get a kicker projection, or a defense projection, for the first remaining
+week (under 90% of the teams on that week's schedule, or under MIN_TEAMS); exits 0 with nothing written when no regular-season week is left.
 """
 import json
 import os
@@ -31,7 +31,7 @@ import pandas as pd
 RAW, STATS, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 PLAYERS = sys.argv[4] if len(sys.argv) > 4 else None
 HERE = os.path.dirname(os.path.abspath(__file__))
-MIN_TEAMS = 28   # a normal week has 26-32 teams playing (byes); well under that = a bad build
+MIN_TEAMS = 24   # a week has 26-32 teams playing (at most six on a bye); under this = a bad schedule or build
 TEAM = {"OAK": "LV", "LVR": "LV", "SD": "LAC", "SDG": "LAC", "STL": "LA", "LAR": "LA", "JAC": "JAX", "WSH": "WAS"}
 # nflverse calls the Rams "LA"; this site (Sleeper's DST ids, players.json, the ESPN adapter) uses "LAR". The output is
 # keyed by the site's team ids (Gemini, Dec 19: an "LA" key made a second, unowned Rams defense).
@@ -73,9 +73,12 @@ def main():
             if dst is not None:
                 t["dst"][str(w)] = dst
             t["src"][str(w)] = src
-    first = sum(1 for t in teams.values() if str(left[0]) in t["dst"] or str(left[0]) in t["k"])
-    if first < MIN_TEAMS:
-        print(f"::error::kdst.json: only {first} teams projected for week {left[0]}; not written")
+    # both sides must be there (Dec 21, 2026: a file with every kicker and no defense passed an either-or count)
+    n = {side: sum(1 for t in teams.values() if str(left[0]) in t[side]) for side in ("k", "dst")}
+    wk0 = g[g.week == left[0]]
+    need = max(MIN_TEAMS, 0.9 * len(set(wk0.home_team) | set(wk0.away_team)))   # 90%: hand-set, allows two or three gaps
+    if min(n.values()) < need:
+        print(f"::error::kdst.json: week {left[0]} has {n['k']} kickers and {n['dst']} defenses projected, under {need:.0f}; not written")
         return 1
 
     # each team's latest kicker -> Sleeper id

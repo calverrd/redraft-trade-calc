@@ -1,7 +1,7 @@
 // League page math (CLAUDE.md §4 #league): standings, all-play, Monte Carlo playoff odds, remaining strength of
 // schedule, power rankings and the playoff-weeks matrix. A week counts as played once the league's current week is
 // past it (the current week's games may still be going).
-import { fantasyWeeks } from './vorp.js?v=34a66d3f';
+import { fantasyWeeks } from './vorp.js?v=48de5940';
 import { optimalLineup } from './lineup.js?v=ccfdee7c';
 
 export const playedRows = state => {
@@ -54,6 +54,11 @@ export function remainingSchedule(state) {
  *  tested on 960 real head-to-head games (log loss 0.553 -> 0.525). Until there are 10 more team-games than teams,
  *  the dynasty site's stand-in spread of 22 points is used (its NUMBERS.md P7: hand-set, only for the first weeks). */
 export const SPREAD_STAND_IN = 22;
+/** A team's average is pulled toward the league's as if it had played this many extra average games, and the odds allow
+ *  for how uncertain it still is. Fit on 390 real matchups of the owner's Sleeper league (2019-2026, each week predicted
+ *  from the weeks before it): log loss 0.668 with no pull, 0.657 at 4, and nearly flat from 2 to 6
+ *  (docs/reports/accuracy.md). */
+export const MEAN_PULL_GAMES = 4;
 export function teamScoring(state) {
   const pts = {};
   for (const r of playedRows(state)) (pts[r.teamId] ||= []).push(r.points);
@@ -64,7 +69,7 @@ export function teamScoring(state) {
   const spread = cnt > n + 10 ? Math.sqrt(ss / (cnt - n)) : SPREAD_STAND_IN;
   return Object.fromEntries(state.teams.map(t => {
     const p = pts[t.teamId] || [];
-    return [t.teamId, { mean: p.length ? mean(p) : lm, sd: spread, games: p.length }];
+    return [t.teamId, { avg: p.length ? mean(p) : lm, mean: (mean(p) * p.length + lm * MEAN_PULL_GAMES) / (p.length + MEAN_PULL_GAMES), meanSd: spread / Math.sqrt(p.length + MEAN_PULL_GAMES), sd: spread, games: p.length }];
   }));
 }
 
@@ -73,7 +78,7 @@ export function remainingSos(state) {
   const sc = teamScoring(state), sched = remainingSchedule(state), out = {};
   for (const t of state.teams) {
     const opps = Object.values(sched).flatMap(pairs => pairs.filter(p => p.includes(t.teamId)).map(p => (p[0] === t.teamId ? p[1] : p[0])));
-    out[t.teamId] = { games: opps.length, oppAvg: opps.length ? mean(opps.map(o => sc[o].mean)) : null };
+    out[t.teamId] = { games: opps.length, oppAvg: opps.length ? mean(opps.map(o => sc[o].avg)) : null };
   }
   return out;
 }
@@ -100,8 +105,10 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219 } = {}) {
   const rnd = mulberry32(seed);
   for (let s = 0; s < n; s++) {
     const cur = Object.fromEntries(teams.map(id => [id, { w: base[id].w, pf: base[id].pf }]));
+    // each simulated season first draws how good every team really is, then plays its games
+    const mu = final ? null : Object.fromEntries(teams.map(id => [id, sc[id].mean + sc[id].meanSd * gauss(rnd)]));
     for (const w of weeks) for (const [a, b] of sched[w]) {
-      const pa = sc[a].mean + sc[a].sd * gauss(rnd), pb = sc[b].mean + sc[b].sd * gauss(rnd);
+      const pa = mu[a] + sc[a].sd * gauss(rnd), pb = mu[b] + sc[b].sd * gauss(rnd);
       cur[a].pf += pa; cur[b].pf += pb;
       if (pa > pb) cur[a].w++; else cur[b].w++;
     }
@@ -127,7 +134,7 @@ export function powerRankings(state, proj) {
     const week = w => optimalLineup(ids, id => { const p = proj.players[id]; return p ? { pos: p.pos, value: p.weekly[w] || 0 } : null; }, state.settings.starterSlots).total;
     const ahead = proj.weeks.map(week);
     const matrix = playoffWeeks.map(w => {
-      const played = state.matchups.find(m => m.teamId === t.teamId && m.week === w && w < state.currentWeek);
+      const played = state.matchups.find(m => m.teamId === t.teamId && m.week === w && (w < state.currentWeek || (w === proj.overWeek && m.points > 0)));
       if (played) return { week: w, pts: played.points, actual: true };
       return { week: w, pts: proj.weeks.includes(w) ? week(w) : null, actual: false };
     });

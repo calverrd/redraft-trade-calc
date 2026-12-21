@@ -1,5 +1,23 @@
 # ROS lab
 
+## Run 4 (Dec 21, 2026): expert consensus and injury status; and a correction to the 2026 holdout
+
+`run4.py`, `RESULTS_run4.md`; the arithmetic is `scripts/proj/ros_blend.py`, shared with the daily build. Run 3's model was
+only ever compared with season-to-date averages. FantasyPros' rest-of-season consensus (DynastyProcess' weekly copies,
+2020 on) beats it at every position, and a blend of the two plus injury status beats both. Walk-forward 2021-2025, average
+miss in PPR points per remaining team game, run 3 -> run 4: QB 5.26 -> 4.63, RB 3.92 -> 3.43, WR 3.89 -> 3.41, TE 3.35 ->
+3.01, better in 5 of 5 seasons each. With ranks and injury tags a week old (Tuesday to Thursday): 4.92, 3.60, 3.62, 3.17,
+4 or 5 of 5. 2026 through Week 14, fit on 2020-2025: all positions 4.06 -> 3.58 (3.80 with old ranks); TE is level (2.62),
+2.73 with old ranks. Run 3's availability model gave players on injured reserve 47% of the remaining games; they played 16%.
+
+An interaction term (rank x model) was tried and dropped: same accuracy, but it made a better model projection lower
+the top players' result.
+
+**Correction:** `HOLDOUT_2026.md` below graded "through Week 15" on a stats file that held one Week 15 game, so 30 teams'
+players were counted as scoring 0 in a week they hadn't played. Rerun on complete weeks (through Week 14, cutoffs 4-12),
+run 2's model beats season-to-date PPG on both measures at every position, TE included (2.65 vs 2.84; rank 0.551 vs
+0.516). TE is no longer marked provisional. The 14-week rerun also replaces `HOLDOUT_2026_k12.md` and the TE caveats in runs 2 and 3.
+
 ## Run 3 (Dec 19, 2026): per-stat combining passes everywhere; ranges calibrated; model in production
 
 `run3.py`, `RESULTS_run3.md`. Run 2 combined fantasy points per scoring format; the site needs stat lines it can score

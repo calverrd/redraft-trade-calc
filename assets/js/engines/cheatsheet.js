@@ -33,7 +33,7 @@ export function cheatSheet(table, { mode = 'ros', week = null, mine = null, vs =
       const games = plays.get(p.nflTeam), sb = proj.byes?.[p.nflTeam];
       const byeWeek = sb ? weeks.find(x => sb.includes(x)) ?? null : p.nflTeam && games ? weeks.find(x => !games.has(x)) ?? null : null;
       const status = !synced ? 'none' : r.owner == null ? 'free' : r.owner === mine ? 'mine' : r.owner === vs ? 'vs' : 'other';
-      return { id: r.id, name: r.name, nflTeam: r.nflTeam, pts, status, owner: r.owner, bye: mode === 'week' ? null : byeWeek, injury: p.injury || null };
+      return { id: r.id, name: r.name, nflTeam: r.nflTeam, pts, status, owner: r.owner, bye: mode === 'week' ? null : byeWeek, injury: p.injury || null, missed: p.lastWeekTag || null };
     }).filter(x => x.pts > 0)   // weekly: players on a bye or out that week aren't ranked
       .sort((a, b) => b.pts - a.pts || a.name.localeCompare(b.name)).slice(0, CHEAT_DEPTH[pos]);
     rows.forEach((x, i) => { x.rank = i + 1; });
