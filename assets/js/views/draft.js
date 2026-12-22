@@ -15,7 +15,7 @@ import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=6
 import { pollEspnDraft } from '../adapters/espn.js?v=02822161';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=dba4d14f';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=2c58473d';
-import { LIST_BADGE } from './preseason.js?v=3c15100c';
+import { LIST_BADGE } from './preseason.js?v=241d4780';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -142,7 +142,7 @@ export async function render(el) {
     const chips = h('div', { class: 'flex flex-wrap gap-1 text-sm' }, ...['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'].map(p => h('button', { type: 'button', 'aria-pressed': String(S.pos === p), class: `px-2 py-1 rounded ${S.pos === p ? ACC : 'bg-slate-100 dark:bg-slate-800'}`, onclick: () => { S.pos = p; draw(); } }, p)));
     const need = h('input', { type: 'checkbox', checked: S.needOnly, 'aria-label': 'Only positions I still need' });
     need.addEventListener('change', () => { S.needOnly = need.checked; draw(); });
-    const td = (cls, ...c) => h('td', { class: `py-1 pr-2 ${cls}` }, ...c), num = 'tabular-nums';
+    const td = (cls, ...c) => h('td', { class: `py-1 pr-1 sm:pr-2 ${cls}` }, ...c), num = 'tabular-nums';
     const cells = order
       ? r => [td(num, fmt(r.price, 1)), td(`${num} ${r.spots > 0 ? 'text-emerald-700 dark:text-emerald-300' : r.spots < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-slate-400'}`, r.spots ? `${r.spots > 0 ? '▲' : '▼'}${Math.abs(r.spots)}` : '—'), td(num, odd(r.beat)), td(num, odd(r.flop))]
       : r => [td(num, fmt(r.value)), td(num, fmt(r.vorp)), td(num, fmt(r.drop))];
@@ -154,7 +154,7 @@ export async function render(el) {
       ...(order?.age?.stale ? [h('p', { class: 'mt-1 text-sm text-rose-700 dark:text-rose-300', role: 'alert', 'data-stale': '1' }, `These prices are from ${order.age.date}. They update every morning, so something is wrong with the daily update. Check Sleeper's ADP before you pick.`)] : []),
       h('div', { class: 'mt-2 flex flex-wrap items-center gap-3' }, chips, h('label', { class: 'flex items-center gap-1 text-sm' }, need, 'Need only')),
       h('div', { class: 'overflow-x-auto' }, h('table', { class: 'mt-2 w-full text-sm', 'data-best': '1' },
-        h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, ...(order ? ['#', 'Player', 'ADP', 'Move', 'Beats price', 'Flops', ''] : ['#', 'Player', 'Value', 'Over repl.', 'Drop', '']).map(t => h('th', { class: 'py-1 pr-2' }, t)))),
+        h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, ...(order ? ['#', 'Player', 'ADP', 'Move', 'Beats price', 'Flops', ''] : ['#', 'Player', 'Value', 'Over repl.', 'Drop', '']).map(t => h('th', { class: 'py-1 pr-1 sm:pr-2' }, t)))),
         h('tbody', {}, ...list.map((r, i) => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800', 'data-best-player': r.id },
           td('text-slate-500', String(i + 1)),
           td('', r.name, badge(order?.lists.get(r.id)), r.inj ? [' ', h('span', { class: `text-[10px] px-1.5 rounded ${LIST_BADGE.avoid[1]}` }, r.inj)] : null, ' ',

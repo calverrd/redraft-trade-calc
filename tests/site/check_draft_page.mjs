@@ -67,6 +67,7 @@ for (const width of [1280, 390]) {
   ok(await page.locator('[data-best] tbody tr').count() > 0, `${width}: best available listed`);
   if (width < 500) {
     const over = [];
+    await page.addStyleTag({ content: '*{font-family:"DejaVu Sans",sans-serif !important}' });   // about the widest font a phone would fall back to
     for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 900 }); const [a, b] = await page.$eval('[data-best]', t => { const x = t.closest('.overflow-x-auto'); return [x.scrollWidth, x.clientWidth]; }); if (a > b + 1) over.push(`${w}: ${a} in ${b}`); }
     await page.setViewportSize({ width, height: 900 }); ok(!over.length, `${width}: every best-available column fits on a phone`, over.join());
   }
@@ -249,7 +250,8 @@ for (const width of [1280, 390]) {
     ok(await page.locator('[data-badge-note]').isVisible() && /tested in snake drafts\. They aren't part of these prices, which haven't been tested against real auctions\./.test(note), `${width}, auction: says the badges aren't price tests`, note);
     if (width < 500) {
       const over = [];
-      for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 900 }); const [a, b] = await page.$eval('[data-prices]', t => { const x = t.closest('.overflow-x-auto'); return [x.scrollWidth, x.clientWidth]; }); if (a > b + 1) over.push(`${w}: ${a} in ${b}`); }
+      await page.addStyleTag({ content: '*{font-family:"DejaVu Sans",sans-serif !important}' });   // about the widest font a phone would fall back to
+    for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 900 }); const [a, b] = await page.$eval('[data-prices]', t => { const x = t.closest('.overflow-x-auto'); return [x.scrollWidth, x.clientWidth]; }); if (a > b + 1) over.push(`${w}: ${a} in ${b}`); }
       ok(!over.length, `${width}, auction: every price column fits on a phone`, over.join());
     }
     ok(!errors.length, `${width}, auction: no page errors`, errors.join(' | '));

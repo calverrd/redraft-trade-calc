@@ -41,7 +41,7 @@ for (const width of [1280, 390]) {
 
   // on a phone every column shows without scrolling the table sideways (long names and badges have to wrap)
   const tableFits = async (sel, at = [390, 360]) => {
-    const over = [];
+    const over = []; await page.addStyleTag({ content: '*{font-family:"DejaVu Sans",sans-serif !important}' });   // about the widest font a phone would fall back to
     for (const w of at) { await page.setViewportSize({ width: w, height: 900 }); over.push(...await page.$$eval(sel, (t, w) => t.map(x => x.closest('.overflow-x-auto')).filter(b => b.scrollWidth > b.clientWidth + 1).map(b => `${w}: ${b.scrollWidth} in ${b.clientWidth}`), w)); }
     await page.setViewportSize({ width, height: 900 }); return over.join(', ');
   };
@@ -69,7 +69,7 @@ for (const width of [1280, 390]) {
     ok(groups[0] === 'Round 1' && groups[1] === 'Round 2' && groups.length >= 10, `${tag}: overall board split by round`, groups.slice(0, 3).join());
     const shown = await page.$$eval('tr[data-player]', t => t.map(r => ({ move: Number(r.querySelector('[data-move]').dataset.move), beat: r.querySelector('[data-beat]').dataset.beat, flop: r.querySelector('[data-flop]').dataset.flop })));
     ok(shown.slice(0, 100).every(r => r.beat !== '' && r.flop !== '' && +r.beat > 0 && +r.beat < 1) && shown.every(r => Math.abs(r.move) <= N), `${tag}: every early player has his odds; no move over a round`);
-    if (width < 500) { await page.click('[data-seasons] summary'); const over = [await tableFits('[data-board]'), await tableFits('[data-seasons] table', [390])].filter(Boolean).join(); await page.click('[data-seasons] summary'); ok(!over, `${tag}: every column fits on a phone, season by season too`, over); }
+    if (width < 500) { await page.click('[data-seasons] summary'); const over = [await tableFits('[data-board]'), await tableFits('[data-seasons] table')].filter(Boolean).join(); await page.click('[data-seasons] summary'); ok(!over, `${tag}: every column fits on a phone, season by season too`, over); }
     // a week-old snapshot (served in place of the real one): one player gone, one new, one moved up 10 picks, and the best call turned bad
     const cur = (await (await page.request.get(`${BASE}data/preseason/${first}.json`)).json()).players;
     const best = [...cur].filter(p => p.adp > 2 && p.adp < 45).sort((x, y) => y.call - x.call)[0];

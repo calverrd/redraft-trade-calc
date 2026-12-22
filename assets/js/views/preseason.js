@@ -160,12 +160,12 @@ export async function render(el) {
       list = list.filter(r => (!S.hideKept || !kept.has(r.id)) && (!S.late || r.price > lateFrom) && (S.list === 'all' || lists.get(r.id) === S.list) && (!q || r.name.toLowerCase().includes(q)));
       const cols = look ? 7 : 6;
       const head = h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400 align-bottom' },
-        h('th', { class: 'py-1 pr-2' }, '#'), h('th', {}, 'Player'),
-        h('th', { class: 'pr-2', title: `${sf ? 'Sleeper superflex ADP' : 'Sleeper PPR ADP'} (and position rank by ADP)` }, 'ADP'),
-        h('th', { class: 'pr-2', title: 'How many picks earlier (▲) or later (▼) than his ADP this board takes him, at most a round' }, 'Move'),
-        h('th', { class: 'pr-2', title: 'Chance he gives you more than his draft price usually does' }, 'Beats price'),
-        h('th', { class: 'pr-2', title: 'Chance he falls 2 or more points a week short of his price' }, 'Flops'),
-        ...(look ? [h('th', { class: 'pr-2', title: `Points a week against his price (weeks he missed count as a waiver player), then PPR points per game and games played, Weeks 1-${board.weeks}` }, 'Result')] : []));
+        h('th', { class: 'py-1 pr-1 sm:pr-2' }, '#'), h('th', {}, 'Player'),
+        h('th', { class: 'pr-1 sm:pr-2', title: `${sf ? 'Sleeper superflex ADP' : 'Sleeper PPR ADP'} (and position rank by ADP)` }, 'ADP'),
+        h('th', { class: 'pr-1 sm:pr-2', title: 'How many picks earlier (▲) or later (▼) than his ADP this board takes him, at most a round' }, 'Move'),
+        h('th', { class: 'pr-1 sm:pr-2', title: 'Chance he gives you more than his draft price usually does' }, 'Beats price'),
+        h('th', { class: 'pr-1 sm:pr-2', title: 'Chance he falls 2 or more points a week short of his price' }, 'Flops'),
+        ...(look ? [h('th', { class: 'pr-1 sm:pr-2', title: `Points a week against his price (weeks he missed count as a waiver player), then PPR points per game and games played, Weeks 1-${board.weeks}` }, 'Result')] : []));
       let last = null;
       const rows = [];
       for (const r of list) {
@@ -179,20 +179,20 @@ export async function render(el) {
         if (r.reasons?.length) sub.push(h('span', { 'data-reasons': '1', title: r.reasons.join(' · ') }, `${sub.length ? ' · ' : ''}${r.reasons.slice(0, 2).join(' · ')}${r.reasons.length > 2 ? ' …' : ''}`));
         const has = typeof r.beat === 'number' && !r.out;
         rows.push(h('tr', { class: `border-t border-slate-100 dark:border-slate-800 align-top ${kept.has(r.id) ? 'opacity-60' : ''}`, 'data-player': r.id },
-          h('td', { class: 'py-1 pr-2 tabular-nums' }, String(v === 'Overall' ? r.rank : r.posRank)),
-          h('td', { class: 'pr-2' }, h('span', { class: 'font-medium' }, r.name),
+          h('td', { class: 'py-1 pr-1 sm:pr-2 tabular-nums' }, String(v === 'Overall' ? r.rank : r.posRank)),
+          h('td', { class: 'pr-1 sm:pr-2' }, h('span', { class: 'font-medium' }, r.name),
             ...(kind ? [' ', h('span', { class: `text-[10px] px-1.5 rounded ${LIST_BADGE[kind][1]}`, 'data-list-badge': kind }, LIST_BADGE[kind][0])] : []),
             ...(r.inj || r.out ? [' ', h('span', { class: `text-[10px] px-1.5 rounded ${LIST_BADGE.avoid[1]}`, 'data-out': '1', title: `On IR, PUP, suspended or off the roster${look ? ' at kickoff' : ''}, so on no list: the tests left such players out` }, r.inj || 'out Week 1')] : []),
             ...(kept.has(r.id) ? [' ', h('span', { class: 'text-[10px] px-1.5 rounded bg-[#D97757]/15 text-[#B85636] dark:text-[#E08A6A]', 'data-kept': '1' }, look ? 'kept' : 'keeper')] : []), ' ',
             // on a phone the details go under the name (the spaces before the badges let a narrow column wrap)
             h('span', { class: 'block sm:inline text-xs text-slate-500' }, h('span', { class: POS_CLS[r.pos], 'data-pos': '1' }, `${r.pos}${v === 'Overall' ? r.posRank : ''}`),
               `${v === 'Overall' && r.posRank <= TIER_DEPTH[r.pos] ? ` tier ${posTier.get(r.id)}` : ''} · ${r.team || 'FA'}${r.rookie ? ' · rookie' : r.age ? ` · ${r.age}` : ''}`)),
-          h('td', { class: 'pr-2 tabular-nums whitespace-nowrap', 'data-adp': String(r.price) }, fmt(r.price, 1), h('span', { class: 'block sm:inline sm:ml-1 text-xs text-slate-500' }, `${r.pos}${r.posAdpRank}`)),
-          h('td', { class: 'pr-2 tabular-nums', 'data-move': String(r.spots) }, move),
-          h('td', { class: `pr-2 tabular-nums ${has ? r.beat >= BEAT_GOOD ? GOOD : r.beat <= BEAT_BAD ? BAD : '' : 'text-slate-400'}`, 'data-beat': has ? String(r.beat) : '' }, has ? pct(r.beat) : '—'),
-          h('td', { class: `pr-2 tabular-nums ${has ? r.flop <= FLOP_GOOD ? GOOD : r.flop >= FLOP_BAD ? BAD : '' : 'text-slate-400'}`, 'data-flop': has ? String(r.flop) : '' }, has ? pct(r.flop) : '—'),
-          ...(look ? [h('td', { class: 'pr-2 tabular-nums whitespace-nowrap' }, h('span', { class: r.vs_price >= 2 ? GOOD : r.vs_price <= -2 ? BAD : '', 'data-vs-price': String(r.vs_price) }, sgn(r.vs_price)), h('span', { class: 'block sm:inline sm:ml-1 text-xs text-slate-500' }, r.gp ? `${fmt(r.ppg, 1)} · ${r.gp}g` : 'no games'))] : [])));
-        if (sub.length) rows.push(h('tr', { class: kept.has(r.id) ? 'opacity-60' : '', 'data-sub': r.id }, h('td', {}), h('td', { colspan: cols - 1, class: 'pb-1 pr-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400' }, ...sub)));
+          h('td', { class: 'pr-1 sm:pr-2 tabular-nums whitespace-nowrap', 'data-adp': String(r.price) }, fmt(r.price, 1), h('span', { class: 'block sm:inline sm:ml-1 text-xs text-slate-500' }, `${r.pos}${r.posAdpRank}`)),
+          h('td', { class: 'pr-1 sm:pr-2 tabular-nums', 'data-move': String(r.spots) }, move),
+          h('td', { class: `pr-1 sm:pr-2 tabular-nums ${has ? r.beat >= BEAT_GOOD ? GOOD : r.beat <= BEAT_BAD ? BAD : '' : 'text-slate-400'}`, 'data-beat': has ? String(r.beat) : '' }, has ? pct(r.beat) : '—'),
+          h('td', { class: `pr-1 sm:pr-2 tabular-nums ${has ? r.flop <= FLOP_GOOD ? GOOD : r.flop >= FLOP_BAD ? BAD : '' : 'text-slate-400'}`, 'data-flop': has ? String(r.flop) : '' }, has ? pct(r.flop) : '—'),
+          ...(look ? [h('td', { class: 'pr-1 sm:pr-2 tabular-nums whitespace-nowrap' }, h('span', { class: r.vs_price >= 2 ? GOOD : r.vs_price <= -2 ? BAD : '', 'data-vs-price': String(r.vs_price) }, sgn(r.vs_price)), h('span', { class: 'block sm:inline sm:ml-1 text-xs text-slate-500' }, r.gp ? `${fmt(r.ppg, 1)} · ${r.gp}g` : 'no games'))] : [])));
+        if (sub.length) rows.push(h('tr', { class: kept.has(r.id) ? 'opacity-60' : '', 'data-sub': r.id }, h('td', {}), h('td', { colspan: cols - 1, class: 'pb-1 pr-1 sm:pr-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400' }, ...sub)));
       }
       tableBox.replaceChildren(
         h('div', { class: 'overflow-x-auto' }, h('table', { class: 'w-full text-sm', 'data-board': v }, h('thead', {}, head), h('tbody', {}, ...rows))),
@@ -226,7 +226,9 @@ export async function render(el) {
       h('p', { class: `${MUTED} mt-1`, 'data-caveat': '1' }, `Expect less in a new season: the signals were picked with ${picked[0]}-${picked[1]} in view. ${last.season} was held back and run once, at the end: the calls ${ck.test.ppr <= 0 ? 'missed' : `came in at about ${Math.round(100 * ck.test.ppr / ck.earlier.ppr.mean)}% of their usual strength`}${lastDrafts ? `, and the order ${lastDrafts.board[0] > lastDrafts.adp[0] ? 'beat' : 'lost to'} ADP` : ''}.`),
       h('details', { class: 'mt-2', 'data-seasons': '1' }, h('summary', { class: 'cursor-pointer font-medium' }, 'Season by season'),
         h('div', { class: 'overflow-x-auto mt-2' }, h('table', { class: 'text-sm' },
-          h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 align-bottom' }, h('th', { class: 'pr-2' }, 'Season'), ...['Targets, rounds 1-5', 'Targets, rounds 6-10', 'Avoids, rounds 1-5', 'Avoids, rounds 6-10', 'This order vs. ADP'].map(t => h('th', { class: 'px-1 sm:px-2' }, t)))),
+          h('thead', { class: 'text-left text-xs text-slate-500' },
+            h('tr', {}, h('th', { class: 'pr-2' }, 'Season'), h('th', { class: 'px-1 sm:px-2', colspan: 2 }, 'Targets, rounds'), h('th', { class: 'px-1 sm:px-2', colspan: 2 }, 'Avoids, rounds'), h('th', { class: 'px-1 sm:px-2' }, 'Order')),
+            h('tr', {}, h('th', {}), ...['1-5', '6-10', '1-5', '6-10', 'vs. ADP'].map(t => h('th', { class: 'px-1 sm:px-2 font-normal whitespace-nowrap' }, t)))),
           h('tbody', {}, ...model.record.map(r => { const d = r.drafts?.[shape]; return h('tr', { class: 'border-t border-slate-100 dark:border-slate-800', 'data-season-row': String(r.season) }, h('td', { class: 'pr-2 tabular-nums' }, String(r.season)),
             cell(r.target_early[0], 1), cell(r.target_mid[0], 1), cell(r.avoid_early[0], -1), cell(r.avoid_mid[0], -1), cell(d ? d.board[0] - d.adp[0] : null, 1)); })))),
         h('p', { class: `${MUTED} mt-2` }, `Points a week, full PPR for the lists. Lists: against their draft price, so Avoids are right when they're below zero. Green = right that season. On average: Targets ${sgn(T.target_early.avg)} and ${sgn(T.target_mid.avg)}, Avoids ${sgn(T.avoid_early.avg)} and ${sgn(T.avoid_mid.avg)}. Order: points a week in about 2,000 simulated drafts and seasons a year, in a ${shape} league without keepers, played with what players really scored. Moving random players by the same amounts averaged ${sgn(moves.average)}.`),
