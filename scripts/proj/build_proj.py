@@ -64,7 +64,7 @@ RANGES_ON = BUNDLE_ON and not os.environ.get("PROJ_RANGES_OFF")   # NUMBERS N137
 # scripts/backtests/priors_check/. The .fillna(8.0) below is never reached (only these four positions are kept).
 POS_PRIOR = {"QB": 15.5, "RB": 8.5, "WR": 8.5, "TE": 6.5}
 BLEND = {"QB": 0.6, "RB": 0.25, "WR": 0.3, "TE": 0.45}   # our share of the blend (rest = Sleeper), fit on 2025
-# (Dec 22 2026) the learned mix, mix.py / mix_model.json (NUMBERS N161-N163; scripts/backtests/stack_lab). MIX_ON = False (or PROJ_MIX_OFF=1): no
+# (Dec 22 2026) the learned mix, mix.py / mix_model.json (NUMBERS N176-N178; scripts/backtests/stack_lab). MIX_ON = False (or PROJ_MIX_OFF=1): no
 # "m" in the file and the page shows the fixed-weight blend, as before.
 MIX_ON = not os.environ.get("PROJ_MIX_OFF")
 # The expert consensus ranks inside the mix: OFF. On Dec 18 2026 the owner set that feed (fetch_fp_ecr.py) as comparison only, so it stays out of
@@ -201,7 +201,7 @@ def fill_roofs(games, season):
     """(Dec 22 2026) nflverse posts "open" / "closed" for a retractable roof only once the game is over, so an upcoming game there came with a
     blank roof and read as outdoors, while the model learned those stadiums as indoors (closed 5 times in 6 since 2021). In those
     games our number ran 0.55 points low for QBs and 0.37 for WRs (2020-2026; -0.10 and -0.01 with the roof known). A blank roof at
-    a home team whose last two seasons of home games were mostly posted open / closed now counts as closed (NUMBERS N165). In place; returns the games filled."""
+    a home team whose last two seasons of home games were mostly posted open / closed now counts as closed (NUMBERS N180). In place; returns the games filled."""
     past = games[games.season.between(season - 2, season) & games.roof.notna()]
     share = past.roof.isin(["open", "closed"]).groupby(past.home_team).mean()
     retract = set(share[share > 0.5].index)   # by stadium: ARI, ATL, DAL, HOU, IND today; the odd neutral-site game doesn't make a team one
@@ -626,7 +626,7 @@ def build_mix(test, sl_feed, games, ids, cur, wk, teams):
         print(f"  mix: all {n_in} builder inputs present" + (f"; blank for everyone this run: {', '.join(blank)}" if blank else ""))
         ranks, scraped = consensus_ranks(ids, cur, wk, teams) if CONSENSUS_ON else ({}, None)
         D = MX.shown(test, lines, ranks, model, BLEND)
-        if len(D) < 5 * len(teams):   # NUMBERS N163: a healthy run has 13-14 Sleeper-projected players a team
+        if len(D) < 5 * len(teams):   # NUMBERS N178: a healthy run has 13-14 Sleeper-projected players a team
             print(f"  mix: only {len(D)} players for {len(teams)} teams; not used")
             return None, None
         mv = (D.shown - D.today).abs()

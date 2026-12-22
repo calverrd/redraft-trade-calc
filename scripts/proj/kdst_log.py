@@ -4,7 +4,7 @@ then grades them once the week is in the stats file. Our side is the Schedule Ed
 1:1 and scored in standard scoring (K_STD_SC / DEF_STD_SC below), so the 2023-2025 backtest can be checked live:
   D/ST game = avg + 0.172 (own - avg) + 0.15 opp_effect - s (0.406 (opp_implied - league_implied) + 0.062), s = avg / 6.16
   K game    = avg + 0.1914 (own - avg) + 0.0756 (implied - league_implied) + 0.069 (implied - opp_implied) + 0.3668 dome - 0.3464 cold - 0.0714
-              (second version, Dec 22 2026: scripts/backtests/kdst_v2, NUMBERS N172; dome = a fixed dome, cold = Week 13 on at an outdoor stadium, a
+              (second version, Dec 22 2026: scripts/backtests/kdst_v2, NUMBERS N187; dome = a fixed dome, cold = Week 13 on at an outdoor stadium, a
               retractable roof is neither before kickoff. The page's league-scoring factor is 1 in standard scoring. K snapshots written before
               Dec 22 carry the first version: 0.396 own, 0.155 implied, 0.573 dome, - 0.28, times avg / 7.81)
 Lines: data/lines.json (posted line, else ratings from each team's last 6 posted lines, +/-0.8 home).

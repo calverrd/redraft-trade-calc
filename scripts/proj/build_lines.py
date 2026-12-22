@@ -45,7 +45,7 @@ def fill_roofs(games, season):
     """(Dec 22 2026) nflverse posts "open" / "closed" for a retractable roof only once the game is over, so an upcoming game there came with a
     blank roof and read as outdoors, while the model learned those stadiums as indoors (closed 5 times in 6 since 2021). In those
     games our number ran 0.55 points low for QBs and 0.37 for WRs (2020-2026; -0.10 and -0.01 with the roof known). A blank roof at
-    a home team whose last two seasons of home games were mostly posted open / closed now counts as closed (NUMBERS N165). In place; returns the games filled."""
+    a home team whose last two seasons of home games were mostly posted open / closed now counts as closed (NUMBERS N180). In place; returns the games filled."""
     past = games[games.season.between(season - 2, season) & games.roof.notna()]
     share = past.roof.isin(["open", "closed"]).groupby(past.home_team).mean()
     retract = set(share[share > 0.5].index)   # by stadium: ARI, ATL, DAL, HOU, IND today; the odd neutral-site game doesn't make a team one

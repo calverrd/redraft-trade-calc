@@ -31,7 +31,7 @@ export const ROLE_W2 = {  // UTIL_W2: forecast = c + a v1(last 4) + b v1(season)
   TE: { a: 0.3579, b: 0.7084, c: -0.341, top: 15.05 }
 };
 
-// version 3 (dynasty-trade-calc RF3_W, its NUMBERS.md N166 / N167): f = the forecast, u = the 0-100 score; intercept first, then forecastInputs' order
+// version 3 (dynasty-trade-calc RF3_W, its NUMBERS.md N181 / N182): f = the forecast, u = the 0-100 score; intercept first, then forecastInputs' order
 export const RF3_W = {
   RB: { top: 20.75,
     f: [0.51481, 0.047042, -0.076858, -3.2727, 9.3076, -3.2342, 16.705, -23.581, 18.568, 0.20957, 0.49013, 0.79472, 0.00020652, 0.10353, -5.5335, 3.0229, -16.7, 8.9376, 63.277, -55.662, -0.34883, -0.38579, 0.018063, 0.36683, 0.070951, 7.6637, 3.3042, -0.22359, -0.5319, -0.16259, 0.095436, -1.2342, 0.020682, 1.4465, 1.0519, 0.031405, 0.16056, 1.6119],

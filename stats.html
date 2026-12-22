@@ -23,7 +23,7 @@
      7990-7991  team code aliases
      9149-9165  depth charts (data/depth-chart.json)
      9539-9557  Sleeper names (data/sleeper-names.json)
-     11136-12986  the Stats tab: Players, Schedule Edge, Usage Chart, Projections (lines 11368-13380 of the Dec 22 version)
+     11136-12986  the Stats tab: Players, Schedule Edge, Usage Chart, Projections (lines 11414-13426 of the Dec 22 version)
      So Proj, K and D/ST projections, the Role Forecast and usage score, and Schedule Edge are the same formulas on both sites
      (tests/site/check_models.mjs checks each against the numbers it was tested with).
      The dynasty code is unchanged apart from: colours (blue to Claude orange), the "+ Calc" button and KTC / FantasyCalc
@@ -483,7 +483,7 @@
     // season: f = the forecast (≈ PPG): snap, rush, target and air-yard share and PPR points a game over his last 4 games and his season, how thin
     // the season still is, last season's points a game, NFL year and draft pick, and his last 1 and 2 games against his season; u = the
     // 0-100 score: the same without last season, year and pick, so it stays a read of this season's role. Ridge fits on 2013-2025
-    // (weights in rfInputs' order, intercept first; scripts/backtests/role_v3/role_export.py; NUMBERS N166-N167). Each season 2020-2025 by a fit that never
+    // (weights in rfInputs' order, intercept first; scripts/backtests/role_v3/role_export.py; NUMBERS N181-N182). Each season 2020-2025 by a fit that never
     // saw it: average miss RB 3.33 -> 3.21, WR 3.06 -> 2.92, TE 2.09 -> 1.97, better in 6 of 6 seasons at each; 2026 Weeks 1-15 the
     // same way. top = v2's, so a 65 still means the same PPG (about 1% of forecasts reach 100).
     // It needs "rf" on the player ([last season's PPR points a game or null, NFL season, draft pick]; build_stats.py), so season files built before that,
@@ -498,7 +498,7 @@
       TE: { top: 15.05,
         f: [0.10851, 0.022501, -0.029934, 28.556, -11.02, 3.0048, 26.857, 4.4255, 0.11647, 0.14216, 0.31694, -0.66312, -0.023429, 0.079282, -51.985, 64.322, -27.549, 7.9898, -1.4673, -4.9542, -0.10485, -0.37588, -0.015126, 0.53564, -0.88368, 10.146, 1.0973, -0.025862, -0.13248, -0.085561, 0.20063, -1.7092, 0.0071081, 1.6912, -0.69275, 0.016971, -0.072143, 2.9219],
         u: [0.43461, 0.022728, -0.043124, 24.876, -9.6875, 2.8112, 29.471, 3.9689, 3.3811, 0.15003, 0.30931, -0.31188, -0.02658, 0.11697, -39.748, 75.788, -25.953, 12.67, 0.15469, -8.4781, -0.11722, -0.33894, 0.0064557, 1.7601, -1.0737, 0.017497, -0.028133, 2.7591] } };
-    const RF3_THIN = 4;   // NUMBERS N167: thin = 4 / (games + 4): 0.8 after one game, 0.5 after 4, 0.2 after 16
+    const RF3_THIN = 4;   // NUMBERS N182: thin = 4 / (games + 4): 0.8 after one game, 0.5 after 4, 0.2 after 16
     function rfInputs(pos, h, rf) {
       const n = h.length, t = RF3_THIN / (n + RF3_THIN), mean = a => a.reduce((x, y) => x + y, 0) / a.length;
       const V = {}; ['snpp', 'rsh', 'tsh', 'aysh', 'ppr'].forEach(k => { V[k] = h.map(r => (k === 'ppr' ? statsPoints(r, pos, STATS_STD_SC) : Number(r[k]) || 0)); });
@@ -510,7 +510,7 @@
     }
     const rfDot = (w, x) => Math.max(0, x.reduce((t, v, i) => t + w[i + 1] * v, w[0]));
     // v2 on every game: the forecast the finish-range table (data/finish-ranges.json) is read at, as before v3. Reading it on games with a touch only, the kind
-    // its 2016-2025 files have, was tried Dec 22 and taken back out: on seasons it never saw the top-24 odds went from right to 3 points high. NUMBERS N168
+    // its 2016-2025 files have, was tried Dec 22 and taken back out: on seasons it never saw the top-24 odds went from right to 3 points high. NUMBERS N183
     const rfComp = (pos, h) => { const B = UTIL_W2[pos]; return h.length ? Math.max(0, B.c + B.a * usagePred1(pos, h.slice(-4)) + B.b * usagePred1(pos, h)) : null; };
     // hist (his games this season through the window's last week) makes it the forecast after that week: v3 with rf, else v2; without hist, v1 over the rows given.
     // proj = ≈ PPG, projRaw = the same before the staged J17 curve (v2 only), comp = the forecast the finish-range table is read at
@@ -686,7 +686,7 @@
       });
     }
     // Kicking matchups: per defense, K points its opponents' kickers scored (fpa) and above their own averages (pae)
-    // K projection, second version (Dec 22 2026; scripts/backtests/kdst_v2, NUMBERS N172-N173): pts = avg + own (own - avg) + s (imp (his team's implied points
+    // K projection, second version (Dec 22 2026; scripts/backtests/kdst_v2, NUMBERS N187-N188): pts = avg + own (own - avg) + s (imp (his team's implied points
     // - the league's) + sp x points his team is favored by (implied points minus the opponent's) + dome in a fixed dome + cold outdoors from Week 13 on + c0),
     // own = the team's kicking points a game pulled toward average with 8 games of weight, s = this league's K average over the same games' standard-scoring
     // average (1 in standard scoring). Fit on 2000-2025. Against the first version (0.396 own, 0.155 implied, 0.573 dome; no spread), each season by a fit on
@@ -777,7 +777,7 @@
     // (Dec 22) metric: 'edge' (default, QB / RB / WR / TE: seEdges, or the line formula for one week with posted lines) · 'fpa' raw points allowed · 'pae'. D/ST and K have
     // no edge of their own (they sort by projected points), so 'edge' reads as raw points allowed there
     const sfKey = () => (SF.metric === 'pae' ? 'pae' : 'fpa');
-    const SE2_GAP = { QB: 2.1, RB: 2.8, WR: 3.5, TE: 1.2 };   // real points a game between the 8 easiest and 8 hardest next-4-week schedules, 2014-2025, by fits that never saw the season (NUMBERS N171)
+    const SE2_GAP = { QB: 2.1, RB: 2.8, WR: 3.5, TE: 1.2 };   // real points a game between the 8 easiest and 8 hardest next-4-week schedules, 2014-2025, by fits that never saw the season (NUMBERS N186)
     const SF_POS = ['QB', 'RB', 'WR', 'TE'];
     const SF_PILLS = ['QB', 'RB', 'WR', 'TE', 'DST', 'K'];
     // (Dec 17, swarm Pass 2; owner: D/ST missing from Schedule Edge on phone and desktop) every pill in every league. Dec 9's
@@ -831,11 +831,11 @@
     // and market rating, home, roof and spread are the coming game minus the average of the games the offense has already played (its average
     // already has those in it). Fit on 2002-2025, PPR; 2014-2025 by fits that never saw the season: rank correlation over the next 4 weeks 0.092 ->
     // 0.131, better in 12 of 12 seasons; 1-3 weeks ahead 0.087 -> 0.121, 11 of 12; 2026 the same way (0.103 -> 0.186).
-    // scripts/backtests/sched_edge_v2 (se_final.py writes these); NUMBERS N169-N170. Order: allowed, last season, market rating | implied total, [spread], home, roof, [spread]
+    // scripts/backtests/sched_edge_v2 (se_final.py writes these); NUMBERS N184-N185. Order: allowed, last season, market rating | implied total, [spread], home, roof, [spread]
     const SE2_W = {
       none: { QB: [0.2158, 0.2609, 0.2212, 1.0037, 0.8147, -0.0392], RB: [0.3227, 0.3335, 0.1874, 1.2254, 0.563, 0.0703], WR: [0.2732, 0.2749, 0.1757, 0.7514, 1.878, -0.092], TE: [0.2048, 0.3003, 0.1257, 0.2784, -0.0302, -0.0133] },   // allowed, last season, market rating, home, roof, estimated spread
       line: { QB: [0.2479, 0.3, 0.1895, -0.008, 0.6214, 0.642], RB: [0.3421, 0.3714, 0.1521, 0.0699, 0.7473, 0.467], WR: [0.2431, 0.2789, 0.2573, -0.0293, 0.2975, 1.4623], TE: [0.1897, 0.2373, 0.141, -0.0112, 0.0923, -0.0524] } };   // allowed, last season, implied total, spread, home, roof
-    const SE2_PULL = 4, SE2_LINES = 6;   // NUMBERS N170: games of pull toward last season / average; posted lines behind a market rating
+    const SE2_PULL = 4, SE2_LINES = 6;   // NUMBERS N185: games of pull toward last season / average; posted lines behind a market rating
     const SE2_CACHE = {};
     // pos ratings for every game of the season as of week t (its first unplayed week): { by: 'TM|week' -> { e, line } }; null while the lines or last season's file
     // are loading, or when either is missing (the page then sorts by raw points allowed, as before)
@@ -1726,7 +1726,7 @@
         if (o) oSc = slv + (six ? o[1] - projPts(s.stats, PROJ_QB6) : o[0] - slPpr);
         // (Dec 22) "m" is in full PPR and added to Sleeper's live number, so late news in Sleeper's feed moves Proj in full. Other scoring keeps the
         // same points, as our gap always did, except QBs where a passing TD pays 5+: scaled by Sleeper's 6-point number over its 4-point one
-        // (kept within 0.8-1.6; 2,644 QB weeks 2022-2026: a little closer than the old 6-point blend, bias -0.20 -> +0.11). NUMBERS N164
+        // (kept within 0.8-1.6; 2,644 QB weeks 2022-2026: a little closer than the old 6-point blend, bias -0.20 -> +0.11). NUMBERS N179
         const mx = PROJ.doc.m && PROJ.doc.m[sid] != null ? Number(PROJ.doc.m[sid]) : null;
         const qk = mx != null && pos === 'QB' && (Number(sc.pass_td) || 0) >= 5 && slPpr > 0 ? Math.max(0.8, Math.min(1.6, projPts(s.stats, PROJ_QB6) / slPpr)) : 1;
         v = mx != null ? slv + qk * mx : oSc != null ? slv + w * (oSc - slv) : slv;

@@ -7,9 +7,9 @@ Why (scripts/backtests/stack_lab/PLAN.md): the page mixed ours and Sleeper with 
 (-0.51 to -0.12), pairs 56.8% against 56.2% (the pair counts differ because each comparison sets its own tiers).
 
   today    = Sleeper + BLEND x (ours - Sleeper)                                       (build_proj.py; Sleeper alone where we have no number)
-  mixed    = today + WE x (consensus points - today)                                  (NUMBERS N162; = today with the consensus off or no rank;
+  mixed    = today + WE x (consensus points - today)                                  (NUMBERS N177; = today with the consensus off or no rank;
                                                                                         consensus points = a curve on his position rank)
-  shown    = mixed + (ridge + boosting) / 2, both fit to what "mixed" missed           (NUMBERS N161; only where we have a number of ours)
+  shown    = mixed + (ridge + boosting) / 2, both fit to what "mixed" missed           (NUMBERS N176; only where we have a number of ours)
 
 All in full PPR, QBs at -2 an interception. The page gets `delta` = shown - Sleeper and adds it to Sleeper's live number, so late news in
 Sleeper's feed moves the shown number in full. The fitted numbers live in mix_model.json, written by

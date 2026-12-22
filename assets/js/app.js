@@ -4,12 +4,12 @@ import * as calc from './views/calc.js?v=b6a5008c';
 import * as chart from './views/chart.js?v=220048dd';
 import * as keepers from './views/keepers.js?v=e2c0c6df';
 import * as weekly from './views/weekly.js?v=e05ba994';
-import * as stats from './views/stats.js?v=f5343a68';
+import * as stats from './views/stats.js?v=250519e5';
 import * as draft from './views/draft.js?v=ffc97d27';
 import * as preseason from './views/preseason.js?v=d94910e3';
 import { ACC } from './views/dom.js?v=87b39916';
-import * as buysell from './views/buysell.js?v=508da85e';
-import * as waivers from './views/waivers.js?v=42d4a30b';
+import * as buysell from './views/buysell.js?v=acfe6f3a';
+import * as waivers from './views/waivers.js?v=efe5a00a';
 import * as cheatsheet from './views/cheatsheet.js?v=8f4d08d5';
 
 const TABS = {
