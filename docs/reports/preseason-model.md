@@ -16,7 +16,7 @@ The owner asked for recommendations he can trust to be predictive when he drafts
 - **Odds:** each top-200 player's chance to beat his price, and to flop (2+ points a week short of it).
 - **Lists:** Targets and Avoids are the top and bottom fifth of calls in rounds 1-5 and 6-10. Dart throws are the likeliest late picks at each position to give a weekly starter's points.
 - **Track record:** on the page, season by season, losing seasons included.
-- **2026 look-back:** names everyone the lists would have flagged at kickoff (Targets, Avoids, Dart throws, in the league's own size), each with his price, his result and whether the call came out right, next to how everyone else in those rounds did. Made from 2012-2025 only.
+- **2026 look-back:** names everyone the lists would have flagged at kickoff (Targets, Avoids, Dart throws, in the league's own size), each with his price, his result and whether the call came out right. Each list shows its 2026 count and one percentage, its last 11 seasons (the owner found more than one confusing). Made from 2012-2025 only.
 - **Draft plans, tested:** replaces the position-by-round table, which was built on the same value idea that lost.
 - **Changes tracker:** also shows who joined and left each list since last week, and why: his price or call then and now, or the list he came from. When a refit or a new signal shifts every call at once, it says so, so that isn't taken for player news.
 - **Live Draft Board:** "Best available" in snake drafts uses this order, with the badges and odds. Auction prices get the badges only, with a line saying the badges come from snake drafts and the prices are untested.

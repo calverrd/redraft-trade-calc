@@ -111,10 +111,11 @@ for (const width of [1280, 390]) {
     for (const [k, right] of [['target', v => v > 0], ['avoid', v => v < 0], ['dart', null]]) {
       const box = `[data-look-list="${k}"]`, n = Number((await page.textContent(`[data-list="${k}"]`)).match(/\((\d+)\)/)[1]);
       const got = await page.$$eval(`${box} [data-flagged]`, t => t.map(x => ({ id: x.dataset.flagged, right: x.dataset.right === '1', v: Number(x.lastChild.textContent.replace('−', '-')), text: x.textContent })));
-      const raw = new Map(B26.players.map(p => [p.id, p])), score = await page.textContent(`${box} [data-look-score]`);
+      const raw = new Map(B26.players.map(p => [p.id, p])), score = await page.textContent(`${box} [data-look-score]`), usual = await page.textContent(`${box} [data-look-usual]`), head = await page.textContent(`${box} summary`);
       ok(got.length === n && got.every(g => g.text.includes(raw.get(g.id).name) && g.text.includes('ADP') && Math.abs(g.v - raw.get(g.id).vs_price) < 0.051), `${tag}: look-back names all ${n} on ${k}, with his price and result`, `${got.length}`);
-      ok(got.every(g => g.right === (right ? right(raw.get(g.id).vs_price) : !!raw.get(g.id).starter)) && score.startsWith(`${got.filter(g => g.right).length} of ${n} `), `${tag}: ${k}: right and wrong marked, and counted`, score);
-      ok(k === 'dart' ? /the next \d+ by ADP: \d+/.test(score) : /everyone in rounds 1-10: \d+%/.test(score), `${tag}: ${k}: next to how everyone else did`, score);
+      ok(got.every(g => g.right === (right ? right(raw.get(g.id).vs_price) : !!raw.get(g.id).starter)) && score.startsWith(`${got.filter(g => g.right).length} of ${n} `) && score.endsWith(' in 2026'), `${tag}: ${k}: right and wrong marked, and counted`, score);
+      const sum = (i, ...ks) => M.record.reduce((x, r) => x + ks.reduce((y, q) => y + r[q][i], 0), 0), hist = k === 'dart' ? sum(0, 'dart') / sum(1, 'dart') : k === 'target' ? sum(1, 'target_early', 'target_mid') / sum(2, 'target_early', 'target_mid') : 1 - sum(1, 'avoid_early', 'avoid_mid') / sum(2, 'avoid_early', 'avoid_mid');
+      ok(usual === `Last 11 seasons: ${Math.round(100 * hist)}%` && head.match(/%/g).length === 1, `${tag}: ${k}: one percentage, the list's last 11 seasons`, `${head} | ${hist}`);
     }
     const open = await page.$$eval('[data-look-list]', t => t.map(x => x.open));
     ok(width < 500 ? open.join() === 'true,false,false' : open.every(Boolean), `${tag}: look-back lists open (on a phone the first, to keep it short)`, open.join());
