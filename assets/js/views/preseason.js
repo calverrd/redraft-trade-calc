@@ -8,7 +8,7 @@ import { h, ACC, POS_TEXT } from './dom.js?v=87b39916';
 import { getModel, fmt } from '../model.js?v=dca0dd0a';
 import { marketFormat } from '../engines/trade.js?v=ae660fd7';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=2c58473d';
+import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=bdb68c3c';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=dba4d14f';
 
 const MODEL_URL = './data/preseason_model.json';
@@ -206,24 +206,25 @@ export async function render(el) {
   }
 
   // ---------- the track record: how good the calls have been ----------
+  // One percentage per list, how often it was right over the whole record. Everything else in words or points (owner, Dec 22:
+  // the other percentages were confusing; they are in docs/reports/preseason-model.md).
   function recordBox() {
-    const T = totals, luck = model.check.luck, moves = model.check.random_moves[shape], share = (...a) => a.reduce((x, y) => x + y.beat, 0) / a.reduce((x, y) => x + y.n, 0);
-    const tile = (key, title, big, line) => h('div', { class: 'rounded bg-slate-50 dark:bg-slate-800/60 px-2 py-1.5', 'data-tile': key }, h('div', {}, `${title}: `, h('span', { class: 'font-semibold' }, big)), h('div', { class: MUTED }, line));
-    const last = model.record[model.record.length - 1], lastDrafts = last.drafts?.[shape], picked = fitFor(model.fit_seasons, last.season), ck = model.check;
+    const T = totals, luck = model.check.luck, moves = model.check.random_moves[shape];
+    const tile = (key, title, big, line) => h('div', { class: 'rounded bg-slate-50 dark:bg-slate-800/60 px-2 py-1.5', 'data-tile': key }, h('div', {}, `${title}: `, h('span', { class: 'font-semibold' }, big)), line && h('div', { class: MUTED }, line));
+    const last = model.record[model.record.length - 1], lastDrafts = last.drafts?.[shape], picked = fitFor(model.fit_seasons, last.season), ck = model.check, O = model.odds_check.beat;
+    const tooSure = O[0][1] - O[0][0] >= 3 && O[4][0] - O[4][1] >= 3;   // 3 points or more off at both ends (judgement)
     const cell = (x, sign) => h('td', { class: `px-1 sm:px-2 tabular-nums ${x == null ? '' : x * sign > 0 ? GOOD : BAD}` }, x == null ? '—' : sgn(x));
     return h('section', { class: BOX, 'aria-label': 'Track record', 'data-record': '1' },
       h('h3', { class: 'font-semibold' }, 'How good are these calls?'),
-      h('p', { class: `${MUTED} mt-1 mb-2` }, `Tested on the last ${T.seasons} drafts (${T.from}-${T.to}), each one called using only the seasons before it, back to ${picked[0]}.`),
+      h('p', { class: `${MUTED} mt-1 mb-2` }, `The last ${T.seasons} seasons (${T.from}-${T.to}), each one called using only the seasons before it, back to ${picked[0]}.`),
       h('div', { class: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-2' },
-        tile('order', 'This order', orderVerdict(T.order, recent.order), `${sgn(T.order.diff)} points a week, give or take ${fmt(T.order.se, 1)}; ahead in ${T.order.better} of ${T.order.seasons} seasons`),
-        tile('target', 'Targets', `${pct(share(T.target_early, T.target_mid))} beat their price`, `a typical player: ${pct(share(T.typical))}`),
-        tile('avoid', 'Avoids', `${pct(share(T.avoid_early, T.avoid_mid))} beat theirs`, `a typical player: ${pct(share(T.typical))}`),
-        tile('dart', 'Dart throws', `${pct(T.dart.starters / T.dart.n)} hit`, `no edge: next players by ADP, ${pct(T.dart.byAdp / T.dart.n)}`)),
-      // the seasons whose prices are the board's own: the calls have been weaker in them, the order close to even
-      h('p', { class: `${MUTED} mt-2`, 'data-since': '1' }, `Since ${SLEEPER_FROM}, when the prices are Sleeper's own like this board's: Targets ${pct(share(recent.target_early, recent.target_mid))}, Avoids ${pct(share(recent.avoid_early, recent.avoid_mid))}, a typical player ${pct(share(recent.typical))}. This order: ${sgn(recent.order.diff)} points a week, give or take ${fmt(recent.order.se, 1)}.`),
-      h('p', { class: `${MUTED} mt-1`, 'data-luck': '1' }, `Is it just luck? We shuffled the past results at random ${luck.runs} times and graded the calls the same way. ${luck.as_good ? `${luck.as_good} of the ${luck.runs}` : 'None'} did as well.`),
+        tile('order', 'This order', orderVerdict(T.order, recent.order), `ahead in ${T.order.better} of ${T.order.seasons} seasons`),
+        tile('target', 'Targets', `${pct(T.rate.target)} beat their price`),
+        tile('avoid', 'Avoids', `${pct(T.rate.avoid)} fell short of their price`),
+        tile('dart', 'Dart throws', `${pct(T.rate.dart)} gave a weekly starter's points`, 'no edge: the next players by ADP did as well')),
+      h('p', { class: `${MUTED} mt-2`, 'data-luck': '1' }, `Is it just luck? Targets and Avoids picked at random would be right about half the time. We also shuffled the past results ${luck.runs} times and graded the calls the same way: ${luck.as_good ? `${luck.as_good} of the ${luck.runs}` : 'none'} did as well.`),
       // the honest discount, in sight: the signals were chosen knowing how these seasons went; only the last one was held back
-      h('p', { class: `${MUTED} mt-1`, 'data-caveat': '1' }, `Expect less in a new season: the signals were picked with ${picked[0]}-${picked[1]} in view. ${last.season} was held back and run once, at the end: the calls ${ck.test.ppr <= 0 ? 'missed' : `came in at about ${Math.round(100 * ck.test.ppr / ck.earlier.ppr.mean)}% of their usual strength`}${lastDrafts ? `, and the order ${lastDrafts.board[0] > lastDrafts.adp[0] ? 'beat' : 'lost to'} ADP` : ''}.`),
+      h('p', { class: `${MUTED} mt-1`, 'data-caveat': '1' }, `Expect less in a new season: we chose what the calls use already knowing how ${picked[0]}-${picked[1]} turned out. ${last.season} was held back and run once, at the end: the calls ${heldBackVerdict(ck.test.ppr, ck.earlier.ppr.mean)}${lastDrafts ? `, and the order ${lastDrafts.board[0] > lastDrafts.adp[0] ? 'beat' : 'lost to'} ADP` : ''}.`),
       h('details', { class: 'mt-2', 'data-seasons': '1' }, h('summary', { class: 'cursor-pointer font-medium' }, 'Season by season'),
         h('div', { class: 'overflow-x-auto mt-2' }, h('table', { class: 'text-sm' },
           h('thead', { class: 'text-left text-xs text-slate-500' },
@@ -231,9 +232,10 @@ export async function render(el) {
             h('tr', {}, h('th', {}), ...['1-5', '6-10', '1-5', '6-10', 'vs. ADP'].map(t => h('th', { class: 'px-1 sm:px-2 font-normal whitespace-nowrap' }, t)))),
           h('tbody', {}, ...model.record.map(r => { const d = r.drafts?.[shape]; return h('tr', { class: 'border-t border-slate-100 dark:border-slate-800', 'data-season-row': String(r.season) }, h('td', { class: 'pr-2 tabular-nums' }, String(r.season)),
             cell(r.target_early[0], 1), cell(r.target_mid[0], 1), cell(r.avoid_early[0], -1), cell(r.avoid_mid[0], -1), cell(d ? d.board[0] - d.adp[0] : null, 1)); })))),
-        h('p', { class: `${MUTED} mt-2` }, `Points a week, full PPR for the lists. Lists: against their draft price, so Avoids are right when they're below zero. Green = right that season. On average: Targets ${sgn(T.target_early.avg)} and ${sgn(T.target_mid.avg)}, Avoids ${sgn(T.avoid_early.avg)} and ${sgn(T.avoid_mid.avg)}. Order: points a week in about 2,000 simulated drafts and seasons a year, in a ${shape} league without keepers, played with what players really scored. Moving random players by the same amounts averaged ${sgn(moves.average)}.`),
-        h('p', { class: `${MUTED} mt-1` }, `One draft is still mostly luck: this order finished first in ${fmt(T.order.first, 0)}% of those leagues, against ${fmt(T.order.firstAdp, 0)}% for straight ADP.`),
-        h('p', { class: `${MUTED} mt-2`, 'data-odds-check': '1' }, `The odds hold up in seasons left out of the fit: players given about a ${model.odds_check.flop[4][0]}% chance to flop did ${model.odds_check.flop[4][1]}% of the time, and those given about ${model.odds_check.flop[0][0]}% did ${model.odds_check.flop[0][1]}%. For beating their price, about ${model.odds_check.beat[4][0]}% came out as ${model.odds_check.beat[4][1]}%, and about ${model.odds_check.beat[0][0]}% as ${model.odds_check.beat[0][1]}%.`)));
+        h('p', { class: `${MUTED} mt-2` }, `Points a week. Lists: full PPR, 12-team drafts, against their draft price, so Avoids are right when they're below zero. Green = right that season. On average: Targets ${sgn(T.target_early.avg)} and ${sgn(T.target_mid.avg)}, Avoids ${sgn(T.avoid_early.avg)} and ${sgn(T.avoid_mid.avg)}.`),
+        // since SLEEPER_FROM the prices are the board's own, and the order has been closer to even
+        h('p', { class: `${MUTED} mt-1`, 'data-order-note': '1' }, `Order: against straight ADP, in about 2,000 simulated drafts and seasons a year, in a ${shape} league without keepers, played with what players really scored. On average ${sgn(T.order.diff)}, give or take ${fmt(T.order.se, 1)}. Since ${SLEEPER_FROM}, when the prices are Sleeper's own like this board's: ${sgn(recent.order.diff)}, give or take ${fmt(recent.order.se, 1)}. Moving random players by the same amounts averaged ${sgn(moves.average)}. One draft is still mostly luck: even with this order, another team finished first in about ${Math.round((100 - T.order.first) / 10)} drafts out of 10.`),
+        h('p', { class: `${MUTED} mt-1`, 'data-odds-check': '1' }, `The odds in the table below held up in seasons left out of the fit: players beat their price, and flopped, about as often as their odds said${tooSure ? '. The best and worst odds to beat a price were a little too sure' : ''}.`)));
   }
 
   // the look-back season: everyone this league's lists would have flagged before it started, and how each one turned out
@@ -247,12 +249,10 @@ export async function render(el) {
         h('span', { class: MUTED }, ` ADP ${fmt(r.price, 1)}${r.gp <= FEW_GAMES ? ` · ${r.gp ? `${r.gp} game${r.gp === 1 ? '' : 's'}` : 'no games'}` : ''}${kept.has(r.id) ? ' · kept' : ''}`)),
       h('span', { class: 'tabular-nums' }, sgn(r.vs_price))); };
     const rounds = (k, name, rs) => rs.length ? [h('p', { class: `${MUTED} mt-2`, 'data-look-rounds': `${k}-${early(rs[0]) ? 'early' : 'mid'}` }, `${name}: ${sgn(rs.reduce((a, r) => a + r.vs_price, 0) / rs.length)} points a week against price`), h('ul', {}, ...rs.map(row(k)))] : [];
+    // one percentage per list, its own over the whole record, as on the coming season's page; this season's is a plain count (owner, Dec 22: more was confusing)
     const card = (k, title, what, score, ...parts) => h('details', { class: 'rounded bg-slate-50 dark:bg-slate-800/60 px-2 py-1.5', open: wide || k === 'target', 'data-look-list': k },
-      h('summary', { class: 'cursor-pointer' }, h('span', { class: 'font-semibold' }, title), ` ${what}`, h('span', { class: 'block text-sm', 'data-look-score': '1' }, score), h('span', { class: 'block text-sm', 'data-look-usual': '1' }, `Last ${totals.seasons} seasons: ${pct(usual[k])}`)), ...parts);
+      h('summary', { class: 'cursor-pointer' }, h('span', { class: 'font-semibold' }, title), ` ${what}`, h('span', { class: 'block text-sm', 'data-look-score': '1' }, score), h('span', { class: 'block text-sm', 'data-look-usual': '1' }, `Last ${totals.seasons} seasons: ${pct(totals.rate[k])}`)), ...parts);
     const t = on('target'), a = on('avoid'), d = on('dart'), hits = (k, rs) => `${rs.filter(RIGHT[k]).length} of ${rs.length}`;
-    // one percentage per list, its own over the whole record: this season's is a plain count (owner, Dec 22: more was confusing)
-    const beat = (...x) => x.reduce((a, y) => a + y.beat, 0) / x.reduce((a, y) => a + y.n, 0);
-    const usual = { target: beat(totals.target_early, totals.target_mid), avoid: 1 - beat(totals.avoid_early, totals.avoid_mid), dart: totals.dart.starters / totals.dart.n };
     return h('section', { class: BOX, 'data-lookback': '1' }, h('h3', { class: 'font-semibold' }, `Who it would have flagged before the ${board.season} season`),
       h('p', { class: `${MUTED} mt-1 mb-2` }, `Called with what was known at kickoff: that week's ADP and expert ranks, and a model that learned only from ${fit[0]}-${fit[1]}. ${board.season === 2026 ? 'The model was built in December 2026, so nobody saw these at the time. ' : ''}✓ = the call came out right by Week ${board.weeks}. The number is points a week against his draft price (PPR; a missed week counts as a waiver player).`),
       h('div', { class: 'grid gap-2 lg:grid-cols-3 items-start' },
@@ -294,7 +294,7 @@ export async function render(el) {
 const LIST_NOTE = {
   target: (T, m, N) => `The strongest calls in rounds 1-5 and in rounds 6-${TARGET_ROUNDS}, a fifth of each. ${T.from}-${T.to}: ${sgn(T.target_early.avg)} points a week against price in rounds 1-5 (right in ${T.target_early.right} of ${T.target_early.seasons} seasons) and ${sgn(T.target_mid.avg)} in rounds 6-${TARGET_ROUNDS} (${T.target_mid.right} of ${T.target_mid.seasons}). Since ${m.from}: ${sgn(m.target_early.avg)} and ${sgn(m.target_mid.avg)}. Rounds of ${N}.`,
   avoid: (T, m, N) => `The weakest calls in rounds 1-5 and in rounds 6-${TARGET_ROUNDS}, a fifth of each. ${T.from}-${T.to}: ${sgn(T.avoid_early.avg)} points a week against price in rounds 1-5 (right in ${T.avoid_early.right} of ${T.avoid_early.seasons} seasons) and ${sgn(T.avoid_mid.avg)} in rounds 6-${TARGET_ROUNDS} (${T.avoid_mid.right} of ${T.avoid_mid.seasons}). Since ${m.from}: ${sgn(m.avoid_early.avg)} and ${sgn(m.avoid_mid.avg)}. Too early at his price, not a player to skip at any price. Rounds of ${N}.`,
-  dart: (T, m, N) => `From round ${DART_FROM_ROUND} on, the likeliest at each position to give you a weekly starter's points (top 12 QB or TE, 24 RB, 30 WR). The weakest list: ${pct(T.dart.starters / T.dart.n)} did it, about the same as taking the next players by ADP (${pct(T.dart.byAdp / T.dart.n)}). Rounds of ${N}.`,
+  dart: (T, m, N) => `From round ${DART_FROM_ROUND} on, the likeliest at each position to give you a weekly starter's points (top 12 QB or TE, 24 RB, 30 WR). The weakest list: ${pct(T.rate.dart)} did it over the last ${T.seasons} seasons, about the same as taking the next players by ADP. Rounds of ${N}.`,
 };
 
 // who joined or left a list, the board or a team, and who moved the most since last week (data/preseason/history/{season}.json, weekly)

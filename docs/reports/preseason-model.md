@@ -15,8 +15,8 @@ The owner asked for recommendations he can trust to be predictive when he drafts
 - **Call:** points a week above or below his price, from eleven signals known before the draft.
 - **Odds:** each top-200 player's chance to beat his price, and to flop (2+ points a week short of it).
 - **Lists:** Targets and Avoids are the top and bottom fifth of calls in rounds 1-5 and 6-10. Dart throws are the likeliest late picks at each position to give a weekly starter's points.
-- **Track record:** on the page, season by season, losing seasons included.
-- **2026 look-back:** names everyone the lists would have flagged at kickoff (Targets, Avoids, Dart throws, in the league's own size), each with his price, his result and whether the call came out right. Each list shows its 2026 count and one percentage, its last 11 seasons (the owner found more than one confusing). Made from 2012-2025 only.
+- **Track record:** on the page, season by season, losing seasons included. In percent it shows one number per list, how often that list was right over the last 11 seasons, the same as on the look-back (owner, Dec 22: the others were confusing). The rest is in words or points, and the numbers behind the words are below.
+- **2026 look-back:** names everyone the lists would have flagged at kickoff (Targets, Avoids, Dart throws, in the league's own size), each with his price, his result and whether the call came out right. Each list shows its 2026 count and that same 11-season percentage. Made from 2012-2025 only.
 - **Draft plans, tested:** replaces the position-by-round table, which was built on the same value idea that lost.
 - **Changes tracker:** also shows who joined and left each list since last week, and why: his price or call then and now, or the list he came from. When a refit or a new signal shifts every call at once, it says so, so that isn't taken for player news.
 - **Live Draft Board:** "Best available" in snake drafts uses this order, with the badges and odds. Auction prices get the badges only, with a line saying the badges come from snake drafts and the prices are untested.
@@ -53,7 +53,7 @@ The 2027 board uses 2012-2026, all past seasons by the time it's drafted from. I
 
 The shuffles can't see the picking of signals. The all-65 floor above covers that. High- or low-scoring seasons can't help the calls either: every result is measured against its own season's average at that position and price.
 
-**Track record on the page (2016-2026, earlier seasons only):**
+**Track record (2016-2026, earlier seasons only).** On the page: Targets 58% beat their price, Avoids 61% fell short of theirs, Dart throws 24% gave a weekly starter's points (the next players by ADP: 25%).
 
 | | Points a week | Seasons right | Beat their price | Since 2020 |
 | --- | --- | --- | --- | --- |
@@ -214,8 +214,8 @@ Every number the page gives about how the calls did is read from `data/preseason
 ## Tests
 
 - `tests/preseason/test_preseason.py` (92): season totals, every signal's rules, ranges, results with missed weeks, the fit recovering planted effects by position and range, the luck checks (planted effects beat every shuffle, empty calls don't), the peeking check (passes on honest code, catches four planted leaks), odds, reasons, expert ranks, weekly snapshots, and two whole daily builds on made-up answers (June and August).
-- `tests/engines/check_preseason.mjs` (120): the data files, the page's claims against them, the order, superflex, tiers, lists, track-record totals, who joined or left a list and why, and that new curves, league size or format alone never look like a change.
-- `tests/site/check_preseason_page.mjs` (208): the page on a desktop and a phone (every table column has to fit), the look-back naming exactly the players the lists flag, with no league and with a keeper league.
+- `tests/engines/check_preseason.mjs` (123): the data files, the page's claims against them, the order, superflex, tiers, lists, track-record totals, who joined or left a list and why, and that new curves, league size or format alone never look like a change.
+- `tests/site/check_preseason_page.mjs` (212): the page on a desktop and a phone (every table column has to fit), the look-back naming exactly the players the lists flag, with no league and with a keeper league.
 - `tests/proj/test_build_stats.py`: a finished season is built again until it has its route counts.
 - `tests/site/check_draft_page.mjs` (57): the draft board in the tab's order, the fallback when the Pre-Season files can't be read, and an auction league's prices with the note about the badges.
 - Checked by hand: games missed and target share against the 2026 game logs for five players; and every player's team at kickoff against his first game, 2012-2026, since the new-team signal would leak if older files held a later team (2 of 2,571 differ, both players who really changed teams after kickoff rosters).

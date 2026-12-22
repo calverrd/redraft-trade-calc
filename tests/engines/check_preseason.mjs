@@ -1,6 +1,6 @@
 // Pre-Season board engine and data files, offline: node tests/engines/check_preseason.mjs
 import fs from 'node:fs';
-import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, dartsByAdp, canList, kickoff, priceAge, orderVerdict, SLEEPER_FROM, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
+import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, dartsByAdp, canList, kickoff, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 
 let pass = 0; const fails = [];
@@ -46,9 +46,12 @@ for (const s of shapes) {
   ok(T.avoid_early.right === 1 && T.avoid_mid.right === 1 && T.dart.starters === 6 && T.dart.byAdp === 6, 'totals: an Avoid is right when he falls short');
   ok(T.order.diff === 0.5 && T.order.better === 1 && T.order.first === 10 && T.from === 2020 && T.to === 2021, 'totals: the order against ADP');
   ok(T.old.lost === 1 && T.old.seasons === 2 && T.old.diff === -0.5, 'totals: the order it replaced');
+  ok(Math.abs(T.rate.target - 7 / 14) < 1e-9 && Math.abs(T.rate.avoid - (1 - 9 / 20)) < 1e-9 && Math.abs(T.rate.dart - 6 / 32) < 1e-9, 'totals: how often each list was right, an Avoid when he falls short', JSON.stringify(T.rate));
   ok(Math.abs(T.order.se - 1.5) < 1e-9 && recordTotals(M.record, shapes[0]).typical.n > 1000, 'totals: the standard error across seasons, and everyone in the same rounds'); }
 { const v = (d, se, d2, se2) => orderVerdict({ diff: d, se }, { diff: d2, se: se2 });
   ok(v(2.2, 1.0, 2.1, 1.0) === 'better than ADP' && v(2.2, 1.0, 0.9, 0.9) === 'probably a little better than ADP' && v(1.9, 1.4, 0.1, 1.5) === 'about even with ADP, maybe a little better' && v(-0.2, 1, 3, 1) === 'no better than ADP', 'the order is only called better when its margin of error says so, in all seasons and in the ones with Sleeper prices'); }
+ok(heldBackVerdict(-0.01, 0.17) === 'missed' && heldBackVerdict(0.08, 0.17) === 'pointed the right way, but less than half as strongly as usual' && heldBackVerdict(0.12, 0.17) === 'pointed the right way, but less strongly than usual' && heldBackVerdict(0.17, 0.17) === 'were about as good as usual' && heldBackVerdict(0.25, 0.17) === 'were better than usual', 'the held-back season in words: missed, under half, weaker, the same, better');
+{ const T = recordTotals(M.record, shapes[0]), any = T.typical.beat / T.typical.n; ok(Math.abs(any - 0.5) < 0.06 && T.rate.target > any + 0.05 && T.rate.avoid > 1 - any + 0.05, '"picked at random would be right about half the time" is true, and both lists did better', JSON.stringify([any, T.rate])); }
 for (const s of shapes) { const T = recordTotals(M.record, s).order; ok(T.diff > 0 && T.diff < 2 * T.se, `${s}: "about as well as plain ADP, maybe a little better" (draft board) is true`, JSON.stringify(T)); }
 ok(M.record.every(r => r.typical[1] >= 90 && r.typical[0] / r.typical[1] > 0.35 && r.typical[0] / r.typical[1] < 0.6) && SLEEPER_FROM === 2020, 'every season: how many of everyone in rounds 1-10 beat their price');
 ok(CK.slope_half > 0.5 && CK.slope_half < CK.slope, '"in half PPR the calls point the same way, worth less" is true', `${CK.slope_half} ${CK.slope}`);

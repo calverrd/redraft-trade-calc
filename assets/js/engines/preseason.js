@@ -120,17 +120,21 @@ export const SLEEPER_FROM = 2020;
 
 /** The track record as totals over the seasons in record (data/preseason_model.json): for each list the average result vs
  *  price, seasons it came out right, and how many of its players beat their price (typical: of everyone in the same
- *  rounds); and how the board's order, and the value order it replaced (old), did against plain ADP in the league shape
- *  given (se: standard error across seasons). */
+ *  rounds); rate: how often a call on each list came out right (a Target beat his price, an Avoid fell short of his, a
+ *  Dart throw gave a weekly starter's points); and how the board's order, and the value order it replaced (old), did
+ *  against plain ADP in the league shape given (se: standard error across seasons). */
 export function recordTotals(record, league) {
   const mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
   const list = (k, sign) => { const v = record.map(r => r[k]).filter(x => x && x[2]); return { avg: mean(v.map(x => x[0])), right: v.filter(x => x[0] * sign > 0).length, seasons: v.length, beat: v.reduce((a, x) => a + x[1], 0), n: v.reduce((a, x) => a + x[2], 0) }; };
   const se = v => (v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - mean(v)) ** 2, 0) / (v.length - 1) / v.length) : 0);
   const d = record.map(r => r.drafts?.[league]).filter(Boolean), diff = d.map(x => x.board[0] - x.adp[0]), was = d.filter(x => x.old).map(x => x.old[0] - x.adp[0]);
+  const target_early = list('target_early', 1), target_mid = list('target_mid', 1), avoid_early = list('avoid_early', -1), avoid_mid = list('avoid_mid', -1);
+  const dart = { starters: record.reduce((a, r) => a + r.dart[0], 0), n: record.reduce((a, r) => a + r.dart[1], 0), byAdp: record.reduce((a, r) => a + r.dart[2], 0) };
+  const beat = (a, b) => (a.beat + b.beat) / (a.n + b.n || 1);
   return {
     from: record[0]?.season, to: record[record.length - 1]?.season, seasons: record.length,
-    target_early: list('target_early', 1), target_mid: list('target_mid', 1), avoid_early: list('avoid_early', -1), avoid_mid: list('avoid_mid', -1),
-    dart: { starters: record.reduce((a, r) => a + r.dart[0], 0), n: record.reduce((a, r) => a + r.dart[1], 0), byAdp: record.reduce((a, r) => a + r.dart[2], 0) },
+    target_early, target_mid, avoid_early, avoid_mid, dart,
+    rate: { target: beat(target_early, target_mid), avoid: 1 - beat(avoid_early, avoid_mid), dart: dart.starters / (dart.n || 1) },
     typical: { beat: record.reduce((a, r) => a + (r.typical?.[0] || 0), 0), n: record.reduce((a, r) => a + (r.typical?.[1] || 0), 0) },
     order: { diff: mean(diff), se: se(diff), better: diff.filter(x => x > 0).length, seasons: diff.length, first: mean(d.map(x => x.board[2])), firstAdp: mean(d.map(x => x.adp[2])) },
     old: { diff: mean(was), lost: was.filter(x => x < 0).length, seasons: was.length },
@@ -142,6 +146,13 @@ export function recordTotals(record, league) {
 export function orderVerdict(all, recent) {
   const by = n => all.diff >= n * all.se && recent.diff >= n * recent.se && all.diff > 0;
   return by(2) ? 'better than ADP' : by(1) ? 'probably a little better than ADP' : all.diff > 0 ? 'about even with ADP, maybe a little better' : 'no better than ADP';
+}
+
+/** How the calls did in the season held back, in words. test, usual: how closely they went with results that season, and on
+ *  average in the seasons before (correlations). "About as good" is within a tenth (judgement). */
+export function heldBackVerdict(test, usual) {
+  const r = test / usual;
+  return test <= 0 ? 'missed' : r < 0.5 ? 'pointed the right way, but less than half as strongly as usual' : r < 0.9 ? 'pointed the right way, but less strongly than usual' : r <= 1.1 ? 'were about as good as usual' : 'were better than usual';
 }
 
 /** The simulated league shape most like this one (the names in data/preseason_model.json): how many flex spots it starts. */
