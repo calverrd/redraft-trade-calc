@@ -5,6 +5,7 @@
 import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path';
 import { chromium } from 'playwright';
 import * as F from '../state/fixtures.mjs';
+import { rankBoard } from '../../assets/js/engines/preseason.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
@@ -64,6 +65,23 @@ for (const width of [1280, 390]) {
   ok(await filled() === 4, `${width}: four picks on the board`, String(await filled()));
   ok(await page.locator('[data-keeper="placed"]').count() === 1, `${width}: the keeper is marked on the board`);
   ok(await page.locator('[data-best] tbody tr').count() > 0, `${width}: best available listed`);
+  if (width < 500) {
+    const over = [];
+    for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 900 }); const [a, b] = await page.$eval('[data-best]', t => { const x = t.closest('.overflow-x-auto'); return [x.scrollWidth, x.clientWidth]; }); if (a > b + 1) over.push(`${w}: ${a} in ${b}`); }
+    await page.setViewportSize({ width, height: 900 }); ok(!over.length, `${width}: every best-available column fits on a phone`, over.join());
+  }
+  // in the Pre-Season tab's order (this season's board), with its moves, odds and list badges
+  ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab', `${width}: best available uses the Pre-Season tab's order`);
+  {
+    const st = await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state'))), set = (st.state || st).settings, season = (st.state || st).season;
+    const b = JSON.parse(fs.readFileSync(path.join(ROOT, `data/preseason/${season}.json`), 'utf8')), md = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason_model.json'), 'utf8'));
+    const want = rankBoard(b.players, md.curves[String(season)], set).slice(0, 12).map(r => r.id), got = await page.$$eval('[data-best-player]', t => t.slice(0, 12).map(x => x.dataset.bestPlayer));
+    ok(want.join() === got.join(), `${width}: the same order, top 12`, `${want.slice(0, 4)} / ${got.slice(0, 4)}`);
+    ok(await page.locator('[data-best] [data-list-badge]').count() > 0 && /\d+%/.test(await page.textContent('[data-best] tbody tr')), `${width}: Target / Avoid badges and odds on the draft board`);
+    await page.click('[aria-label="Best available"] button:text-is("K")');
+    ok(await page.locator('[data-best] tbody tr').count() > 5, `${width}: kickers by ADP on the draft board`);
+    await page.click('[aria-label="Best available"] button:text-is("All")');
+  }
   const navs = await page.evaluate(() => performance.getEntriesByType('navigation').length);
   await page.evaluate(() => { window.__marker = 1; });
 
@@ -141,6 +159,25 @@ for (const width of [1280, 390]) {
   const reads = pickReads;
   await page.clock.runFor(10500); await page.clock.runFor(10500); await page.waitForTimeout(200);
   ok(pickReads <= reads + 1, 'leaving the Draft tab stops polling (at most the one already due)', `${reads} -> ${pickReads}`);
+  await ctx.close();
+}
+
+// no Pre-Season files: the draft board still lists players, by market value
+{
+  shown = 4; status = 'drafting';
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.hostname === '127.0.0.1' && u.pathname.includes('/data/preseason')) return route.fulfill({ status: 404, body: '' });
+    if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
+    if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''), b = p === dPath ? draftBody() : p === pPath ? picksBody() : body[p]; return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' }); }
+    return route.abort();
+  });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}#league`); await page.fill('#f-league', L); await page.click('form button[type=submit]');
+  await page.waitForSelector('#view h3:text-is("League synced")');
+  await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-draft-status]');
+  ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'market' && await page.locator('[data-best] tbody tr').count() > 0, 'without the Pre-Season files, best available falls back to market value and says so');
   await ctx.close();
 }
 

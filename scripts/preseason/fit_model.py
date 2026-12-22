@@ -1,143 +1,203 @@
-"""Fit the Pre-Season model (offline; rerun once a season, after the season ends).
+"""Fit the Pre-Season model and grade it (offline; rerun once a season, after the season ends). Needs pandas, pyreadr,
+scikit-learn and gcc.
 
-  python3 scripts/preseason/fit_model.py --stats-dir <dir with 2018..2025.json> --fp-ecr <db_fpecr.parquet>
-      --fp-ids <db_playerids.csv> [--adp-cache <dir>]
+  python3 scripts/preseason/fit_model.py --raw <folder of public raw files, see history.py> --stats-dir <season stats 2009-2025>
+      [--cache <folder for Sleeper's answers>]
 
-FantasyPros history: DynastyProcess's data repo (github.com/dynastyprocess/data, files/), offline only (needs pandas).
+Writes:
+  data/preseason_model.json   the call model for each board season (each fit only on earlier seasons), price curves, the odds
+                              fits, and the track record the page shows
+  data/preseason/2026.json    the 2026 look-back board (model fit on 2012-2025, results through Week 15)
+Every number on the page about how the calls did comes from this file, so a change to the code shows up on the page.
 
-Reads every season's stats (the dynasty site's data/stats format; this repo's data/stats/2026.json for 2026), fetches
-Sleeper's preseason PPR ADP for 2020-2026 (frozen at kickoff by Sleeper; checked against late-August ranks), and
-writes:
-  data/preseason_model.json   models (one per board season, each fit only on earlier seasons), ADP curves, history
-  data/preseason/2026.json    the 2026 look-back board (fit on 2020-2025, results through Week 15)
-It also re-runs the leave-one-season-out check and prints it, so a change to the code shows up as a change in skill.
+To add a season: history.py's SEASONS and KICKOFF, then LAST_FIT, TEST and the board keys here ('2027' = the next draft).
 """
-import argparse, json, math, os, sys, urllib.request
+import argparse, json, os, random, sys
 from collections import defaultdict
 from datetime import datetime, timezone
 import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
-from preseason import (team_code, POS, WEEKS, MAXADP, GROUPS, AVOID_GROUPS, RIDGE_ALPHA, norm, season_totals, board_rows, residuals,
-                       fit, predict, adp_curves, board_entry, fp_signals)
+from preseason import POS, WEEKS, MAXADP, SIGNALS, FLOP, ODDS, ranges, fit, predict, price_curves, odds_features, odds, board_entry
+import history, simulate
 
-ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-SLEEPER = 'https://api.sleeper.com/projections/nfl/{y}?season_type=regular&position%5B%5D=QB&position%5B%5D=RB&position%5B%5D=WR&position%5B%5D=TE&order_by=adp_ppr'
+ROOT = history.ROOT
+FIRST, LAST_FIT, TEST = 2012, 2025, 2026      # 2026 was run once, after everything else was settled (report)
+RECORD_FROM = 2016                            # the page's track record: each season called from the seasons before it only (four at least)
+STARTERS = dict(QB=12, RB=24, WR=30, TE=12)   # a weekly starter: his roster spot scored at least what the last 12-team starter's did
+POOLS = (('early', 0, 60), ('mid', 60, 120))  # rounds 1-5 and 6-10 of a 12-team draft
+LIST_SHARE = 0.2                              # lists: the top / bottom fifth of each pool by call (15% and 25% did about as well)
+DARTS = dict(QB=3, RB=5, WR=5, TE=3)          # dart throws in a 12-team league, by position, from pick 121 on
+SHUFFLES = 200        # luck check on the calls: results dealt out at random this many times, then called and graded the same way
+RANDOM_ORDERS = 20    # luck check on the order: drafts by the same moves given to other players
 
-def get_json(url, cache=None):
-    if cache and os.path.exists(cache): return json.load(open(cache))
-    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'redraft-trade-calc'}), timeout=60) as r:
-        d = json.load(r)
-    if cache: json.dump(d, open(cache, 'w'))
-    return d
+def mark_starters(rows):
+    for y in {r['season'] for r in rows}:
+        for p in POS:
+            t = [r for r in rows if r['season'] == y and r['pos'] == p]
+            cut = sorted((r['spot_ppr'] for r in t if r['adp'] <= 250), reverse=True)[STARTERS[p] - 1]
+            for r in t: r['starter'] = r['spot_ppr'] >= cut
 
-# Week 1 kickoffs (nflverse schedules): the FantasyPros snapshot used is the newest in the 14 days before
-KICKOFF = {2020: '2020-09-10', 2021: '2021-09-09', 2022: '2022-09-08', 2023: '2023-09-07', 2024: '2024-09-05',
-           2025: '2025-09-04', 2026: '2026-09-10'}
+def set_calls(rows, seasons, train, key):
+    """Each season's calls from the training rows train(season) gives."""
+    for y in seasons:
+        m = fit(train(y))
+        for r in rows:
+            if r['season'] == y and r['adp'] <= MAXADP: r[key] = predict(r, m)[0]
 
-def fp_history(parquet, ids_csv):
-    """{season: [mid-July snapshot, kickoff snapshot]} of FantasyPros' PPR draft ranks, as fp_signals reads them."""
-    import pandas as pd
-    d = pd.read_parquet(parquet, columns=['fp_page', 'ecr_type', 'scrape_date', 'id', 'pos', 'ecr', 'sd'])
-    d = d[(d.ecr_type == 'ro') & d.fp_page.str.contains('ppr-cheatsheets') & d.pos.str[:2].isin(POS)].copy()
-    d['scrape_date'] = pd.to_datetime(d.scrape_date)
-    ids = pd.read_csv(ids_csv, low_memory=False)
-    fp2sl = {str(int(a)): str(int(b)) for a, b in zip(ids.fantasypros_id, ids.sleeper_id) if pd.notna(a) and pd.notna(b)}
+def fit_odds(rows, key):
+    """Logistic fits of beating his price, flopping and giving a starter's points, on calls made without the season."""
+    from sklearn.linear_model import LogisticRegression
+    X = [odds_features(r['pos'], r['adp'], r[key]) for r in rows]
+    y = dict(beat=[r['vs_price_ppr'] > 0 for r in rows], flop=[r['vs_price_ppr'] <= -FLOP for r in rows], start=[r['starter'] for r in rows])
+    return {k: [round(float(c), 4) for c in LogisticRegression(C=1.0, fit_intercept=False, max_iter=5000).fit(X, y[k]).coef_[0]] for k in ODDS}
+
+def season_corr(rows, key, res):
+    """Correlation of the calls with the results in one season, each measured from its position's average."""
+    a, b = [], []
+    for p in POS:
+        t = [r for r in rows if r['pos'] == p]
+        if len(t) < 6: continue
+        x, y = np.array([r[key] for r in t]), np.array([r[res] for r in t]); a += list(x - x.mean()); b += list(y - y.mean())
+    return float(np.corrcoef(a, b)[0, 1])
+
+def score(rows, seasons, key):
     out = {}
-    for y, k in KICKOFF.items():
-        def snap(lo, hi):
-            x = d[(d.scrape_date >= lo) & (d.scrape_date <= hi)]
-            if x.empty: return None
-            x = x[x.scrape_date == x.scrape_date.max()]
-            return dict(date=str(x.scrape_date.iloc[0].date()), p={fp2sl[str(i)]: [float(e), float(v) if pd.notna(v) else None]
-                                                                   for i, e, v in zip(x['id'], x.ecr, x.sd) if str(i) in fp2sl})
-        kick = pd.Timestamp(k)
-        out[y] = [s for s in (snap(pd.Timestamp(f'{y}-07-01'), pd.Timestamp(f'{y}-07-20')), snap(kick - pd.Timedelta(days=14), kick - pd.Timedelta(days=1))) if s]
+    for name, res in (('ppr', 'vs_price_ppr'), ('half', 'vs_price_half')):
+        c = [season_corr([r for r in rows if r['season'] == y], key, res) for y in seasons]
+        out[name] = dict(mean=round(float(np.mean(c)), 3), right=int(sum(x > 0 for x in c)), seasons=len(c), by_season=[round(x, 2) for x in c])
+    return out
+
+def grade_lists(t, key, coef):
+    """One season's lists, as the page would have shown them in a 12-team league: [average vs price, beat it, players]."""
+    out = {}
+    g = lambda q: [round(float(np.mean([r['vs_price_ppr'] for r in q])), 2), sum(r['vs_price_ppr'] > 0 for r in q), len(q)]
+    for name, lo, hi in POOLS:
+        pool = sorted((r for r in t if lo < r['adp'] <= hi), key=lambda r: -r[key]); n = round(len(pool) * LIST_SHARE)
+        out['target_' + name] = g([r for r in pool[:n] if r[key] > 0]); out['avoid_' + name] = g([r for r in pool[-n:] if r[key] < 0])
+    late = [r for r in t if r['adp'] > 120]; pick = lambda f: [r for p in POS for r in sorted((r for r in late if r['pos'] == p), key=f)[:DARTS[p]]]
+    mine, by_adp = pick(lambda r: -odds(r['pos'], r['adp'], r[key], coef)['start']), pick(lambda r: r['adp'])
+    out['dart'] = [sum(r['starter'] for r in mine), len(mine), sum(r['starter'] for r in by_adp), g(mine)[0]]
+    return out
+
+def swap_groups(rows):
+    """Players of one season, position and draft range: the ones who trade places in the luck checks."""
+    g = defaultdict(list)
+    for r in rows: g[r['season'], r['pos'], int(np.argmax(ranges(r['adp'])))].append(r)
+    return list(g.values())
+
+def luck_check(rows, real, shuffles=SHUFFLES):
+    """Would this grading flatter calls that know nothing? Deals the results out at random within swap_groups, then calls
+    and grades each season from the earlier ones, as the record does. With nothing leaking the average is about zero;
+    as_good counts the shuffles that did as well as the real calls (real: their average correlation)."""
+    rows = [dict(r) for r in rows]; seasons = sorted({r['season'] for r in rows if r['season'] >= RECORD_FROM}); graded = [r for r in rows if r['season'] >= RECORD_FROM]
+    groups = swap_groups(rows); got = []
+    for i in range(shuffles):
+        rng = random.Random(i)
+        for g in groups:
+            res = [(r['vs_price_ppr'], r['vs_price_half']) for r in g]; rng.shuffle(res)
+            for r, (a, b) in zip(g, res): r['vs_price_ppr'], r['vs_price_half'] = a, b
+        set_calls(rows, seasons, lambda y: [r for r in rows if r['season'] < y], 'shuffled')
+        got.append(float(np.mean([season_corr([r for r in graded if r['season'] == y], 'shuffled', 'vs_price_ppr') for y in seasons])))
+    return dict(runs=shuffles, average=round(float(np.mean(got)), 3), best=round(max(got), 3), as_good=sum(x >= real for x in got))
+
+def random_calls(rows, i):
+    """{row id: call}: the season's calls, each given to another player of his swap group."""
+    rng = random.Random(i); out = {}
+    for g in swap_groups(rows):
+        c = [r['earlier'] for r in g]; rng.shuffle(c); out.update(zip(map(id, g), c))
     return out
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--stats-dir', required=True)
-    ap.add_argument('--adp-cache', default='/tmp/preseason-adp')
-    ap.add_argument('--fp-ecr', required=True); ap.add_argument('--fp-ids', required=True)
+    ap.add_argument('--raw', required=True); ap.add_argument('--stats-dir', required=True); ap.add_argument('--cache', default='/tmp/preseason-cache')
     a = ap.parse_args()
-    fph = fp_history(a.fp_ecr, a.fp_ids)
-    os.makedirs(a.adp_cache, exist_ok=True)
-    stats = {}
-    for y in range(1999, 2026):
-        p = os.path.join(a.stats_dir, f'{y}.json')
-        if os.path.exists(p): stats[y] = json.load(open(p))
-    stats[2026] = json.load(open(os.path.join(ROOT, 'data/stats/2026.json')))
-    sp = get_json('https://api.sleeper.app/v1/players/nfl', os.path.join(a.adp_cache, 'players.json'))
-    pj = json.load(open(os.path.join(ROOT, 'data/players.json'))); gi = pj['fields'].index('gsis')
-    gsis_of = {k: v['gsis_id'].strip() for k, v in sp.items() if v.get('gsis_id')}
-    for k, fl in pj['p'].items():
-        if isinstance(fl, list) and fl[gi]: gsis_of[k] = fl[gi]
-    byname, first_year = {}, {}
-    for y in sorted(stats):
-        for g, p in stats[y]['players'].items():
-            byname.setdefault((norm(p['n']), p['pos']), g); first_year.setdefault(g, y)
-    def age_on(sid, y):
-        b = sp.get(sid, {}).get('birth_date')
-        if not b: return None
-        yy, mm, dd = map(int, b.split('-')); return y - yy - ((12, 31) < (mm, dd))
+    rows, totals = history.build(a.raw, a.stats_dir, a.cache)
+    mark_starters(rows)
+    # players known to be out in Week 1 are left out of the fitting and the grading (a drafter would know)
+    ok = [r for r in rows if r['adp'] <= MAXADP and not r['out']]; fitted = [r for r in ok if r['season'] <= LAST_FIT]
+    seasons = range(FIRST, LAST_FIT + 1); recent = range(RECORD_FROM, LAST_FIT + 1)
 
-    seasons = {}
-    for y in range(2020, 2027):
-        d = get_json(SLEEPER.format(y=y), os.path.join(a.adp_cache, f'adp{y}.json'))
-        adp = {x['player_id']: x['stats']['adp_ppr'] for x in d if (x.get('stats') or {}).get('adp_ppr') and x['stats']['adp_ppr'] < 400}
-        players = {}
-        for sid in adp:
-            i = sp.get(sid, {}); pos = i.get('position')
-            if pos not in POS: continue
-            name = i.get('full_name') or f"{i.get('first_name', '')} {i.get('last_name', '')}".strip()
-            players[sid] = dict(name=name, pos=pos, gsis=gsis_of.get(sid) or byname.get((norm(name), pos)))
-        prev = season_totals(stats[y - 1]); full = season_totals(stats[y]); res = season_totals(stats[y], WEEKS)
-        team_of = lambda sid, full=full, players=players: (full.get(players.get(sid, {}).get('gsis')) or {}).get('team_early') or team_code(sp.get(sid, {}).get('team'))
-        def years_of(sid, y=y, players=players):
-            fy = first_year.get(players.get(sid, {}).get('gsis')); return (y - fy) if (fy and fy < y) else 0
-        rows = residuals(board_rows(y, adp, players, prev, team_of, years_of, lambda sid, y=y: age_on(sid, y), results=res,
-                                    roster_team=lambda g, full=full: (full.get(g) or {}).get('team_early')))
-        sig, st = fp_signals(y, fph.get(y, []))
-        for r in rows: r['season'] = y; r.update(sig.get(r['id']) or {'fp_split': None, 'fp_move': None})
-        print(y, 'FantasyPros', st, sum(r.get('fp_split') is not None for r in rows), 'with ranks')
-        seasons[y] = rows
-        print(y, 'drafted', len(rows), 'top200', sum(r['adp'] <= 200 for r in rows))
+    set_calls(ok, seasons, lambda y: [r for r in fitted if r['season'] != y], 'left_out')
+    set_calls(ok, recent, lambda y: [r for r in fitted if r['season'] < y], 'earlier')
+    set_calls(rows, [TEST], lambda y: fitted, 'left_out')
+    for r in ok:
+        if r['season'] == TEST: r['earlier'] = r['left_out']
+    test = [r for r in ok if r['season'] == TEST]
+    check = dict(left_out=score(fitted, seasons, 'left_out'), earlier=score([r for r in fitted if r['season'] >= RECORD_FROM], recent, 'earlier'),
+                 test={k: round(season_corr(test, 'left_out', f'vs_price_{k}'), 3) for k in ('ppr', 'half')})
+    x, y = np.array([r['left_out'] for r in fitted]), np.array([r['vs_price_ppr'] for r in fitted])
+    check['slope'] = round(float(np.polyfit(x, y, 1)[0]), 2)     # 1 = the calls are the right size
+    check['luck'] = luck_check(fitted, check['earlier']['ppr']['mean']); print('luck check', check['luck'])
+    print('left out ', check['left_out']); print('earlier  ', check['earlier']); print('2026     ', check['test'], '| slope', check['slope'])
 
-    # self-check: leave one season out over 2020-2025 (the backtest's number for these groups was about +0.12)
-    preds = []
-    for s in range(2020, 2026):
-        m = fit([r for y in range(2020, 2026) if y != s for r in seasons[y]])
-        preds += [(r['resid'], predict(r, m)[0]) for r in seasons[s] if r['adp'] <= MAXADP]
-    loso = float(np.corrcoef([p for _, p in preds], [y for y, _ in preds])[0, 1])
-    print('leave-one-season-out correlation 2020-2025:', round(loso, 3))
-    preds = []
-    for s in range(2020, 2026):
-        m = fit([r for y in range(2020, 2026) if y != s for r in seasons[y]], AVOID_GROUPS)
-        preds += [(r['resid'], predict(r, m)[0]) for r in seasons[s] if r['adp'] <= MAXADP]
-    loso_avoid = float(np.corrcoef([p for _, p in preds], [y for y, _ in preds])[0, 1])
-    print('Avoids model, leave-one-season-out 2020-2025 (backtest about +0.17):', round(loso_avoid, 3))
+    # the odds, fit on calls made without each season; and how often what they said happened, on seasons they hadn't seen
+    coef = {str(TEST): fit_odds(fitted, 'left_out')}
+    said = {k: [] for k in ODDS}; got = {k: [] for k in ODDS}; truth = dict(beat=lambda r: r['vs_price_ppr'] > 0, flop=lambda r: r['vs_price_ppr'] <= -FLOP, start=lambda r: r['starter'])
+    for s in seasons:
+        c = fit_odds([r for r in fitted if r['season'] != s], 'left_out')
+        for r in fitted:
+            if r['season'] != s: continue
+            o = odds(r['pos'], r['adp'], r['left_out'], c)
+            for k in ODDS: said[k].append(o[k]); got[k].append(bool(truth[k](r)))
+    odds_check = {}
+    for k in ODDS:
+        p, g = np.array(said[k]), np.array(got[k]); q = np.quantile(p, [0, .1, .3, .7, .9, 1])
+        odds_check[k] = [[round(100 * float(p[m].mean())), round(100 * float(g[m].mean())), int(m.sum())] for m in ((p >= lo) & (p <= hi) for lo, hi in zip(q[:-1], q[1:]))]
+        print('odds', k, 'said -> happened', odds_check[k])
+    everyone = fitted + test
+    # 2027's odds use 2026 too (its calls came from a model that hadn't seen it)
+    coef['2027'] = fit_odds(everyone, 'left_out')
 
-    models = {'2026': fit([r for y in range(2020, 2026) for r in seasons[y]]),
-              '2027': fit([r for y in range(2020, 2027) for r in seasons[y]])}
-    avoid_models = {'2026': fit([r for y in range(2020, 2026) for r in seasons[y]], AVOID_GROUPS),
-                    '2027': fit([r for y in range(2020, 2027) for r in seasons[y]], AVOID_GROUPS)}
-    curves = {'2026': adp_curves([seasons[y] for y in range(2020, 2026)]),
-              '2027': adp_curves([seasons[y] for y in range(2020, 2027)])}
-    history = [[y, r['pos'], r['adp'], round(r['ppw'], 2)] for y in range(2020, 2027) for r in seasons[y] if r['adp'] <= 250]
+    # the track record: every season from RECORD_FROM called from earlier seasons only, then the lists and drafts it would have given
+    record = []; at_random = {name: [] for name in simulate.LEAGUES}
+    for s in [*recent, TEST]:
+        past = [dict(r) for r in fitted if r['season'] < s]
+        set_calls(past, sorted({r['season'] for r in past}), lambda y: [r for r in past if r['season'] != y], 'inner')
+        e = dict(season=s, **grade_lists([r for r in ok if r['season'] == s], 'earlier', fit_odds(past, 'inner')))
+        e['drafts'] = {}
+        for name, league in simulate.LEAGUES.items():
+            res = simulate.run_orders(rows, totals, s, league, lambda r: r.get('earlier', 0.0) if not r['out'] else 0.0)
+            e['drafts'][name] = dict(zip(('adp', 'old', 'board'), ([round(v[0], 2), round(100 * v[1], 1), round(100 * v[2], 1)] for v in res)))
+            season = [r for r in ok if r['season'] == s]
+            at_random[name].append(simulate.run_random(rows, totals, s, league, [random_calls(season, 1000 * s + i) for i in range(RANDOM_ORDERS)]))
+        record.append(e); print(s, {k: v for k, v in e.items() if k not in ('season', 'drafts')}); print('     drafts', e['drafts'])
+
+    # the same moves given to other players: what the order's edge would look like if the calls knew nothing
+    check['random_moves'] = {}
+    for name, runs in at_random.items():
+        real = float(np.mean([e['drafts'][name]['board'][0] - e['drafts'][name]['adp'][0] for e in record])); m = np.mean(runs, axis=0)
+        check['random_moves'][name] = dict(runs=RANDOM_ORDERS, average=round(float(m.mean()), 2), best=round(float(m.max()), 2), as_good=int((m >= real).sum()))
+    print('random moves', check['random_moves'])
+
+    # draft plans, every season by a model that hadn't seen it
+    plans = {}
+    for name, league in simulate.LEAGUES.items():
+        runs = [simulate.run_plans(rows, totals, s, league, lambda r: r.get('left_out', 0.0) if not r['out'] else 0.0) for s in [*seasons, TEST]]
+        plans[name] = [dict(key=k, name=n, diff=round(float(np.mean([v[i][0] - v[0][0] for v in runs])), 2), better=int(sum(v[i][0] > v[0][0] for v in runs)), seasons=len(runs))
+                       for i, (k, n, _) in enumerate(simulate.PLANS)]
+        print(name, [(p['key'], p['diff'], p['better']) for p in plans[name]])
+
+    # how often any late pick (121 on) became a starter, and any player in the record's seasons and rounds (1-10) beat his price
+    late = {p: [sum(r['starter'] for r in ok if r['pos'] == p and r['adp'] > 120), sum(1 for r in ok if r['pos'] == p and r['adp'] > 120)] for p in POS}
+    pool = [r for r in ok if r['season'] >= RECORD_FROM and r['adp'] <= POOLS[-1][2]]; typical = [sum(r['vs_price_ppr'] > 0 for r in pool), len(pool)]
+    print('late picks who became starters', late, '| beat their price', typical)
+
+    models = {str(TEST): fit(fitted), '2027': fit(everyone)}
+    curves = {str(TEST): price_curves([r for r in rows if r['season'] <= LAST_FIT]), '2027': price_curves(rows)}
     built = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    out = dict(built=built, groups=list(GROUPS), ridge_alpha=RIDGE_ALPHA, weeks=WEEKS, max_adp=MAXADP, loso_2020_2025=round(loso, 3),
-               avoid_groups=list(AVOID_GROUPS), avoid_loso_2020_2025=round(loso_avoid, 3), avoid_models=avoid_models,
-               fit_seasons={'2026': [2020, 2025], '2027': [2020, 2026]}, models=models, curves=curves,
-               history_cols=['season', 'pos', 'adp', 'ppw'], history=history)
+    out = dict(built=built, weeks=WEEKS, max_adp=MAXADP, signals=list(SIGNALS), fit_seasons={str(TEST): [FIRST, LAST_FIT], '2027': [FIRST, TEST]},
+               models=models, curves=curves, odds=coef, check=check, odds_check=odds_check, record=record, plans=plans, late=late, typical=typical)
     json.dump(out, open(os.path.join(ROOT, 'data/preseason_model.json'), 'w'), separators=(',', ':'))
-    os.makedirs(os.path.join(ROOT, 'data/preseason'), exist_ok=True)
-    board = dict(season=2026, built=built, kind='lookback', weeks=WEEKS, adp_source='Sleeper PPR ADP, frozen at kickoff',
-                 fp_status='split+move', players=[board_entry(r, models['2026'], results=True, avoid_model=avoid_models['2026']) for r in sorted(seasons[2026], key=lambda r: r['adp'])])
-    look = os.path.join(ROOT, 'data/preseason/2026.json')
-    if os.path.exists(look):   # keep what the daily build added (K / DST)
-        for k, v in json.load(open(look)).items(): board.setdefault(k, v)
-    json.dump(board, open(look, 'w'), separators=(',', ':'))
-    print('wrote data/preseason_model.json and data/preseason/2026.json;', len(board['players']), 'players')
+    look = os.path.join(ROOT, 'data/preseason/2026.json'); old = json.load(open(look)) if os.path.exists(look) else {}
+    # a player known to be out by Week 1 gets no call on the look-back either
+    entries = []
+    for r in sorted((r for r in rows if r['season'] == TEST), key=lambda r: r['adp']):
+        e = board_entry(r, models[str(TEST)], coef[str(TEST)], look=True)
+        if r['out']: e.update(out=True, call=0.0, reasons=[])
+        entries.append(e)
+    board = dict(season=TEST, built=built, kind='lookback', weeks=WEEKS, adp_source='Sleeper PPR ADP, frozen at kickoff', experts=True, players=entries, kdst=old.get('kdst', []))
+    os.makedirs(os.path.dirname(look), exist_ok=True); json.dump(board, open(look, 'w'), separators=(',', ':'))
+    print('wrote data/preseason_model.json and data/preseason/2026.json;', len(entries), 'players')
 
 if __name__ == '__main__':
     main()

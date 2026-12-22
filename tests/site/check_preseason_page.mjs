@@ -18,6 +18,7 @@ let pass = 0; const fails = [];
 const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
 const B26 = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/2026.json'), 'utf8'));
 const IDX = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/index.json'), 'utf8'));
+const M = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason_model.json'), 'utf8'));
 const first = IDX.boards.find(b => b.status === 'ready' && b.players > 0).season;
 const sleeper = F.sleeperBodies();
 
@@ -38,64 +39,88 @@ for (const width of [1280, 390]) {
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
   const rows = () => page.locator('tr[data-player]').count();
 
+  // on a phone every column shows without scrolling the table sideways (long names and badges have to wrap)
+  const tableFits = async (sel, at = [390, 360]) => {
+    const over = [];
+    for (const w of at) { await page.setViewportSize({ width: w, height: 900 }); over.push(...await page.$$eval(sel, (t, w) => t.map(x => x.closest('.overflow-x-auto')).filter(b => b.scrollWidth > b.clientWidth + 1).map(b => `${w}: ${b.scrollWidth} in ${b.clientWidth}`), w)); }
+    await page.setViewportSize({ width, height: 900 }); return over.join(', ');
+  };
+
+  // the shared checks: the newest board (track record, odds, rounds, changes), then the 2026 look-back's lists
+  const checks = async tag => {
+    const N = Number((await page.textContent('#view')).match(/(\d+)-team/)?.[1] || 12);
+    ok(await page.locator('[data-changes-empty]').count() === 1, `${tag}: changes tracker: says tracking started, before a week of snapshots`);
+    ok(await page.locator('[data-tile]').count() === 4 && /\+\d\.\d points a week/.test(await page.textContent('[data-tile="order"]')) && /\d+% beat their price/.test(await page.textContent('[data-tile="target"]')), `${tag}: track record tiles`, await page.textContent('[data-record]'));
+    ok(/shuffled the past results at random 200 times.*(None|\d of the 200) did as well\./.test(await page.textContent('[data-luck]')) && /Moving random players by the same amounts averaged [−-]\d\.\d\./.test(await page.textContent('[data-seasons]')), `${tag}: the luck checks`, await page.textContent('[data-luck]'));
+    await page.click('[data-seasons] summary');
+    ok(await page.locator('[data-season-row]').count() === M.record.length && await page.locator('[data-season-row="2026"]').isVisible(), `${tag}: season by season, every tested season (losing ones too)`);
+    ok(/chance to flop did \d+% of the time/.test(await page.textContent('[data-odds-check]')), `${tag}: says how the odds held up`);
+    await page.click('[data-seasons] summary');
+    const groups = await page.$$eval('[data-group-row]', x => x.map(r => r.dataset.groupRow));
+    ok(groups[0] === 'Round 1' && groups[1] === 'Round 2' && groups.length >= 10, `${tag}: overall board split by round`, groups.slice(0, 3).join());
+    const shown = await page.$$eval('tr[data-player]', t => t.map(r => ({ move: Number(r.querySelector('[data-move]').dataset.move), beat: r.querySelector('[data-beat]').dataset.beat, flop: r.querySelector('[data-flop]').dataset.flop })));
+    ok(shown.slice(0, 100).every(r => r.beat !== '' && r.flop !== '' && +r.beat > 0 && +r.beat < 1) && shown.every(r => Math.abs(r.move) <= N), `${tag}: every early player has his odds; no move over a round`);
+    if (width < 500) { const over = await tableFits('[data-board]'); ok(!over, `${tag}: every column fits on a phone`, over); }
+    // a week-old snapshot (served in place of the real one): one player gone, one new, one moved up 10 picks, and the best call turned bad
+    const cur = (await (await page.request.get(`${BASE}data/preseason/${first}.json`)).json()).players;
+    const best = [...cur].filter(p => p.adp > 2 && p.adp < 45).sort((x, y) => y.call - x.call)[0];
+    const old = cur.slice(1).map(x => ({ ...x, call: x.id === best.id ? -9 : x.call })); const up = old.findIndex((x, i) => i > 4 && x.id !== best.id); old[up].adp += 10; old.push({ id: 'gone1', name: 'Old Player', pos: 'WR', team: 'NYJ', adp: 99, call: 0, start: .3 });
+    fakeHistory = [{ date: '2000-01-01', p: Object.fromEntries(old.map(x => [x.id, [x.adp, x.team || '', x.name, x.pos, x.call, x.start, x.adp_sf ?? null, null]])) }];
+    await page.reload(); await page.waitForSelector('[data-changes]');
+    const txt = await page.textContent('[data-changes]');
+    ok(txt.includes('Changes since 2000-01-01') && (await page.textContent('[data-changes-group="added"]')).includes(cur[0].name), `${tag}: changes tracker: a player new on the board`);
+    ok((await page.textContent('[data-changes-group="removed"]')).includes('Old Player'), `${tag}: changes tracker: a player off the board`);
+    ok((await page.textContent('[data-changes-group="risers"]')).includes(old[up].name), `${tag}: changes tracker: a riser`);
+    ok((await page.textContent('[data-changes-group="joined-target"]')).includes(best.name) && (await page.textContent('[data-changes-group="left-avoid"]')).includes(best.name), `${tag}: changes tracker: who joined Targets and left Avoids`);
+    fakeHistory = null;
+
+    await page.click('[data-season="2026"]'); await page.waitForSelector('[data-lookback]');
+    for (const k of ['target', 'avoid', 'dart']) {
+      await page.click(`[data-list="${k}"]`);
+      const b = await page.$$eval('tr[data-player]', trs => trs.map(t => t.querySelector('[data-list-badge]')?.dataset.listBadge || ''));
+      const n = Number((await page.textContent(`[data-list="${k}"]`)).match(/\((\d+)\)/)[1]);
+      ok(b.length > 0 && b.length === n && b.every(x => x === k), `${tag}: ${k} list shows its ${n} players and only them`, `${b.length} ${b.slice(0, 3)}`);
+      const note = await page.textContent('[data-list-note]');
+      ok(k === 'dart' ? /weakest list: \d+% did it/.test(note) : /2016-2026: [+−]\d\.\d points a week against price .*right in \d+ of \d+ seasons/.test(note), `${tag}: ${k} list says how it has done`, note);
+      const rd = await page.$$eval('[data-adp]', t => t.map(x => Number(x.dataset.adp)));
+      ok(k === 'dart' ? rd.every(a => a > 10 * N) : rd.every(a => a <= 10 * N) && rd.some(a => a <= 5 * N) && rd.some(a => a > 5 * N), `${tag}: ${k} list covers its rounds`, rd.join());
+      if (k === 'dart') ok(await page.locator('[data-start-odds]').count() === n, `${tag}: dart throws show the chance of a starter's points`);
+    }
+    await page.click('[data-list="all"]');
+    const lb = await page.textContent('[data-lookback]');
+    ok((lb.match(/\d+ of \d+ beat it/g) || []).length === 5 && /Drafting in this order: [+−]\d/.test(lb) && lb.includes('A losing year for the order'), `${tag}: look-back grades every list and the order, a losing year included`, lb);
+  };
+
   // ---- no league: the default lineup ----
   fakeHistory = [{ date: new Date().toISOString().slice(0, 10), p: {} }];   // the tracker's first day, whatever the real file holds by now
   await page.goto(`${BASE}#preseason`);
   await page.waitForSelector('[data-board]');
   ok(await page.getAttribute(`[data-season="${first}"]`, 'aria-pressed') === 'true', `${width}: opens on the newest board (${first})`);
   ok(await rows() > 100 && await rows() <= 250, `${width}: overall board, up to 250 rows`, String(await rows()));
-  ok(await page.locator('[data-tier-row]').count() >= 3, `${width}: tiers shown`);
-  ok(await page.locator('[data-changes-empty]').count() === 1, `${width}: changes tracker: says tracking started, before a week of snapshots`);
-  ok((await page.textContent('[data-fp-note]') || '').includes('June'), `${width}: before FantasyPros' draft ranks, the board says Avoids use the main nudge`);
-  // a week-old snapshot (served in place of the real one): one player gone, one new, one moved up 10 picks
-  {
-    const cur = (await (await page.request.get(`${BASE}data/preseason/${first}.json`)).json()).players;
-    const old = cur.slice(1).map(x => ({ ...x })); old[5].adp += 10; old.push({ id: 'gone1', name: 'Old Player', pos: 'WR', team: 'NYJ', adp: 99 });
-    fakeHistory = [{ date: '2000-01-01', p: Object.fromEntries(old.map(x => [x.id, [x.adp, x.team || '', x.name, x.pos]])) }];
-    await page.reload(); await page.waitForSelector('[data-changes]');
-    const txt = await page.textContent('[data-changes]');
-    ok(txt.includes('Changes since 2000-01-01') && (await page.textContent('[data-changes-group="added"]')).includes(cur[0].name), `${width}: changes tracker: a player new on the board`);
-    ok((await page.textContent('[data-changes-group="removed"]')).includes('Old Player'), `${width}: changes tracker: a player off the board`);
-    ok((await page.textContent('[data-changes-group="risers"]')).includes(cur[6].name), `${width}: changes tracker: a riser`);
-    fakeHistory = null;
-  }
-  await page.click('[data-season="2026"]'); await page.waitForSelector('[data-lookback]');
-  for (const [k, badge] of [['target', 'target'], ['avoid', 'avoid'], ['dart', 'dart']]) {
-    await page.click(`[data-list="${k}"]`);
-    const b = await page.$$eval('tr[data-player]', trs => trs.map(t => t.querySelector('[data-list-badge]')?.dataset.listBadge || ''));
-    ok(b.length > 0 && b.every(x => x === badge), `${width}: ${k} list shows only ${k}s`, `${b.length} ${b.slice(0, 3)}`);
-    ok((await page.textContent('[data-list-note]')).length > 40, `${width}: ${k} list explains its backtest`);
-    if (k === 'avoid') {
-      ok(await page.locator('[data-avoid-reasons]').count() > 0 && (await page.textContent('[data-list-note]')).includes('FantasyPros'), `${width}: look-back avoids: the expert reasons and the FantasyPros note`);
-      const rounds = await page.$$eval('tr[data-player]', trs => trs.map(t => parseFloat(t.querySelector('td:nth-child(4)').textContent)));
-      ok(rounds.some(a => a <= 60), `${width}: look-back avoids include early-round players`, rounds.slice(0, 5).join());
-    }
-  }
-  { const n = Number((await page.textContent('[data-list="dart"]')).match(/\((\d+)\)/)[1]); const N = Number((await page.textContent('#view')).match(/(\d+)-team/)?.[1] || 12);
-    ok(n === Math.round(N * 1.25) && await page.locator('tr[data-player]').count() === n, `${width}: ${n} dart throws in a ${N}-team league`, String(await page.locator('tr[data-player]').count())); }
-  await page.click('[data-list="all"]');
-  ok(/Targets, rounds 1-5 \(\d+\): [+-]\d.*rounds 6-10 \(\d+\): [+-]\d.*Avoids \(\d+\): [+-]\d.*Dart throws \(\d+\): [+-]\d/.test(await page.textContent("[data-lists-lookback]")), `${width}: look-back grades the lists`, await page.textContent("[data-lists-lookback]"));
-  ok((await page.textContent('#view')).includes('default; sync a league') || (await page.textContent('#view')).includes('What this board said'), `${width}: 2026 look-back explains itself`);
-  ok(await page.locator('[data-resid]').count() > 100, `${width}: look-back shows each player's result vs. price`);
-  ok(/moved up half a round or more \(\d+\): [+-]\d/.test(await page.textContent('[data-lookback]')), `${width}: how the nudge did`);
+  await checks(`${width}`);
+  ok((await page.textContent('#view')).includes('What this board said'), `${width}: 2026 look-back explains itself`);
+  ok(await page.locator('[data-vs-price]').count() > 100, `${width}: look-back shows each player's result against his price`);
+  ok(await page.locator('[data-out]').count() > 0, `${width}: players known to miss Week 1 are tagged`);
   await page.click('[data-view="RB"]');
-  const pos = await page.$$eval('tr[data-player]', trs => trs.map(t => t.querySelector('td:nth-child(3) span.text-xs')?.textContent || ''));
-  ok(pos.length > 30 && pos.every(p => p.startsWith('RB')), `${width}: RB view lists only RBs`, pos.slice(0, 3).join());
-  const nudges = await page.$$eval('[data-nudge]', ns => ns.map(n => Number(n.dataset.nudge)));
-  ok(nudges.every(n => Math.abs(n) <= 12), `${width}: no nudge over a round (12 picks)`);
+  const pos = await page.$$eval('[data-pos]', t => t.map(x => x.textContent));
+  ok(pos.length > 30 && pos.every(p => p === 'RB'), `${width}: RB view lists only RBs`, pos.slice(0, 3).join());
+  const tiersShown = await page.$$eval('[data-group-row]', x => x.map(r => r.dataset.groupRow));
+  ok(tiersShown[0] === 'Tier 1' && tiersShown.length >= 3 && new Set(tiersShown).size === tiersShown.length, `${width}: position view in tiers`, tiersShown.join());
   await page.click('[data-view="K"]');
   ok(await page.locator('[data-list-box]').isHidden(), `${width}: no draft lists on the kicker view`);
-  ok(await page.locator('[data-board="K"] tbody tr').count() >= 10 && (await page.textContent('[data-board="K"]')).length > 0, `${width}: kickers by ADP`);
+  ok(await page.locator('[data-board="K"] tbody tr').count() >= 10, `${width}: kickers by ADP`);
   await page.click('[data-view="Overall"]');
   await page.check('[data-late]');
-  const adps = await page.$$eval('tr[data-player] td:nth-child(4)', tds => tds.map(t => parseFloat(t.textContent)));
+  const adps = await page.$$eval('[data-adp]', t => t.map(x => Number(x.dataset.adp)));
   ok(adps.length > 0 && adps.every(a => a > 120), `${width}: late rounds only = ADP after pick 120`, String(Math.min(...adps)));
   await page.uncheck('[data-late]');
   await page.fill('input[type=search]', 'gibbs');
   ok(await rows() === 1, `${width}: search finds one player`);
   await page.fill('input[type=search]', '');
-  await page.click('[data-pbr] summary');
-  ok(await page.locator('[data-pbr] tbody tr').count() === 15, `${width}: position by round, 15 rounds`);
+  await page.click('[data-plans] summary');
+  ok(await page.locator('[data-plan]').count() === M.plans['12-team PPR, 1 flex'].length - 1 && (await page.textContent('[data-plans]')).includes('12-team PPR, 1 flex'), `${width}: draft plans tested, for the closer league shape`);
+  await page.click('[data-how] summary');
+  ok(!!(await page.textContent('[data-how]')).match(/lost to plain ADP in 1\d of 11 seasons, by \d\.\d points a week/), `${width}: how the board works, and why it changed`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${width}: no sideways page scroll`);
 
   // ---- a synced keeper league: one of its 2026 keepers swapped for a real board player ----
@@ -115,36 +140,7 @@ for (const width of [1280, 390]) {
   }, [real, kick]);
   fakeHistory = [{ date: new Date().toISOString().slice(0, 10), p: {} }];   // the tracker's first day, whatever the real file holds by now
   await page.goto(`${BASE}#preseason`); await page.waitForSelector('[data-board]');
-  ok(await page.locator('[data-changes-empty]').count() === 1, `${width}: changes tracker: says tracking started, before a week of snapshots`);
-  ok((await page.textContent('[data-fp-note]') || '').includes('June'), `${width}: before FantasyPros' draft ranks, the board says Avoids use the main nudge`);
-  // a week-old snapshot (served in place of the real one): one player gone, one new, one moved up 10 picks
-  {
-    const cur = (await (await page.request.get(`${BASE}data/preseason/${first}.json`)).json()).players;
-    const old = cur.slice(1).map(x => ({ ...x })); old[5].adp += 10; old.push({ id: 'gone1', name: 'Old Player', pos: 'WR', team: 'NYJ', adp: 99 });
-    fakeHistory = [{ date: '2000-01-01', p: Object.fromEntries(old.map(x => [x.id, [x.adp, x.team || '', x.name, x.pos]])) }];
-    await page.reload(); await page.waitForSelector('[data-changes]');
-    const txt = await page.textContent('[data-changes]');
-    ok(txt.includes('Changes since 2000-01-01') && (await page.textContent('[data-changes-group="added"]')).includes(cur[0].name), `${width}: changes tracker: a player new on the board`);
-    ok((await page.textContent('[data-changes-group="removed"]')).includes('Old Player'), `${width}: changes tracker: a player off the board`);
-    ok((await page.textContent('[data-changes-group="risers"]')).includes(cur[6].name), `${width}: changes tracker: a riser`);
-    fakeHistory = null;
-  }
-  await page.click('[data-season="2026"]'); await page.waitForSelector('[data-lookback]');
-  for (const [k, badge] of [['target', 'target'], ['avoid', 'avoid'], ['dart', 'dart']]) {
-    await page.click(`[data-list="${k}"]`);
-    const b = await page.$$eval('tr[data-player]', trs => trs.map(t => t.querySelector('[data-list-badge]')?.dataset.listBadge || ''));
-    ok(b.length > 0 && b.every(x => x === badge), `${width}: ${k} list shows only ${k}s`, `${b.length} ${b.slice(0, 3)}`);
-    ok((await page.textContent('[data-list-note]')).length > 40, `${width}: ${k} list explains its backtest`);
-    if (k === 'avoid') {
-      ok(await page.locator('[data-avoid-reasons]').count() > 0 && (await page.textContent('[data-list-note]')).includes('FantasyPros'), `${width}: look-back avoids: the expert reasons and the FantasyPros note`);
-      const rounds = await page.$$eval('tr[data-player]', trs => trs.map(t => parseFloat(t.querySelector('td:nth-child(4)').textContent)));
-      ok(rounds.some(a => a <= 60), `${width}: look-back avoids include early-round players`, rounds.slice(0, 5).join());
-    }
-  }
-  { const n = Number((await page.textContent('[data-list="dart"]')).match(/\((\d+)\)/)[1]); const N = Number((await page.textContent('#view')).match(/(\d+)-team/)?.[1] || 12);
-    ok(n === Math.round(N * 1.25) && await page.locator('tr[data-player]').count() === n, `${width}: ${n} dart throws in a ${N}-team league`, String(await page.locator('tr[data-player]').count())); }
-  await page.click('[data-list="all"]');
-  ok(/Targets, rounds 1-5 \(\d+\): [+-]\d.*rounds 6-10 \(\d+\): [+-]\d.*Avoids \(\d+\): [+-]\d.*Dart throws \(\d+\): [+-]\d/.test(await page.textContent("[data-lists-lookback]")), `${width}: look-back grades the lists`, await page.textContent("[data-lists-lookback]"));
+  await checks(`${width}, synced league`);
   ok((await page.textContent('#view')).includes('10-team'), `${width}: the league's own lineup (10-team)`);
   ok(await page.locator(`tr[data-player="${real.id}"] [data-kept]`).count() === 1, `${width}: the league's keeper marked kept`);
   const summ = await page.textContent('[data-kept-summary]');

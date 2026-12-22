@@ -1,6 +1,6 @@
 // Pre-Season board engine and data files, offline: node tests/engines/check_preseason.mjs
 import fs from 'node:fs';
-import { expectedPpw, adjustedAdp, rankBoard, tiers, positionByRound, nudgeReport, draftLists, weeklyChanges, TIER_SD, MAX_TIERS, TARGET_ROUNDS, AVOID_FROM_ROUND, DART_FROM_ROUND } from '../../assets/js/engines/preseason.js';
+import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 
 let pass = 0; const fails = [];
@@ -9,101 +9,103 @@ const read = p => JSON.parse(fs.readFileSync(new URL(`../../${p}`, import.meta.u
 const M = read('data/preseason_model.json'), B26 = read('data/preseason/2026.json'), IDX = read('data/preseason/index.json');
 
 // ---------- data files ----------
-ok(M.fit_seasons['2026'][1] === 2025 && M.fit_seasons['2027'][1] === 2026, 'each board\'s model is fit only on earlier seasons (2026 on 2020-2025, 2027 on 2020-2026)');
-for (const s of ['2026', '2027']) for (const pos of ['QB', 'RB', 'WR', 'TE']) {
-  const m = M.models[s][pos];
-  ok(m && m.keys.length === m.mu.length && m.keys.length === m.sd.length && m.keys.length === m.w.length && m.sd.every(x => x > 0), `model ${s} ${pos}: complete, no zero spread`);
+ok(M.fit_seasons['2026'].join() === '2012,2025' && M.fit_seasons['2027'].join() === '2012,2026', 'each board\'s model is fit only on earlier seasons');
+for (const s of ['2026', '2027']) for (const pos of QB_TE) {
+  const w = M.models[s].w[pos], t = M.models[s].trend[pos];
+  ok(Object.keys(w).length >= 6 && Object.keys(w).join() === Object.keys(t).join() && Object.values(w).every(v => v.length === 3 && v.every(Number.isFinite)) && Object.values(t).every(v => v.length === 3 && v[2] > 0), `model ${s} ${pos}: a weight for each draft range and a spread for every signal`);
   const c = M.curves[s][pos];
-  ok(c.length === 300 && c.every((v, i) => i === 0 || v <= c[i - 1] + 1e-9) && c[0] > c[99], `curve ${s} ${pos}: 300 points, never rising, falling`);
+  ok(c.length === 300 && c.every((v, i) => i === 0 || v < c[i - 1] + 1e-9) && c[0] > c[99], `curve ${s} ${pos}: 300 points, falling`);
 }
-ok(Math.abs(M.loso_2020_2025 - 0.118) < 0.02, 'the leave-one-season-out check reproduces the backtest (about +0.12)', String(M.loso_2020_2025));
-ok(B26.kind === 'lookback' && B26.players.length > 400 && B26.players.every(p => Number.isFinite(p.nudge) && Number.isFinite(p.adp) && Number.isFinite(p.resid) && Number.isFinite(p.ppw)), '2026 board: every player has a number for ADP, nudge, result');
-ok(B26.players.filter(p => p.adp > M.max_adp).every(p => p.nudge === 0 && p.reasons.length === 0), 'no nudge outside the top 200 (the model\'s range)');
-const t26 = B26.players.filter(p => p.adp <= M.max_adp);
-const corr = (a, b) => { const ma = a.reduce((x, y) => x + y) / a.length, mb = b.reduce((x, y) => x + y) / b.length; let sab = 0, sa = 0, sb = 0; a.forEach((x, i) => { sab += (x - ma) * (b[i] - mb); sa += (x - ma) ** 2; sb += (b[i] - mb) ** 2; }); return sab / Math.sqrt(sa * sb); };
-ok(Math.abs(corr(t26.map(p => p.nudge), t26.map(p => p.resid)) - 0.039) < 0.02, '2026 look-back reproduces the held-out result (about +0.04)', corr(t26.map(p => p.nudge), t26.map(p => p.resid)).toFixed(3));
-ok(t26.every(p => p.reasons.every(r => /[▲▼]$/.test(r))), 'every reason says which way it pushes');
+ok(M.signals.length === 11 && !M.models['2027'].w.QB.targets, 'eleven signals; no target share for quarterbacks');
+const p26 = B26.players.filter(p => p.adp <= M.max_adp);
+ok(B26.kind === 'lookback' && B26.players.length > 400 && B26.players.every(p => [p.call, p.adp, p.vs_price, p.ppg, p.gp].every(Number.isFinite)), '2026 board: every player has a number for ADP, call, result');
+ok(p26.every(p => [p.beat, p.flop, p.start].every(x => x >= 0 && x <= 1)) && B26.players.filter(p => p.adp > M.max_adp).every(p => p.call === 0 && p.reasons.length === 0 && p.beat === undefined), 'odds for the top 200 only (the model\'s range), no call past it');
+ok(p26.every(p => p.reasons.every(r => /[▲▼]$/.test(r))), 'every reason says which way it pushes');
 ok(IDX.boards.some(b => b.season === 2026 && b.kind === 'lookback') && IDX.boards.every(b => ['ready', 'waiting'].includes(b.status)), 'index lists the boards');
 ok((B26.kdst || []).some(p => p.pos === 'K') && B26.kdst.some(p => p.pos === 'DST'), '2026 board has kickers and defenses by ADP');
 
-// ---------- curve and nudge ----------
+// ---------- what the page says about the calls is what the file says ----------
+const CK = M.check, shapes = Object.keys(M.plans);
+ok(CK.left_out.ppr.right >= 13 && CK.left_out.half.right >= 13 && CK.earlier.ppr.right === CK.earlier.ppr.seasons, 'the calls come out right season after season, in PPR and half PPR', JSON.stringify([CK.left_out.ppr.right, CK.left_out.half.right, CK.earlier.ppr.right]));
+ok(Math.abs(CK.left_out.ppr.mean - 0.177) < 0.02 && Math.abs(CK.earlier.ppr.mean - 0.178) < 0.02, 'refitting reproduces the backtest (about +0.18)', `${CK.left_out.ppr.mean} ${CK.earlier.ppr.mean}`);
+ok(CK.luck.runs === 200 && Math.abs(CK.luck.average) < 0.02 && CK.luck.as_good <= 2, 'nothing leaks: with the results shuffled the calls grade at zero, and almost no shuffle does as well', JSON.stringify(CK.luck));
+ok(shapes.every(s => { const m = CK.random_moves[s]; return m.runs === 20 && m.average < 0 && m.as_good <= 1; }), 'the order\'s edge comes from the calls: the same moves given to other players lose to ADP', JSON.stringify(CK.random_moves));
+ok(CK.slope > 0.85 && CK.slope < 1.2, 'the calls are the right size: a point called is about a point', String(CK.slope));
+ok(Object.values(M.odds_check).every(v => v.every(([said, got]) => Math.abs(said - got) <= 8) && v[0][1] < v[4][1]), 'the odds hold up: what they said is within 8 points of what happened', JSON.stringify(M.odds_check));
+ok(M.record.length === 11 && M.record[0].season === 2016 && M.record.at(-1).season === 2026, 'track record: 2016-2026');
+ok(shapes.every(s => { const o = recordTotals(M.record, s).old; return o.lost >= 10 && o.seasons === 11 && o.diff < -3; }), 'the old value order lost to plain ADP nearly every season, in both league shapes', JSON.stringify(shapes.map(s => recordTotals(M.record, s).old)));
+ok(shapes.every(s => Math.max(...M.plans[s].map(p => p.diff)) < 0.5 && Math.min(...M.plans[s].map(p => p.diff)) <= -1), '"no plan did clearly better, several did worse" is true in both league shapes');
+for (const s of shapes) {
+  const T = recordTotals(M.record, s);
+  ok(T.order.diff > 1 && T.order.better >= 7 && T.order.first > T.order.firstAdp, `${s}: the order beats ADP on average`, JSON.stringify(T.order));
+  ok(T.target_early.avg > 0 && T.target_mid.avg > 0 && T.avoid_early.avg < 0 && T.avoid_mid.avg < 0, 'Targets beat their price and Avoids fall short, early and middle');
+  ok(Math.abs(T.dart.starters / T.dart.n - T.dart.byAdp / T.dart.n) < 0.05, '"no edge" on dart throws is true');
+}
+{ const T = recordTotals([{ season: 2020, target_early: [1, 3, 5], target_mid: [0, 0, 0], avoid_early: [-1, 1, 5], avoid_mid: [2, 4, 5], dart: [2, 16, 3, 0], drafts: { a: { adp: [1, 50, 8], board: [3, 55, 16], old: [-1, 45, 2] } } }, { season: 2021, target_early: [-3, 1, 5], target_mid: [1, 3, 4], avoid_early: [1, 3, 5], avoid_mid: [-1, 1, 5], dart: [4, 16, 3, 0], drafts: { a: { adp: [1, 50, 8], board: [0, 49, 4], old: [2, 52, 9] } } }], 'a');
+  ok(T.target_early.avg === -1 && T.target_early.right === 1 && T.target_early.beat === 4 && T.target_early.n === 10 && T.target_mid.seasons === 1, 'totals: average, seasons right, an empty list left out');
+  ok(T.avoid_early.right === 1 && T.avoid_mid.right === 1 && T.dart.starters === 6 && T.dart.byAdp === 6, 'totals: an Avoid is right when he falls short');
+  ok(T.order.diff === 0.5 && T.order.better === 1 && T.order.first === 10 && T.from === 2020 && T.to === 2021, 'totals: the order against ADP');
+  ok(T.old.lost === 1 && T.old.seasons === 2 && T.old.diff === -0.5, 'totals: the order it replaced'); }
+
+// ---------- curve and call ----------
 const C = M.curves['2026'];
 ok(Math.abs(expectedPpw(C.WR, 10) - C.WR[9]) < 1e-9 && expectedPpw(C.WR, 10.5) <= C.WR[9] && expectedPpw(C.WR, 10.5) >= C.WR[10], 'expected points: on the curve, interpolated between picks');
-const up = adjustedAdp(C.RB, 40, +1.0, 12), down = adjustedAdp(C.RB, 40, -1.0, 12);
-ok(up < 40 && down > 40 && up >= 28 && down <= 52, 'a positive nudge moves him earlier, a negative one later, at most the cap', `${up} / ${down}`);
-ok(adjustedAdp(C.RB, 40, +50, 12) === 28 && adjustedAdp(C.RB, 40, -50, 12) === 52, 'a huge nudge stops at the cap (one round)');
-ok(adjustedAdp(C.RB, 40, 0, 12) === 40, 'no nudge, no move');
-ok(adjustedAdp(C.RB, 3, +5, 12) >= 1, 'never earlier than pick 1');
+const up = adjustedAdp(C.RB, 40, +0.5, 12), down = adjustedAdp(C.RB, 40, -0.5, 12);
+ok(up < 40 && down > 40 && up >= 28 && down <= 52, 'a positive call moves him earlier, a negative one later, at most the cap', `${up} / ${down}`);
+ok(adjustedAdp(C.RB, 40, +50, 12) === 28 && adjustedAdp(C.RB, 40, -50, 12) === 52, 'a huge call stops at the cap (one round)');
+ok(adjustedAdp(C.RB, 40, 0, 12) === 40 && adjustedAdp(C.RB, 3, +5, 12) >= 1, 'no call, no move; never earlier than pick 1');
+ok(adjustedAdp(C.QB, 320, -1, 12) === 320, 'a price past the curve never moves up on a negative call');
 
-// ---------- ranking ----------
-const S = DEFAULT_SETTINGS;
-const R = rankBoard(B26.players, C, S);
-ok(R.length === B26.players.length && R.every((r, i) => r.rank === i + 1) && R.every(r => Number.isFinite(r.vorp)), 'every QB-TE ranked, ranks 1..n, no NaN');
-ok(R.every((r, i) => i === 0 || r.vorp <= R[i - 1].vorp + 1e-9), 'ranked by value over replacement');
-ok(R.every(r => Math.abs(r.spots) <= S.numTeams), 'no nudge moves a player more than a round');
-const SF = { ...S, starterSlots: [...S.starterSlots, { slot: 'SF', count: 1, eligible: ['QB', 'RB', 'WR', 'TE'] }] };
-const qbTop = rs => rs.slice(0, 24).filter(r => r.pos === 'QB').length;
-ok(qbTop(rankBoard(B26.players, C, SF)) > qbTop(R) + 2, 'superflex lifts QBs up the board', `${qbTop(R)} -> ${qbTop(rankBoard(B26.players, C, SF))} QBs in the top 24`);
+// ---------- ranking: ADP, moved by the calls ----------
+const S = DEFAULT_SETTINGS, R = rankBoard(B26.players, C, S);
+ok(R.length === B26.players.length && R.every((r, i) => r.rank === i + 1) && R.every(r => Number.isFinite(r.adjAdp) && Number.isFinite(r.ppw)), 'every QB-TE ranked, ranks 1..n, no NaN');
+ok(R.every((r, i) => i === 0 || r.adjAdp >= R[i - 1].adjAdp), 'ranked by ADP moved by the call');
+ok(R.every(r => Math.abs(r.spots) <= S.numTeams) && R.some(r => r.spots >= 6) && R.some(r => r.spots <= -6), 'no call moves a player more than a round');
+const flat = rankBoard(B26.players.map(p => ({ ...p, call: 0 })), C, S);
+ok(flat.every((r, i) => i === 0 || r.adp >= flat[i - 1].adp), 'without calls it is plain ADP');
+const count = (rs, n, pos) => rs.slice(0, n).filter(r => r.pos === pos).length;
+ok(Math.abs(count(R, 48, 'QB') - count(flat, 48, 'QB')) <= 2 && Math.abs(count(R, 72, 'TE') - count(flat, 72, 'TE')) <= 2, 'quarterbacks and tight ends stay about where drafts take them', `${count(R, 48, 'QB')} vs ${count(flat, 48, 'QB')}`);
+ok(QB_TE.every(p => R.filter(r => r.pos === p).every((r, i) => r.posRank === i + 1)), 'position ranks in order');
 const TEN = { ...S, numTeams: 10 };
 ok(rankBoard(B26.players, C, TEN).every(r => Math.abs(r.spots) <= 10), 'the cap is the league\'s round (10 picks in a 10-team league)');
-ok(['QB', 'RB', 'WR', 'TE'].every(p => R.filter(r => r.pos === p).every((r, i) => r.posRank === i + 1)), 'position ranks in order');
+const SF = { ...S, starterSlots: [...S.starterSlots, { slot: 'SF', count: 1, eligible: ['QB', 'RB', 'WR', 'TE'] }] };
+ok(isSuperflex(SF) && !isSuperflex(S) && isSuperflex({ starterSlots: [{ slot: 'QB', count: 2, eligible: ['QB'] }] }), 'superflex: a QB-eligible flex, or two QB spots');
+ok(count(rankBoard(B26.players, C, SF), 24, 'QB') >= count(R, 24, 'QB') + 2, 'superflex goes by superflex ADP: more QBs early', `${count(R, 24, 'QB')} -> ${count(rankBoard(B26.players, C, SF), 24, 'QB')}`);
+ok(rankBoard([{ id: 'a', pos: 'QB', adp: 50 }], C, SF)[0].price === 50, 'no superflex price: his ADP');
 
-// ---------- tiers ----------
-const T = tiers(R.slice(0, 250), 'vorp', 150);
-const tv = R.slice(0, 250).map(r => T.get(r.id));
-ok(tv[0] === 1 && tv.every((t, i) => i === 0 || t === tv[i - 1] || t === tv[i - 1] + 1), 'tiers start at 1 and only step up by one down the list');
-ok(Math.max(...tv) <= MAX_TIERS && Math.max(...tv) >= 3, 'a sensible number of tiers', String(Math.max(...tv)));
-ok(new Set(R.slice(150, 250).map(r => T.get(r.id))).size === 1, 'past the tier depth everyone shares the last tier');
-ok(TIER_SD === 1.5, 'tier threshold as documented');
-
-// ---------- position by round ----------
-const P = positionByRound(M.history, S, { seasons: [2020, 2021, 2022, 2023, 2024, 2025] });
-ok(P.table.length === 15 && P.seasons.join() === '2020,2021,2022,2023,2024,2025', '15 rounds, the fit seasons only');
-ok(P.table.every(r => ['QB', 'RB', 'WR', 'TE'].every(p => !r[p] || (r[p].beat <= r[p].of && r[p].of <= 6 && Number.isFinite(r[p].mean)))), 'beat counts within the seasons counted');
-ok(P.table[0].RB.mean > P.table[9].RB.mean && P.table[0].WR.mean > P.table[9].WR.mean, 'early rounds worth more than late ones');
-const P10 = positionByRound(M.history, TEN, { seasons: [2020, 2021, 2022, 2023, 2024, 2025] });
-ok(P10.table[0].RB.n < P.table[0].RB.n, 'rounds are the league\'s size (10 picks in a 10-team league)');
-const PSF = positionByRound(M.history, SF, { seasons: [2020, 2021, 2022, 2023, 2024, 2025] });
-ok(PSF.table[3].QB.mean > P.table[3].QB.mean, 'superflex: QBs worth more over replacement');
-
-// two players with the same season, position and ADP both count: the table is the same as when their ADPs differ by a
-// hair. (replacementBaselines walks positions by index, so shared ids never skipped anyone; ids are by row anyway.)
-const filler = Array.from({ length: 80 }, (_, i) => [2020, ['QB', 'RB', 'WR', 'TE'][i % 4], 20 + i, 14 - i / 8]);
-const same = positionByRound([[2020, 'WR', 5, 20], [2020, 'WR', 5, 18], ...filler], S, { seasons: [2020] });
-const apart = positionByRound([[2020, 'WR', 5, 20], [2020, 'WR', 5.0001, 18], ...filler], S, { seasons: [2020] });
-ok(same.table[0].WR.n === 2 && JSON.stringify(same.table) === JSON.stringify(apart.table), 'same-ADP players both counted, baseline unchanged');
-
-// ---------- nudge report ----------
-const rep = nudgeReport(R.filter(r => r.adp <= 200), 6);
-ok(rep.up.n > 10 && rep.down.n > 10 && Number.isFinite(rep.up.mean) && Number.isFinite(rep.down.mean), 'look-back report: both groups filled');
+// ---------- tiers (by position) ----------
+for (const [pos, depth] of [['QB', 30], ['RB', 40], ['WR', 50], ['TE', 25]]) {
+  const L = R.filter(r => r.pos === pos && r.price <= 250), T = tiers(L, depth), v = L.map(r => T.get(r.id)), n = Math.min(depth, L.length);
+  const sizes = {}; v.slice(0, n).forEach(t => { sizes[t] = (sizes[t] || 0) + 1; }); const big = Math.max(...Object.values(sizes));
+  ok(v[0] === 1 && v.every((t, i) => i === 0 || t === v[i - 1] || t === v[i - 1] + 1) && Math.max(...v) === Math.round(n / TIER_SIZE), `${pos}: a tier for about every ${TIER_SIZE} players, stepping up by one down the list`, v.join(' '));
+  ok(big <= n / 2 && new Set(v.slice(n)).size <= 1, `${pos}: no tier swallows the list; past the depth everyone shares the last`, JSON.stringify(sizes));
+}
+{ const mk = xs => xs.map((ppw, i) => ({ id: i, ppw })), T = xs => [...tiers(mk(xs)).values()].join('');
+  ok(T([20, 19.8, 19.7, 15, 14.9, 14.8, 14.7, 9, 8.9, 8.8, 8.7, 8.6, 8.5, 8.4, 8.3, 8.2, 8.1, 8]) === '111222233333333333', 'tiers split at the real gaps', T([20, 19.8, 19.7, 15, 14.9, 14.8, 14.7, 9, 8.9, 8.8, 8.7, 8.6, 8.5, 8.4, 8.3, 8.2, 8.1, 8]));
+  ok(tiers([]).size === 0 && T([5]) === '1' && T([5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]).startsWith('1'), 'empty, single and all-equal lists'); }
 
 // ---------- target / avoid / dart lists ----------
 for (const N of [10, 12]) {
-  const SN = { ...S, numTeams: N }, RN = rankBoard(B26.players, C, SN), L = draftLists(RN, N);
-  const by = k => RN.filter(r => L.get(r.id) === k), rd = r => Math.ceil(r.adp / N);
-  ok(by('target').length > 0 && by('target').every(r => r.nudge > 0 && rd(r) <= TARGET_ROUNDS), `${N} teams: targets are pushed up, rounds 1-${TARGET_ROUNDS}`);
-  ok(by('avoid').length > 0 && by('avoid').every(r => r.avoid < 0 && rd(r) <= TARGET_ROUNDS) && by('avoid').some(r => rd(r) <= 5), `${N} teams: with expert signals, avoids have a low Avoids score, rounds 1-${TARGET_ROUNDS} (early ones too)`);
-  ok(![...L.keys()].some(id => by('target').some(r => r.id === id) && by('avoid').some(r => r.id === id)), `${N} teams: no player on two lists`);
-  // without the Avoids score (before June): the main nudge, rounds 6-10 only
-  const L0 = draftLists(RN.map(r => { const { avoid, ...x } = r; return x; }), N), a0 = RN.filter(r => L0.get(r.id) === 'avoid');
-  ok(a0.length > 0 && a0.every(r => r.nudge < 0 && rd(r) >= AVOID_FROM_ROUND && rd(r) <= TARGET_ROUNDS), `${N} teams: without expert signals, avoids are pushed down, rounds ${AVOID_FROM_ROUND}-${TARGET_ROUNDS} only`);
-  ok(by('dart').length === Math.round(N * 1.25) && by('dart').every(r => rd(r) >= DART_FROM_ROUND), `${N} teams: ${Math.round(N * 1.25)} dart throws, round ${DART_FROM_ROUND} on`);
-  const lateBest = RN.filter(r => rd(r) >= DART_FROM_ROUND).slice(0, Math.round(N * 1.25)).map(r => r.id);
-  ok(lateBest.every(id => L.get(id) === 'dart'), `${N} teams: darts are the board's best late players`);
-  const midT = by('target').filter(r => rd(r) >= 6), mean = a => a.reduce((x, r) => x + r.resid, 0) / a.length;
-  if (N === 12) console.log(`  2026, 12 teams: early avoids ${by('avoid').filter(r => rd(r) <= 5).length} ${mean(by('avoid').filter(r => rd(r) <= 5)).toFixed(2)}, middle avoids ${mean(by('avoid').filter(r => rd(r) > 5)).toFixed(2)}, middle targets ${midT.length} ${mean(midT).toFixed(2)}, early targets ${mean(by('target').filter(r => rd(r) < 6)).toFixed(2)}, avoids ${by('avoid').length} ${mean(by('avoid')).toFixed(2)}, darts ${mean(by('dart')).toFixed(2)}`);
+  const RN = rankBoard(B26.players, C, { ...S, numTeams: N }), L = draftLists(RN, N), by = k => RN.filter(r => L.get(r.id) === k), rd = r => Math.ceil(r.price / N);
+  const pool = (lo, hi) => RN.filter(r => rd(r) >= lo && rd(r) <= hi && !r.out && typeof r.beat === 'number').length;
+  ok(by('target').every(r => r.call > 0 && rd(r) <= TARGET_ROUNDS) && by('avoid').every(r => r.call < 0 && rd(r) <= TARGET_ROUNDS), `${N} teams: targets have the high calls and avoids the low ones, rounds 1-${TARGET_ROUNDS}`);
+  for (const [lo, hi] of [[1, 5], [6, TARGET_ROUNDS]]) for (const k of ['target', 'avoid']) ok(by(k).filter(r => rd(r) >= lo && rd(r) <= hi).length === Math.round(pool(lo, hi) * LIST_SHARE), `${N} teams: ${k}s are a fifth of rounds ${lo}-${hi}`);
+  ok(Math.min(...by('target').map(r => r.call)) > Math.max(...by('avoid').map(r => r.call)), `${N} teams: no overlap between the lists`);
+  ok(QB_TE.every(p => by('dart').filter(r => r.pos === p).length === Math.round(DARTS[p] * N / 12)) && by('dart').every(r => rd(r) >= DART_FROM_ROUND), `${N} teams: dart throws by position, round ${DART_FROM_ROUND} on`);
+  ok(!RN.some(r => r.out && L.has(r.id)), `${N} teams: players known to miss Week 1 are on no list`);
 }
 ok(draftLists([], 12).size === 0, 'empty board: no lists');
-{ // one player tops both: he goes on neither list
-  const mk = (id, adp, nudge, avoid) => ({ id, adp, nudge, avoid, pos: 'WR' });
-  const B = [mk('x', 1, 2, -3), ...Array.from({ length: 9 }, (_, i) => mk('p' + i, 2 + i, 0.1, 0.5))];
-  const L = draftLists(B, 2);
-  ok(!L.has('x'), 'top target and top avoid at once: on neither list');
-}
+{ const mk = (id, price, call, x = {}) => ({ id, price, adp: price, call, beat: .5, start: .3, pos: 'WR', ...x });
+  const L = draftLists([mk('a', 1, 2, { inj: 'IR' }), mk('b', 2, 1), mk('c', 3, 0), mk('d', 4, -.1), mk('e', 5, -1), mk('f', 6, 0)], 12);
+  ok(!L.has('a') && L.get('b') === 'target' && L.get('e') === 'avoid' && L.size === 2, 'a player on IR is skipped, the next one takes his place');
+  ok(draftLists([mk('a', 1, -1), mk('b', 2, -2), mk('c', 3, -3), mk('d', 4, -4), mk('e', 5, -5)], 12).get('a') === undefined, 'nobody with a negative call is a target'); }
+
+// ---------- league shape for the simulations ----------
+ok(closestShape(shapes, S).includes('1 flex') && closestShape(shapes, { starterSlots: [{ slot: 'FLEX', count: 3, eligible: ['RB', 'WR', 'TE'] }] }).includes('3 flex'), 'the closer simulated league by flex spots');
 
 // ---------- weekly changes ----------
-const PL = (id, adp, team = 'KC', name = `P${id}`, pos = 'WR') => ({ id, adp, team, name, pos });
-const snap = (date, ps) => ({ date, p: Object.fromEntries(ps.map(x => [x.id, [x.adp, x.team, x.name, x.pos]])) });
+const PL = (id, adp, team = 'KC', name = `P${id}`, pos = 'WR', x = {}) => ({ id, adp, team, name, pos, ...x });
+const snap = (date, ps) => ({ date, p: Object.fromEntries(ps.map(x => [x.id, [x.adp, x.team, x.name, x.pos, ...(x.call != null ? [x.call, x.start, null, x.inj ? 1 : null] : [])]])) });
 const H = [snap('2027-03-01', [PL('a', 10), PL('b', 50), PL('c', 80), PL('d', 120)]), snap('2027-03-08', [PL('a', 12), PL('b', 40), PL('c', 80), PL('d', 120)])];
 const now = [PL('a', 20), PL('b', 30), PL('c', 80, 'BUF'), PL('e', 60)];
 const W = weeklyChanges(now, H, '2027-03-15');
@@ -114,10 +116,18 @@ ok(W.teams.length === 1 && W.teams[0].id === 'c' && W.teams[0].fromTeam === 'KC'
 ok(weeklyChanges(now, H, '2027-03-10').since === '2027-03-01', 'midweek: last week\'s snapshot');
 ok(weeklyChanges(now, [H[0]], '2027-03-01') === null && weeklyChanges(now, [], '2027-03-15') === null, 'nothing to compare yet: null');
 ok(weeklyChanges(now, [H[1]], '2027-03-10').since === '2027-03-08', 'under a week of history: the oldest earlier snapshot');
-const far = weeklyChanges([PL('z', 250)], [snap('2027-03-01', [PL('z', 280)])], '2027-03-09');
-ok(far.risers.length === 0, 'moves past the top 200 are ignored');
+ok(weeklyChanges([PL('z', 250)], [snap('2027-03-01', [PL('z', 280)])], '2027-03-09').risers.length === 0, 'moves past the top 200 are ignored');
 const tiny = weeklyChanges([PL('t', 12.2), PL('u', 30)], [snap('2027-03-01', [PL('t', 12.4), PL('u', 30.6)])], '2027-03-09');
 ok(tiny.risers.map(x => x.id).join() === 'u' && tiny.fallers.length === 0, 'moves under half a pick are left out (never "0 picks")');
+{ // who joined and left each list: ten receivers in rounds 1-5, two targets and two avoids
+  const mk = calls => calls.map((c, i) => PL(`w${i}`, 5 + 5 * i, 'KC', `W${i}`, 'WR', { call: c, start: .5, beat: .5 }));
+  const was = mk([2, 1.5, .1, .1, 0, 0, -.1, -.1, -1.5, -2]), is = mk([2, .1, 1.5, .1, 0, 0, -.1, -1.8, -.1, -2]);
+  const X = weeklyChanges(is, [snap('2027-08-01', was)], '2027-08-08', { curves: C, settings: S });
+  ok(X.joined.map(p => `${p.id}:${p.list}`).join() === 'w2:target,w7:avoid' && X.left.map(p => `${p.id}:${p.list}`).join() === 'w1:target,w8:avoid', 'list changes: who joined and who left', JSON.stringify([X.joined, X.left].map(a => a.map(p => p.id + p.list))));
+  const gone = weeklyChanges(is.slice(1), [snap('2027-08-01', was)], '2027-08-08', { curves: C, settings: S });
+  ok(gone.left.some(p => p.id === 'w0' && p.gone && p.name === 'W0'), 'a target who left the board shows as gone, with his name');
+  ok(weeklyChanges(now, H, '2027-03-15', { curves: C, settings: S }).joined === null, 'a snapshot from before calls were kept: no list changes claimed');
+}
 
 console.log(`\n${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('FAIL:', f);

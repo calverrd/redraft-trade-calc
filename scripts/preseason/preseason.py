@@ -1,261 +1,250 @@
 """Pre-Season board: shared code for fitting the model (fit_model.py, offline) and building a season's board
 (build_preseason.py, daily).
 
-Method (docs/reports/preseason.md): Sleeper's preseason PPR ADP is the price. A player's "result" is his PPR points per
-week in Weeks 1-15 (a missed week counts 0). His residual is the result minus what his position at his ADP scored
-that season. The nudge is a per-position ridge model of that residual on five groups of features that held up in a
-leave-one-season-out backtest over 2020-2025 (teammate competition, rookie, last season's scoring vs. price,
-per-route / per-carry efficiency, team change). Everything else tested (guides' rules, QB rushing, RB receiving share,
-TD luck, volume, age, injury history, other markets' ADP, boosted trees) did not hold up and is left out.
+Method (docs/reports/preseason-model.md): Sleeper's preseason ADP is the price. What a pick gave you is a *roster
+spot*: his points in the games he played, and a waiver-level player's points in the weeks he missed, per week over
+Weeks 1-15. The result vs price is that minus what his position at his ADP gave the same season. The call is a ridge
+model of the result vs price on eleven signals known before the draft, with weights that can differ by position and by
+draft range. It was picked and checked on 2012-2025, each season called by a model that hadn't seen it, then run once
+on 2026.
 """
-import json, math, re
+import math, re
 from collections import defaultdict
 import numpy as np
 
 POS = ('QB', 'RB', 'WR', 'TE')
 WEEKS = 15            # results window: Weeks 1-15 (the regular season most leagues play before their playoffs)
 MAXADP = 200          # the model is fit and applied to players drafted inside the top 200
-RIDGE_ALPHA = 50.0    # ridge strength: chosen by leave-one-season-out over 2020-2025 (10 / 50 / 200 / 800 tried; 10-50 best)
-GROUPS = ('competition', 'rookie', 'price_gap', 'efficiency', 'team_change')   # chosen by forward selection, LOSO 2020-2025
-# The Avoids model (Dec 19): the five plus two FantasyPros consensus signals. Backtest (docs/reports/preseason.md, round 3):
-# LOSO 0.118 -> 0.169, nested selection about 0.06 -> 0.096 (both picked in all six folds), lowest-12 lists rounds 1-5
-# -0.72 a week vs. ADP (2026 -1.57), rounds 6-10 -0.96 (-2.96); but its top lists are weaker targets, so the rankings,
-# Targets and Dart throws stay on the five.
-AVOID_GROUPS = GROUPS + ('summer_move', 'expert_split')
+CURVE_MAXADP = 250    # price curves are fit on players drafted inside the top 250
+
+# A waiver-level player: the points per game of the players just past the ones a 12-team league starts (QB, TE) or
+# rosters (RB, WR), ranked by points per game with 8+ games, averaged over the three seasons before. The bands are
+# judgement; with a waiver level 2 or 4 points lower the draft simulations came out the same (report).
+WAIVER_BAND = dict(QB=(13, 20), RB=(37, 50), WR=(49, 65), TE=(13, 20))
+WAIVER_SEASONS = 3
+
+# The signals, all known before the draft. Kept from about 65 tested (report); dropping any one of them
+# costs little, and all 65 together, with no picking at all, also came out right in 14 of 14 seasons.
+SIGNALS = ('expert', 'targets', 'hands', 'moved', 'finish', 'prime', 'td_rate', 'missed', 'rushing', 'chains', 'receiving')
+
+# Draft ranges: rounds 1-5, 6-10 and 11 on of a 12-team draft (picks 60 and 120), blending into each other over 15
+# picks either side so a call doesn't jump when an ADP crosses a line. A signal's weight can differ by range: first
+# downs per route help early and mislead late, expert ranks matter late and not early.
+RANGE_EDGES = (60.0, 120.0)
+RANGE_BLEND = 15.0
+# Ridge strength, how far a position's weights may depart from the shared ones, and how far a range's may. Chosen on
+# 2012-2025 with each season left out; the score hardly moves for a quarter to twice the ridge (0.187-0.192) or for
+# a range departure of 1 to 2.
+RIDGE = 1000.0
+POS_DEPART = 0.7
+RANGE_DEPART = 1.5
+Z_CAP = 3.0           # a signal counts for at most 3 standard deviations (judgement: no single odd number runs a call)
+CALIBRATE = 1.2       # the ridge shrinks calls: on seasons left out, results were about 1.2 points per point called
 
 norm = lambda n: re.sub(r'[^a-z]', '', re.sub(r'\b(jr|sr|ii|iii|iv|v)\b\.?', '', (n or '').lower()))
 
-SLEEPER_TEAM = {'LAR': 'LA'}   # Sleeper's team codes -> the stats files' (the only one that differs)
-team_code = lambda t: SLEEPER_TEAM.get(t, t) if t else t
+# one code per franchise: Sleeper's LAR, older spellings and moved teams -> the stats files' current codes
+TEAM = {'LAR': 'LA', 'JAC': 'JAX', 'ARZ': 'ARI', 'BLT': 'BAL', 'CLV': 'CLE', 'HST': 'HOU', 'SL': 'LA', 'STL': 'LA', 'SD': 'LAC', 'OAK': 'LV'}
+team_code = lambda t: TEAM.get(t, t) if t else t
 
-def ppr(r, c):
+def ppr(r, c, rec=1.0):
     g = lambda k: r[c[k]] or 0
     return (g('py') * .04 + g('ptd') * 4 - g('int') * 2 + g('p2') * 2 + g('ry') * .1 + g('rtd') * 6 + g('r2') * 2
-            + g('rec') + g('cy') * .1 + g('ctd') * 6 + g('c2') * 2 - g('fl') * 2 + g('sttd') * 6)
+            + g('rec') * rec + g('cy') * .1 + g('ctd') * 6 + g('c2') * 2 - g('fl') * 2 + g('sttd') * 6)
 
 def season_totals(d, maxw=18):
-    """Season sums per player from a stats file ({cols, players: {gsis: {n, pos, rows}}})."""
+    """Season sums per player from a stats file ({cols, players: {gsis: {n, pos, rows}}}), plus games played (g), the
+    average weekly target share (tsh_avg), PPR per game over his last six games (l6), his last team, his points in each
+    game he played (wk: {week: (PPR, half PPR)}), and how many games a team has played so far (games: the last week
+    less the bye, so 16 before 2021, 17 since, and fewer while a season is still going)."""
     c = {k: i for i, k in enumerate(d['cols'])}
+    games = max((r[c['w']] for p in d['players'].values() for r in p['rows'] if r[c['w']] <= maxw), default=1) - 1
     out = {}
     for gid, p in d['players'].items():
         rows = [r for r in p['rows'] if r[c['w']] <= maxw]
         if not rows: continue
-        s = defaultdict(float)
+        s = defaultdict(float); s['games'] = games
         for r in rows:
             for k in c:
                 if k in ('w', 'tm', 'opp'): continue
                 v = r[c[k]]
                 if isinstance(v, (int, float)): s[k] += v
             s['fp'] += ppr(r, c)
-        s['g'] = sum(1 for r in rows if (r[c['snp']] or 0) > 0 or ppr(r, c) != 0)
-        s['n'] = p['n']; s['pos'] = p['pos']
-        s['team_last'] = rows[-1][c['tm']]
-        s['team_early'] = next((r[c['tm']] for r in rows if r[c['w']] <= 3), rows[0][c['tm']])
+        played = [r for r in rows if any((r[c[k]] or 0) > 0 for k in ('snp', 'tgt', 'car', 'att')) or ppr(r, c) != 0]
+        s['g'] = len(played); s['n'] = p['n']; s['pos'] = p['pos']; s['team_last'] = team_code(rows[-1][c['tm']])
+        s['tsh_avg'] = sum((r[c['tsh']] or 0) for r in played) / len(played) if played else 0.0
+        s['l6'] = sum(ppr(r, c) for r in played[-6:]) / len(played[-6:]) if played else 0.0
+        s['wk'] = {r[c['w']]: (ppr(r, c), ppr(r, c, 0.5)) for r in played}
         out[gid] = s
     return out
 
-def profile(p):
-    """The prior-season numbers the features and flags use."""
-    g = p['g']
-    return dict(pg=g, pfpg=p['fp'] / g, pfpoe=(p['fp'] - p['xfp']) / g,
-                ptprr=p['tgt'] / p['rt'] if p['rt'] >= 50 else None, pyprr=p['cy'] / p['rt'] if p['rt'] >= 50 else None,
-                p1drr=p['cfd'] / p['rt'] if p['rt'] >= 50 else None, prush_ypc=p['ry'] / p['car'] if p['car'] >= 30 else None,
-                pcar=p['car'] / g, prushfpg=(p['ry'] * .1 + p['rtd'] * 6) / g, pteam=p['team_last'])
+def waiver_levels(totals_by_season, season, half=False):
+    """Points per game of a waiver-level player at each position, from the WAIVER_SEASONS seasons before `season`."""
+    out = {}
+    for pos, (a, b) in WAIVER_BAND.items():
+        v = []
+        for y in range(season - WAIVER_SEASONS, season):
+            pg = sorted((sum(x[half] for x in s['wk'].values()) / s['g'] for s in totals_by_season[y].values() if s['pos'] == pos and s['g'] >= 8), reverse=True)
+            v.append(sum(pg[a - 1:b]) / len(pg[a - 1:b]))
+        out[pos] = sum(v) / len(v)
+    return out
 
-def board_rows(target, adp, players, prev, team_of, years_of, age_of, results=None, roster_team=None):
-    """Rows for one target season.
-    adp: {sleeper_id: PPR ADP}; players: {sleeper_id: {name, pos, gsis}}; prev: prior-season totals by gsis;
-    team_of(sid) -> team at kickoff; years_of(sid) -> seasons in the league before this one; age_of(sid);
-    results: target-season totals for Weeks 1-WEEKS by gsis (look-back only);
-    roster_team(gsis) -> the team any player (drafted or not) is on at kickoff, for vacated targets / carries."""
-    ttgt, tcar = defaultdict(float), defaultdict(float)
-    for g, x in prev.items(): ttgt[x['team_last']] += x['tgt']; tcar[x['team_last']] += x['car']
-    rows = []
-    for sid, a in adp.items():
-        info = players.get(sid) or {}; pos = info.get('pos')
-        if pos not in POS: continue
-        gid = info.get('gsis'); p = prev.get(gid) if gid else None
-        team = team_of(sid); ye = years_of(sid)
-        r = dict(id=sid, name=info.get('name') or sid, pos=pos, team=team, adp=round(a, 1), yexp=ye, age=age_of(sid), rookie=ye == 0)
-        if p and p['g'] >= 1:
-            r.update(profile(p)); r['moved'] = int(p['team_last'] != team)
-        if results is not None:
-            c = results.get(gid) if gid else None
-            r['fp'] = round(c['fp'], 1) if c else 0.0; r['gp'] = int(c['g']) if c else 0
-            r['ppw'] = r['fp'] / WEEKS
-        rows.append(r)
-    # vacated targets / carries on each team: last season's by players no longer on it
-    kept_t, kept_c = defaultdict(float), defaultdict(float)
-    for gid, p in prev.items():
-        if roster_team and roster_team(gid) == p['team_last']: kept_t[p['team_last']] += p['tgt']; kept_c[p['team_last']] += p['car']
-    byteam = defaultdict(list)
-    for r in rows: byteam[r['team']].append(r)
-    for r in rows:
-        t = r['team']; mates = [m for m in byteam[t] if m['id'] != r['id']]
-        r['vac_tgt'] = (ttgt[t] - kept_t[t]) / ttgt[t] if ttgt[t] else 0
-        r['vac_car'] = (tcar[t] - kept_c[t]) / tcar[t] if tcar[t] else 0
-        r['mates_ahead'] = sum(1 for m in mates if m['pos'] == r['pos'] and m['adp'] < r['adp'])
-        r['mates_pc60'] = sum(1 for m in mates if m['pos'] in ('WR', 'TE') and m['adp'] <= 60)
-        r['mates_best'] = min([m['adp'] for m in mates if m['pos'] == r['pos']] or [400])
-    # the price in last-season points per game: what players at this ADP scored per game last season (8+ games)
+def add_places(rows, maxadp=300):
+    """expert_place / adp_place: his place at his position by FantasyPros' expert rank and by ADP, among the players who
+    have both (r['ecr'] = the experts' average rank). Both None without an expert rank."""
+    for r in rows: r['expert_place'] = r['adp_place'] = None
     for pos in POS:
-        pts = [(math.log(r['adp']), r['pfpg']) for r in rows if r['pos'] == pos and r['adp'] <= 250 and r.get('pg', 0) >= 8]
-        cg = np.polyfit([x for x, _ in pts], [y for _, y in pts], 2) if len(pts) > 10 else None
-        for r in rows:
-            if r['pos'] == pos: r['price_pg'] = float(np.polyval(cg, math.log(r['adp']))) if cg is not None else None
+        both = [r for r in rows if r['pos'] == pos and r.get('ecr') and r['adp'] <= maxadp]
+        for i, r in enumerate(sorted(both, key=lambda r: r['ecr'])): r['expert_place'] = i + 1
+        for i, r in enumerate(sorted(both, key=lambda r: r['adp'])): r['adp_place'] = i + 1
     return rows
 
-def f(r, k, default=0.0):
-    v = r.get(k)
-    return default if v is None else v
-
-def features(r):
-    """Every feature (names: group.feature); a model uses the groups it was fit on. None = unknown, read as the average."""
-    has = r.get('pg', 0) >= 4
+def signals(r):
+    """The eleven signals of one player (row: pos, team, yexp = seasons in the league before this one, prev = last
+    season's totals, the two places, routes_unpublished). None = unknown: no push either way."""
+    p = r.get('prev') or {}; g = p.get('g', 0); qb, rb = r['pos'] == 'QB', r['pos'] == 'RB'
     return {
-        'competition.mates_ahead': r['mates_ahead'], 'competition.mates_pc60': r['mates_pc60'],
-        'competition.best_mate': math.log(r['mates_best']),
-        'rookie.rookie': float(r['rookie']),
-        'price_gap.fpg_vs_price': (f(r, 'pfpg') - f(r, 'price_pg')) if has else 0.0, 'price_gap.has_prior': float(has),
-        # no sample = 0 (it carried signal in the backtest: 0.118 vs 0.106 filling the average). But when last season's
-        # route counts aren't published yet (nflverse posts them after the season), the per-route ones are unknown: None,
-        # which predict() reads as the average (no push).
-        'efficiency.tprr': None if r.get('routes_unpublished') else f(r, 'ptprr'),
-        'efficiency.yprr': None if r.get('routes_unpublished') else f(r, 'pyprr'),
-        'efficiency.1drr': None if r.get('routes_unpublished') else f(r, 'p1drr'), 'efficiency.ypc': f(r, 'prush_ypc'),
-        'team_change.moved': f(r, 'moved'), 'team_change.vac_tgt': f(r, 'vac_tgt'), 'team_change.vac_car': f(r, 'vac_car'),
-        # FantasyPros PPR consensus (fp_signals): log rank in mid-July minus log rank now (> 0 = rose), and the experts'
-        # spread for his rank, log(1 + sd) - log(rank). None when there's no snapshot to read (before the window opens).
-        'summer_move.rank_change': r.get('fp_move'), 'expert_split.rel_sd': r.get('fp_split'),
+        # experts vs price: log of his place by ADP over his place by expert rank (> 0: the experts have him higher)
+        'expert': math.log(r['adp_place'] / r['expert_place']) if r.get('expert_place') else None,
+        'targets': p['tsh_avg'] if g >= 4 and not qb else None,                         # share of his team's targets
+        'hands': p['rec'] / p['tgt'] if not qb and p.get('tgt', 0) >= 40 else None,     # catch rate
+        'moved': float(p['team_last'] != r['team']) if g >= 1 and r.get('team') else None,   # new team (a free agent: unknown)
+        'finish': p['l6'] - p['fp'] / g if g >= 8 else None,                            # last six games vs his season
+        'prime': float(3 <= r['yexp'] + 1 <= 5) if r['pos'] == 'WR' and r.get('yexp') is not None else None,   # a WR's years 3-5
+        'td_rate': p['ptd'] / p['att'] if qb and p.get('att', 0) >= 200 else None,      # touchdowns per pass
+        'missed': float(max(0, p['games'] - g)) if g >= 1 else None,                    # games missed
+        'rushing': (p['ry'] * .1 + p['rtd'] * 6) / g if qb and g >= 1 else None,        # a QB's rushing points per game
+        'chains': p['cfd'] / p['rt'] if not qb and p.get('rt', 0) >= 50 and not r.get('routes_unpublished') else None,  # first downs per route
+        'receiving': (p['rec'] + .1 * p['cy'] + 6 * p['ctd']) / g if rb and g >= 4 else None,   # an RB's receiving points per game
     }
 
-def residuals(rows):
-    """Result vs price: points per week minus the same season's ADP curve (quadratic in log ADP, per position)."""
+def ranges(adp):
+    """How much of each draft range a pick is in: (rounds 1-5, 6-10, 11+), blending over RANGE_BLEND picks; sums to 1."""
+    up = lambda c: min(1.0, max(0.0, (adp - (c - RANGE_BLEND)) / (2 * RANGE_BLEND)))
+    a, b = up(RANGE_EDGES[0]), up(RANGE_EDGES[1])
+    return (1 - a, a - b, b)
+
+# ---------- results (fitting only) ----------
+def results(rows, levels, half=False):
+    """Adds each row's roster-spot points per week (spot) and its result vs price (vs_price): spot minus the same season's
+    price curve at his position (quadratic in log ADP). rows: one season; levels: waiver_levels()."""
+    k = 'half' if half else 'ppr'; i = int(half)
+    for r in rows:
+        pts = [v[i] for w, v in r['wk'].items() if w <= WEEKS]
+        r['spot_' + k] = (sum(pts) + (WEEKS - len(pts)) * levels[r['pos']]) / WEEKS
     for pos in POS:
-        pts = [(math.log(r['adp']), r['ppw']) for r in rows if r['pos'] == pos and r['adp'] <= 250]
-        cf = np.polyfit([x for x, _ in pts], [y for _, y in pts], 2)
-        for r in rows:
-            if r['pos'] == pos: r['exp_same'] = float(np.polyval(cf, math.log(r['adp']))); r['resid'] = r['ppw'] - r['exp_same']
+        t = [r for r in rows if r['pos'] == pos and r['adp'] <= CURVE_MAXADP]
+        if len(t) < 3: continue
+        cf = np.polyfit([math.log(r['adp']) for r in t], [r['spot_' + k] for r in t], 2)
+        for r in t: r['vs_price_' + k] = r['spot_' + k] - float(np.polyval(cf, math.log(r['adp'])))
     return rows
 
-def fit(rows, groups=GROUPS):
-    """Per-position ridge (intercept not penalised) on the given feature groups: {pos: {keys, mu, sd, w, b}}.
-    An unknown (None) training value takes the column's average."""
-    model = {}
+def price_curves(rows):
+    """Expected roster-spot points per week (PPR) by ADP 1..300 at each position: a straight line in log(ADP), pooled over
+    the seasons given. It always falls, so a call always moves a player the way it points."""
+    out = {}
     for pos in POS:
-        rs = [r for r in rows if r['pos'] == pos and r['adp'] <= MAXADP]
-        keys = sorted(k for k in features(rs[0]) if k.split('.')[0] in groups)
-        X = np.array([[np.nan if features(r)[k] is None else features(r)[k] for k in keys] for r in rs], dtype=float)
-        X = np.where(np.isnan(X), np.nanmean(X, axis=0), X); y = np.array([r['resid'] for r in rs])
-        mu, sd = X.mean(0), X.std(0)
-        sd = np.where(sd < 1e-6, 1.0, sd)   # a feature that never varies at this position (its weight comes out 0)
-        Z = (X - mu) / sd; ym = y.mean()
-        w = np.linalg.solve(Z.T @ Z + RIDGE_ALPHA * np.eye(len(keys)), Z.T @ (y - ym))
-        model[pos] = dict(keys=keys, mu=mu.round(6).tolist(), sd=sd.round(6).tolist(), w=w.round(6).tolist(), b=round(float(ym), 6))
-    return model
+        t = [r for r in rows if r['pos'] == pos and r['adp'] <= CURVE_MAXADP]
+        b, a = np.polyfit([math.log(r['adp']) for r in t], [r['spot_ppr'] for r in t], 1)
+        out[pos] = [round(float(a + b * math.log(x)), 3) for x in range(1, 301)]
+    return out
+
+# ---------- the model ----------
+def fit(rows):
+    """The call model, fit on rows with results: {scale, trend, w}. Per position and signal: the signal's trend with price
+    (a straight line in log ADP, taken out, so a signal means "for his price") and its spread; the weights, in PPR
+    points a week per standard deviation, one per draft range. The target is the average of the PPR and half-PPR
+    results vs price, each in units of its position's spread, so one model serves both."""
+    rows = [r for r in rows if r['adp'] <= MAXADP]
+    k = len(SIGNALS); X = np.full((len(rows), k), np.nan)
+    for i, r in enumerate(rows):
+        for j, v in enumerate(signals(r).values()):
+            if v is not None: X[i, j] = v
+    P = np.array([POS.index(r['pos']) for r in rows]); L = np.log([r['adp'] for r in rows]); B = np.array([ranges(r['adp']) for r in rows])
+    size = {p: float(np.std([r['vs_price_ppr'] for r in rows if r['pos'] == p])) for p in POS}
+    half = {p: float(np.std([r['vs_price_half'] for r in rows if r['pos'] == p])) for p in POS}
+    y = np.array([(r['vs_price_ppr'] / size[r['pos']] + r['vs_price_half'] / half[r['pos']]) / 2 for r in rows])
+    Z = np.zeros_like(X); trend = {p: {} for p in POS}
+    for pi, p in enumerate(POS):
+        for j, s in enumerate(SIGNALS):
+            m = (P == pi) & ~np.isnan(X[:, j])
+            if m.sum() < 30: continue                      # too few players at the position to learn from (judgement)
+            b, a = np.polyfit(L[m], X[m, j], 1); e = X[m, j] - (a + b * L[m]); sd = float(e.std())
+            if sd < 1e-6: continue
+            trend[p][s] = [float(a), float(b), sd]; Z[m, j] = np.clip(e / sd, -Z_CAP, Z_CAP)
+    D = np.hstack([Z] + [Z * (P == i)[:, None] * POS_DEPART for i in range(4)] + [Z * B[:, [b]] * RANGE_DEPART for b in range(3)])
+    w = np.linalg.solve(D.T @ D + RIDGE * np.eye(D.shape[1]), D.T @ y)
+    W = {p: {s: [round(float((w[j] + POS_DEPART * w[k * (1 + pi) + j] + RANGE_DEPART * w[k * (5 + b) + j]) * size[p] * CALIBRATE), 4) for b in range(3)]
+             for j, s in enumerate(SIGNALS) if s in trend[p]} for pi, p in enumerate(POS)}
+    return dict(trend={p: {s: [round(x, 6) for x in v] for s, v in t.items()} for p, t in trend.items()}, w=W)
 
 def predict(r, model):
-    """Nudge in points per week, and each feature group's share of it."""
-    m = model[r['pos']]; x = features(r)
-    parts = defaultdict(float)
-    for k, mu, sd, w in zip(m['keys'], m['mu'], m['sd'], m['w']):
-        if x[k] is None: continue   # unknown = the average: no push
-        parts[k.split('.')[0]] += w * (x[k] - mu) / sd
-    return m['b'] + sum(parts.values()), dict(parts)
+    """The call: PPR points a week above (+) or below (-) his price, and {signal: (its part of the call, how far the
+    signal is from normal at his position and price, in standard deviations)}."""
+    t, w = model['trend'][r['pos']], model['w'][r['pos']]
+    L, B, S, parts = math.log(max(r['adp'], 1.0)), ranges(r['adp']), signals(r), {}
+    for s, (a, b, sd) in t.items():
+        if S[s] is None: continue
+        z = max(-Z_CAP, min(Z_CAP, (S[s] - (a + b * L)) / sd))
+        parts[s] = (z * sum(x * y for x, y in zip(B, w[s])), z)
+    return sum(v for v, _ in parts.values()), parts
 
-def adp_curves(rows_by_season):
-    """Expected points per week by ADP 1..300 per position, pooled over the given seasons: a straight line in log(ADP),
-    which always falls. (A curved fit peaks at ADP 2-3 for RBs and WRs, and the flat top let a tiny nudge slide a top
-    pick many spots; the straight line fits almost as well: RB error 4.19 vs 4.08, WR 3.75 vs 3.69 points a week.)"""
-    out = {}
-    for pos in POS:
-        pts = [(math.log(r['adp']), r['ppw']) for rows in rows_by_season for r in rows if r['pos'] == pos and r['adp'] <= 250]
-        cf = np.polyfit([x for x, _ in pts], [y for _, y in pts], 1)
-        grid, lo = [], float('inf')
-        for a in range(1, 301):
-            v = float(np.polyval(cf, math.log(a))); lo = min(lo, v); grid.append(round(max(0.0, lo), 3))
-        out[pos] = grid
-    return out
+ODDS = ('beat', 'flop', 'start')
+FLOP = 2.0            # a flop: 2+ points a week short of his price (judgement; about one pick in four)
+def odds_features(pos, adp, call):
+    la = math.log(max(adp, 1.0) / 60)
+    return [la, call] + [float(pos == p) for p in POS] + [la * (pos == p) for p in POS]
 
-REASON_MIN = 0.15   # points per week: a group must move the nudge at least this much to be listed (judgement)
+def odds(pos, adp, call, coef):
+    """The chances (0-1) that he beats his price, flops (FLOP+ points a week short), and gives you a weekly starter's
+    points (top 12 QB, 24 RB, 30 WR, 12 TE), from the logistic fits in fit_model.py."""
+    x = odds_features(pos, adp, call)
+    return {k: 1 / (1 + math.exp(-sum(a * b for a, b in zip(coef[k], x)))) for k in ODDS}
 
-def trait(g, r, model):
-    """What the player's numbers in one feature group say about him (the reason states this, plus which way it pushes)."""
-    if g == 'competition':
-        if r['mates_ahead'] >= 1: return 'teammate at his position drafted ahead'
-        if r['pos'] in ('WR', 'TE') and r['mates_pc60'] >= 2: return 'crowded target room'
-        return 'no teammate ahead at his position'
-    if g == 'rookie': return 'rookie' if r['rookie'] else 'veteran'
-    if g == 'price_gap':
-        if r.get('pg', 0) < 4: return 'little or no last-season sample'
-        return 'scored above his price last year' if f(r, 'pfpg') >= f(r, 'price_pg') else 'scored below his price last year'
-    if g == 'efficiency':
-        if r.get('routes_unpublished') and r.get('prush_ypc') is None: return 'no route data for last season yet'
-        if all(r.get(k) is None for k in ('ptprr', 'pyprr', 'p1drr', 'prush_ypc')): return 'no efficiency sample last year'
-        m = model[r['pos']]; x = features(r)
-        z = [(x[k] - mu) / sd for k, mu, sd in zip(m['keys'], m['mu'], m['sd']) if k.startswith('efficiency.') and sd != 1.0 and x[k] is not None]
-        return 'efficient last year' if (sum(z) / len(z) if z else 0) >= 0 else 'inefficient last year'
-    if g == 'summer_move':
-        if r.get('fp_move') is None: return 'no summer expert ranks yet'
-        return 'rising in expert ranks' if r['fp_move'] > 0 else 'falling in expert ranks'
-    if g == 'expert_split':
-        if r.get('fp_split') is None: return 'no expert ranks yet'
-        m = model[r['pos']]; i = m['keys'].index('expert_split.rel_sd')
-        # the spread is read against his rank (a 2-spot spread is wide at rank 3, narrow at 80): say so
-        return 'experts split, for his rank' if r['fp_split'] > m['mu'][i] else 'experts agree, for his rank'
-    if g == 'team_change':
-        if f(r, 'moved'): return 'new team'
-        if r['pos'] in ('WR', 'TE', 'QB') and r.get('vac_tgt', 0) >= 0.30: return 'targets vacated on his team'
-        if r['pos'] == 'RB' and r.get('vac_car', 0) >= 0.30: return 'carries vacated on his team'
-        return 'same team, little vacated'
-    return g
+# ---------- words ----------
+REASON_MIN = 0.10     # points a week: a signal must move the call at least this much to be listed (judgement)
 
-def reasons(r, parts, model):
-    """Each group that moves the nudge by REASON_MIN or more: the player's trait and the push (up or down)."""
-    return [f"{trait(g, r, model)} {'▲' if v > 0 else '▼'}" for g, v in sorted(parts.items(), key=lambda kv: -abs(kv[1])) if abs(v) >= REASON_MIN]
+def reason(s, v, high):
+    """What one signal says about the player: v its value, high = above normal for his position and price (a first-round
+    receiver's 24% of the targets is a small share for his price)."""
+    n = int(v)
+    return {
+        'expert': 'experts rank him above his price' if high else 'experts rank him below his price',
+        'targets': 'big target share for his price' if high else 'small target share for his price',
+        'hands': 'high catch rate for his price' if high else 'low catch rate for his price',
+        'moved': 'new team' if v else 'same team',
+        'finish': 'finished last season hot' if v > 0.5 else 'cooled off late last season' if v < -0.5 else 'finished last season steady',
+        'prime': "receiver's prime years (3-5)" if v else "not in a receiver's prime years (3-5)",
+        'td_rate': 'high touchdown rate last year (tends to drop)' if high else 'low touchdown rate last year (tends to rise)',
+        'missed': f"missed {n} game{'' if n == 1 else 's'} last year" if n else "didn't miss a game last year",
+        'rushing': 'lots of rushing points for his price' if high else 'few rushing points for his price',
+        'chains': 'many first downs per route for his price' if high else 'few first downs per route for his price',
+        'receiving': 'lots of receiving work for his price' if high else 'little receiving work for his price',
+    }[s]
 
-def flags(r):
-    """Descriptive profile flags (from the guides' ideas). None showed a tested edge; they describe, they don't rank."""
-    out = []
-    if r['pos'] == 'QB' and f(r, 'prushfpg') >= 5: out.append('Rushing QB')
-    if r.get('pg', 0) >= 6 and f(r, 'pfpoe') >= 2.0: out.append('TD-heavy last year')
-    if r['pos'] in ('WR', 'TE') and r['mates_pc60'] >= 2: out.append('Crowded target room')
-    if r['pos'] == 'RB' and (r.get('age') or 0) >= 28 and f(r, 'pcar') >= 15: out.append('Workhorse RB, 28+')
-    if r.get('vac_tgt', 0) >= 0.30 and r['pos'] in ('WR', 'TE'): out.append('Targets vacated')
-    if r['rookie']: out.append('Rookie')
-    return out
+def reasons(r, parts):
+    """The signals that move the call by REASON_MIN or more, biggest first, each with the way it pushes."""
+    S = signals(r)
+    return [f"{reason(s, S[s], z > 0)} {'▲' if v > 0 else '▼'}" for s, (v, z) in sorted(parts.items(), key=lambda kv: -abs(kv[1][0])) if abs(v) >= REASON_MIN]
 
-FP_GROUPS = ('summer_move', 'expert_split')
-
-def board_entry(r, model, results=False, avoid_model=None):
-    nudge, parts = predict(r, model) if r['adp'] <= MAXADP else (0.0, {})
-    e = dict(id=r['id'], name=r['name'], pos=r['pos'], team=r['team'], adp=r['adp'], age=r.get('age'),
-             nudge=round(nudge, 3), reasons=reasons(r, parts, model), flags=flags(r))
-    if avoid_model and r['adp'] <= MAXADP:
-        an, ap = predict(r, avoid_model)
-        # the Avoids model's own score, and the reasons from its two expert signals (its other groups echo the main nudge)
-        e.update(avoid=round(an, 3), avoid_reasons=reasons(r, {g: v for g, v in ap.items() if g in FP_GROUPS}, avoid_model))
-    if results:
-        e.update(ppw=round(r['ppw'], 2), gp=r['gp'], resid=round(r.get('resid', 0.0), 2))
+def board_entry(r, model, coef, look=False):
+    """One player on a season's board file."""
+    call, parts = predict(r, model) if r['adp'] <= MAXADP else (0.0, {})
+    e = dict(id=r['id'], name=r['name'], pos=r['pos'], team=r['team'], adp=r['adp'], age=r.get('age'), call=round(call, 2),
+             reasons=reasons(r, parts))
+    if r.get('yexp') == 0: e['rookie'] = True
+    if r.get('adp_sf'): e['adp_sf'] = r['adp_sf']
+    if r['adp'] <= MAXADP: e.update({k: round(v, 2) for k, v in odds(r['pos'], r['adp'], call, coef).items()})
+    if look:
+        pts = [v[0] for w, v in r['wk'].items() if w <= WEEKS]
+        e.update(ppg=round(sum(pts) / len(pts), 1) if pts else 0.0, gp=len(pts), vs_price=round(r.get('vs_price_ppr', 0.0), 1))
     return e
 
-# ---------- FantasyPros signals (the Avoids model) ----------
-FP_SPLIT_FROM = (6, 1)    # month, day: disagreement is used from June on (backtest: mid-June, mid-July and kickoff snapshots all held up)
-FP_MOVE_BASE = ((7, 1), (7, 20))   # the mid-July snapshot the move is measured from (backtest: Jul 14-19 to kickoff)
-FP_MOVE_FROM = (7, 15)    # and the move is used from mid-July on (Gemini, Dec 19: no spring pushes from a missing base)
+# ---------- FantasyPros' expert ranks ----------
+FP_FROM = (6, 1)      # month, day: expert ranks are used from June on, when drafts start (the backtest used kickoff ranks)
 
-def fp_signals(target, snaps):
-    """snaps: [{date: 'YYYY-MM-DD' (FantasyPros' scrape), p: {sleeper id: [ecr, sd]}}], oldest first, PPR redraft ranks.
-    Returns ({id: {'fp_split', 'fp_move'}}, status) for the target season's board: split from the newest snapshot dated
-    June 1 of the target year or later; move from the newest mid-July snapshot to the newest one, once it's mid-July."""
-    cur = [s for s in snaps if s['date'] >= '%d-%02d-%02d' % ((target,) + FP_SPLIT_FROM)]
-    if not cur: return {}, 'off'
-    now = cur[-1]; lo, hi = ['%d-%02d-%02d' % ((target,) + md) for md in FP_MOVE_BASE]
-    base = [s for s in snaps if lo <= s['date'] <= hi]
-    use_move = bool(base) and now['date'] >= '%d-%02d-%02d' % ((target,) + FP_MOVE_FROM) and base[-1]['date'] < now['date']
-    out = {}
-    for sid, (ecr, sd) in now['p'].items():
-        d = {'fp_split': (math.log(1 + sd) - math.log(ecr)) if sd is not None and ecr else None, 'fp_move': None}
-        if use_move and sid in base[-1]['p'] and ecr: d['fp_move'] = math.log(base[-1]['p'][sid][0]) - math.log(ecr)
-        out[sid] = d
-    return out, ('split+move' if use_move else 'split')
+def expert_ranks(target, snaps):
+    """{sleeper id: expert rank} from the newest FantasyPros snapshot of the target year's draft season, else {}.
+    snaps: [{date, p: {sleeper id: [ecr, sd]}}], oldest first."""
+    cur = [s for s in snaps if s['date'] >= '%d-%02d-%02d' % ((target,) + FP_FROM)]
+    return {sid: v[0] for sid, v in cur[-1]['p'].items() if v[0]} if cur else {}

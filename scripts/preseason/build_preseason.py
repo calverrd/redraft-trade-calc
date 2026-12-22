@@ -7,16 +7,17 @@ Boards: this season and next (data/stats/index.json's current season, + 1), each
 MIN_ADP_PLAYERS drafted players) its file says it's waiting, but a board that already has ADP is never replaced by a
 waiting file: a short answer from Sleeper is treated as a hiccup (exit 1, yesterday's board kept). Uses the
 model fit for that season in data/preseason_model.json (fit only on earlier seasons) and last season's stats.
-Each ready board also adds a weekly snapshot to data/preseason/history/{season}.json (the changes tracker).
+Each ready board also adds a weekly snapshot to data/preseason/history/{season}.json (the changes tracker: prices, teams
+and who was on which list).
 Also writes data/preseason/index.json (the seasons the tab can show) and K / DST ADP for each board.
 FantasyPros' PPR consensus (DynastyProcess's weekly scrape, db_fpecr_latest.csv; offseason only) is kept as snapshots in
-data/preseason/fp_history.json for the Avoids model's two signals (preseason.fp_signals); a failed fetch keeps the old
-snapshots and the board is built without anything new.
+data/preseason/fp_history.json for the experts signal (preseason.expert_ranks); a failed fetch keeps the old snapshots
+and the board is built without anything new.
 """
 import csv, io, json, os, sys, urllib.request
 from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(__file__))
-from preseason import POS, norm, season_totals, board_rows, board_entry, team_code, fp_signals
+from preseason import POS, norm, season_totals, board_entry, team_code, add_places, expert_ranks
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 MIN_ADP_PLAYERS = 150   # fewer drafted QB-TE than this = Sleeper's ADP for the season isn't up yet (judgement; 2020-2026 had 263-606)
@@ -46,8 +47,10 @@ def write(path, obj):
 HISTORY_WEEKS = 26   # weekly snapshots kept per board for the changes tracker (judgement: a full offseason)
 
 def add_snapshot(hist, date, players, keep=HISTORY_WEEKS):
-    """One snapshot per ISO week, the week's latest build replacing earlier ones, oldest first, at most `keep`."""
-    snap = dict(date=date, p={e['id']: [e['adp'], e.get('team') or '', e['name'], e['pos']] for e in players})
+    """One snapshot per ISO week, the week's latest build replacing earlier ones, oldest first, at most `keep`. Per player:
+    [ADP, team, name, position, call, odds of a starter's points, superflex ADP, out], the last four so the page can work out
+    the lists as they stood (null when there's none)."""
+    snap = dict(date=date, p={e['id']: [e['adp'], e.get('team') or '', e['name'], e['pos'], e.get('call'), e.get('start'), e.get('adp_sf'), 1 if e.get('inj') else None] for e in players})
     week = lambda d: datetime.strptime(d, '%Y-%m-%d').isocalendar()[:2]
     hist = [h for h in hist if h['date'] != date]
     if hist and week(hist[-1]['date']) == week(date): hist[-1] = snap
@@ -108,13 +111,14 @@ def open_seasons(current, state):
     s_season, s_type = int(state.get('season') or current), state.get('season_type') or 'regular'
     return [s for s in sorted({current, current + 1}) if s > s_season or (s == s_season and s_type in ('pre', 'off'))]
 
+INJURY_FROM = (8, 1)   # month, day: Sleeper's injury tags are last season's until camp, so they're read from August on
+OUT_TAGS = ('IR', 'PUP', 'Sus', 'NA', 'DNR')   # Sleeper's tags for a player likely to miss Week 1 (not 'Out': in August that can mean one preseason game)
+
 def build_board(target, built, state, model_file, fp_hist=()):
     """Build one season's board. Returns False (and keeps the old file) on a problem a rerun should fix."""
     path = os.path.join(ROOT, f'data/preseason/{target}.json')
     old = json.load(open(path)) if os.path.exists(path) else None
-    model = model_file['models'].get(str(target)) or model_file['models'][max(model_file['models'])]
-    am = model_file.get('avoid_models') or {}
-    avoid_model = am.get(str(target)) or (am[max(am)] if am else None)
+    pick = lambda d: d.get(str(target)) or d[max(d)]
     raw = adp_for(target, POS)
     if len(raw) < MIN_ADP_PLAYERS:
         if old and old.get('status') == 'ready':
@@ -124,6 +128,7 @@ def build_board(target, built, state, model_file, fp_hist=()):
         write(path, dict(season=target, built=built, kind='upcoming', status='waiting', players=[], kdst=[],
                          note=f'Sleeper has no {target} ADP yet ({len(raw)} players); it usually appears in late spring.'))
         return True
+    model, coef = pick(model_file['models']), pick(model_file['odds'])
     last = target - 1
     prev_path = os.path.join(ROOT, f'data/stats/{last}.json')
     if not os.path.exists(prev_path):
@@ -134,40 +139,40 @@ def build_board(target, built, state, model_file, fp_hist=()):
     gsis_of = {k: v['gsis_id'].strip() for k, v in sp.items() if v.get('gsis_id')}
     for k, fl in pj['p'].items():
         if isinstance(fl, list) and fl[gi]: gsis_of[k] = fl[gi]
-    prev_raw = json.load(open(prev_path))
-    prev = season_totals(prev_raw)
+    prev_raw = json.load(open(prev_path)); prev = season_totals(prev_raw)
     byname = {(norm(p['n']), p['pos']): g for g, p in prev_raw['players'].items()}
-    adp = {x['player_id']: x['stats']['adp_ppr'] for x in raw}
-    players = {}
-    for sid in adp:
-        i = sp.get(sid, {}); pos = i.get('position')
-        if pos not in POS: continue
-        name = i.get('full_name') or f"{i.get('first_name', '')} {i.get('last_name', '')}".strip()
-        players[sid] = dict(name=name, pos=pos, gsis=gsis_of.get(sid) or byname.get((norm(name), pos)))
-    team_by_gsis = {gsis_of[k]: team_code(v.get('team')) for k, v in sp.items() if k in gsis_of}
     # Sleeper counts years in the league as of its current season; for next season's board, add the difference
     shift = target - int(state.get('season') or target)
-    # last season's route counts are published after the season (nflverse); until then the per-route numbers are unknown
-    c = {k: i for i, k in enumerate(prev_raw['cols'])}
-    unpublished = not any((r[c['rt']] or 0) > 0 for p in prev_raw['players'].values() for r in p['rows']) if 'rt' in c else True
-    def age_of(sid):
-        b = sp.get(sid, {}).get('birth_date')
-        if not b: return None
-        yy, mm, dd = map(int, b.split('-')); return target - yy - ((12, 31) < (mm, dd))
-    rows = board_rows(target, adp, players, prev, lambda sid: team_code(sp.get(sid, {}).get('team')),
-                      lambda sid: int(sp.get(sid, {}).get('years_exp') or 0) + shift, age_of, roster_team=lambda g: team_by_gsis.get(g))
-    for r in rows: r['routes_unpublished'] = unpublished
-    sig, fp_status = fp_signals(target, list(fp_hist))
-    for r in rows: r.update(sig.get(r['id']) or {'fp_split': None, 'fp_move': None})
+    # last season's route counts are published after the season (nflverse); until then first downs per route are unknown
+    unpublished = not any(s.get('rt') for s in prev.values())
+    experts = expert_ranks(target, list(fp_hist))
+    today = built[5:10]; tags = today >= '%02d-%02d' % INJURY_FROM and int(built[:4]) == target
+    rows = []
+    for x in raw:
+        sid = x['player_id']; i = sp.get(sid, {}); pos = i.get('position')
+        if pos not in POS: continue
+        name = i.get('full_name') or f"{i.get('first_name', '')} {i.get('last_name', '')}".strip()
+        p = prev.get(gsis_of.get(sid) or byname.get((norm(name), pos)))
+        b = i.get('birth_date'); sf = x['stats'].get('adp_2qb')
+        rows.append(dict(id=sid, name=name, pos=pos, team=team_code(i.get('team')), adp=round(x['stats']['adp_ppr'], 1),
+                         adp_sf=round(sf, 1) if sf and sf < 400 else None, season=target, prev=p if p and p['g'] >= 1 else None,
+                         yexp=int(i.get('years_exp') or 0) + shift, ecr=experts.get(sid), routes_unpublished=unpublished,
+                         age=target - int(b[:4]) - ((9, 1) < tuple(map(int, b[5:].split('-')))) if b else None,   # on September 1
+                         inj=i.get('injury_status') if tags and i.get('injury_status') in OUT_TAGS else None))
+    add_places(rows)
     notes = []
     if state.get('season_type') != 'off' and int(state.get('season') or 0) < target:
-        notes.append(f'Early ADP: {target} drafts are few before the offseason, so prices will move.')
+        notes.append(f'Early prices: few {target} drafts happen before the offseason, so ADP will move a lot.')
     if unpublished:
-        notes.append(f'{last} route counts come out after the season, so per-route efficiency isn\'t in the nudge yet.')
-    # without FantasyPros draft ranks (before June) the Avoids model isn't used: the tab falls back to the main nudge
-    if fp_status == 'off': avoid_model = None
-    entries = [board_entry(r, model, avoid_model=avoid_model) for r in sorted(rows, key=lambda r: r['adp'])]
-    write(path, dict(season=target, built=built, kind='upcoming', status='ready', adp_source='Sleeper PPR ADP (live)', notes=notes, fp_status=fp_status,
+        notes.append(f'First downs per route for {last} come out after the season, so that signal isn\'t in the calls yet.')
+    if not experts:
+        notes.append('Expert ranks join in June, when FantasyPros\' draft rankings are out. The calls work without them, a little less well.')
+    entries = []
+    for r in sorted(rows, key=lambda r: r['adp']):
+        e = board_entry(r, model, coef)
+        if r['inj']: e['inj'] = r['inj']
+        entries.append(e)
+    write(path, dict(season=target, built=built, kind='upcoming', status='ready', adp_source='Sleeper PPR ADP (live)', notes=notes, experts=bool(experts),
                      players=entries, kdst=kdst(target)))
     update_history(target, entries, built)
     return True

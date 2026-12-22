@@ -28,7 +28,7 @@ export function leaguePack(state, table) {
 
 let listener = null;
 export function render(el) {
-  const frame = h('iframe', { id: 'stats-frame', src: './stats.html?v=30cf6f8b', title: 'Stats', style: 'width:100%;min-height:900px;border:0' });
+  const frame = h('iframe', { id: 'stats-frame', src: './stats.html?v=39b16a21', title: 'Stats', style: 'width:100%;min-height:900px;border:0' });
   if (listener) window.removeEventListener('message', listener);
   listener = async e => {
     if (e.origin !== location.origin || !e.data || e.source !== frame.contentWindow) return;
@@ -48,6 +48,6 @@ export function render(el) {
   window.addEventListener('message', listener);
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Stats'),
     h('p', { class: 'text-sm text-slate-600 dark:text-slate-300 mb-3' }, "This season's stats in your league's scoring, the Usage Chart, Schedule Edge and weekly projections. From the dynasty calculator. ",
-      h('a', { href: './stats.html?v=30cf6f8b', class: 'underline', target: '_blank', rel: 'noopener' }, 'Open full page')),
+      h('a', { href: './stats.html?v=39b16a21', class: 'underline', target: '_blank', rel: 'noopener' }, 'Open full page')),
     frame);
 }

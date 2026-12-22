@@ -1,5 +1,7 @@
 # Pre-Season tab (Phase 4, part 2) and draft-board fixes
 
+> **Replaced in part on Dec 22** by [preseason-model.md](preseason-model.md): the model, the ranking order, the lists and the position-by-round table below. Graded on seasons it hadn't seen, the value order lost to plain ADP and the nudge was weaker than reported here. Kept as the record of what was tried.
+
 Dec 19. Owner:
 - Build the Pre-Season tab from the backtest's findings.
 - Include overall and per-position rankings and tiers.
