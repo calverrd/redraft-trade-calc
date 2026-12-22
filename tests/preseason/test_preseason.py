@@ -94,6 +94,25 @@ ok(sorted(c.values()) == sorted(r['earlier'] for r in seasons) and all(of[v] == 
    'random moves: the same calls, handed to other players of the same season, position and range')
 ok(c == fm.random_calls(seasons, 1) != fm.random_calls(seasons, 2), 'and the same ones every time it is run')
 
+# ---------- the peeking check: passes on honest code, stops the refit if a season's own or later results reach anything it uses ----------
+def stopped(rows, totals, s):
+    try: fm.peek_check(rows, totals, s); return False
+    except SystemExit: return True
+pts = lambda: {w: (max(0.0, random.gauss(12, 6)), max(0.0, random.gauss(10, 5))) for w in range(1, 16) if random.random() < .9}
+table = [dict(r, out=i % 40 == 0, starter=random.random() < .4, wk=pts(), spot_ppr=random.gauss(12, 4), spot_half=random.gauss(10, 4)) for i, r in enumerate(seasons)]
+played = {y: {f'{p}{i}': dict(pos=p, g=12, wk={1: (260 - 3 * i + y % 5, 220 - 3 * i)}) for p in POS for i in range(80)} for y in range(2013, 2021)}
+ok(not stopped(table, played, 2017) and not stopped(table, played, 2019), 'nothing peeks: a season in the middle, and the last one')
+def leaks(where, name, broken, s=2017):
+    keep = getattr(where, name); setattr(where, name, broken(keep))
+    try: return stopped(table, played, s)
+    finally: setattr(where, name, keep)
+import simulate
+ok(leaks(fm, 'set_calls', lambda f: lambda rows, ys, train, key: f(rows, ys, (lambda y: train(y) + [r for r in rows if r['season'] == y]), key)), 'caught: a call that has seen its own season')
+ok(leaks(fm, 'past_odds', lambda f: lambda rows, s: f(rows, s + 1)), 'caught: odds fit on the season itself')
+ok(leaks(simulate, 'season_inputs', lambda f: lambda rows, totals, s, half, earlier: f(rows, totals, s, half, False)), 'caught: draft-order curves that use later seasons')
+ok(leaks(simulate, 'waiver_levels', lambda f: lambda totals, s, half: f(totals, s + 1, half)), 'caught: a waiver level from the season itself')
+ok(leaks(ps, 'add_places', lambda f: f) is False, 'and it is the leak that stops it, not the test')
+
 # ---------- price curves, odds ----------
 cv = price_curves([dict(pos=p, adp=float(a), spot_ppr=20 - 2 * math.log(a) + random.gauss(0, .5)) for p in POS for a in range(1, 240, 2)])
 ok(all(len(c) == 300 and all(c[i] < c[i - 1] for i in range(1, 300)) for c in cv.values()), 'curves: 300 points, always falling')
@@ -125,6 +144,10 @@ ok(bp.open_seasons(2026, {'season': '2026', 'season_type': 'regular'}) == [2027]
 ok(bp.open_seasons(2026, {'season': '2027', 'season_type': 'off'}) == [2027], 'offseason (Sleeper on 2027): 2027')
 ok(bp.open_seasons(2027, {'season': '2027', 'season_type': 'pre'}) == [2027, 2028], 'August 2027 (stats index moved on): 2027 still updates through draft season')
 ok(bp.open_seasons(2027, {'season': '2027', 'season_type': 'regular'}) == [2028], 'after kickoff: 2027 frozen')
+ok([bp.newest_fit({'2026': 0, '2027': 0, '2030': 0}, y) for y in (2026, 2027, 2028, 2031)] == ['2026', '2027', '2027', '2030'], "a board uses its own season's fit, else the newest before it, never a later one")
+b1 = bp.basis_of({'w': 1}, {'beat': [1]}, {}, True)
+ok(b1 == bp.basis_of({'w': 1}, {'beat': [1]}, {}, True) and b1['experts'] is False and b1['routes'] is False and bp.basis_of({'w': 1}, {'beat': [2]}, {'a': 1}, False) == dict(model=bp.basis_of({'w': 1}, {'beat': [2]}, {}, True)['model'], experts=True, routes=True)
+   and b1['model'] != bp.basis_of({'w': 2}, {'beat': [1]}, {}, True)['model'], 'what the calls rest on: the fit (same fit, same mark), expert ranks, route counts')
 tmp = tempfile.mkdtemp()
 try:
     os.makedirs(os.path.join(tmp, 'data/preseason'))
@@ -152,6 +175,7 @@ ok([x['date'] for x in h3] == ['2027-03-05', '2027-03-09'] and h3[1]['p']['1'][4
 h = []
 for i in range(40): h = bp.add_snapshot(h, f'2027-{1 + i // 4:02d}-{1 + (i % 4) * 7:02d}', E(i))
 ok(len(h) == bp.HISTORY_WEEKS and h[-1]['p']['1'][0] == 39, f'at most {bp.HISTORY_WEEKS} weeks kept, newest last')
+ok(h1[0]['basis'] is None and bp.add_snapshot(h1, '2027-03-09', E(9), basis=b1)[-1]['basis'] == b1, 'a snapshot keeps what the calls rested on')
 ok(bp.add_snapshot(h3, '2027-03-09', E(99))[-1]['p']['1'][0] == 99 and len(bp.add_snapshot(h3, '2027-03-09', E(99))) == 2, 'a rerun the same day replaces that day')
 
 # FantasyPros' expert ranks
@@ -184,12 +208,14 @@ try:
     ranks = [S('2099-06-05', {f's{i}': [200 - i, 1.0] for i in range(200)})]
     ok(bp.build_board(2099, '2099-06-10T00:00:00Z', dict(season='2099', season_type='off'), mdl, ranks), 'the daily build runs')
     b = json.load(open(os.path.join(tmp, 'data/preseason/2099.json')))
-    ok(b['status'] == 'ready' and b['experts'] and len(b['players']) == 200 and all(math.isfinite(p['call']) and 0 <= p['beat'] <= 1 and 0 <= p['flop'] <= 1 for p in b['players']), 'a board: a finite call and odds for everyone')
+    ok(b['status'] == 'ready' and b['basis']['experts'] and b['basis']['routes'] and len(b['players']) == 200 and all(math.isfinite(p['call']) and 0 <= p['beat'] <= 1 and 0 <= p['flop'] <= 1 for p in b['players']), 'a board: a finite call and odds for everyone')
     ok(not any('inj' in p for p in b['players']) and b['players'][0]['adp_sf'] == 1.5 and b['players'][0]['age'] == 23, 'June: no injury tags (they are last season\'s); superflex price; age on September 1')
+    ok(any('The calls still use the model made for 2027. It gets refit once the 2098 season is in.' == n for n in b['notes']), 'an older fit is named')
+    snaps_ = json.load(open(os.path.join(tmp, 'data/preseason/history/2099.json'))); ok(snaps_[-1]['basis'] == b['basis'], 'the snapshot carries the same basis as the board')
     ok(any('experts rank him' in x for p in b['players'] for x in p['reasons']) and any('new team' in x for x in b['players'][87]['reasons']), 'expert ranks and a new team show as reasons')
     bp.build_board(2099, '2099-08-20T00:00:00Z', dict(season='2099', season_type='pre'), mdl, [])
     b = json.load(open(os.path.join(tmp, 'data/preseason/2099.json')))
-    ok([p['id'] for p in b['players'] if p.get('inj')] == ['s5'] and not b['experts'] and any('Expert ranks' in n for n in b['notes']), 'August: a player on IR is tagged; without expert ranks the board still builds and says so')
+    ok([p['id'] for p in b['players'] if p.get('inj')] == ['s5'] and not b['basis']['experts'] and any('Expert ranks' in n for n in b['notes']), 'August: a player on IR is tagged; without expert ranks the board still builds and says so')
 finally:
     bp.ROOT, bp.adp_for, bp.get_json, bp.kdst = keep
     shutil.rmtree(tmp)

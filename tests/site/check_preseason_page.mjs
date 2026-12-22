@@ -52,9 +52,14 @@ for (const width of [1280, 390]) {
     ok(await page.locator('[data-changes-empty]').count() === 1, `${tag}: changes tracker: says tracking started, before a week of snapshots`);
     ok(await page.locator('[data-tile]').count() === 4 && /\+\d\.\d points a week/.test(await page.textContent('[data-tile="order"]')) && /\d+% beat their price/.test(await page.textContent('[data-tile="target"]')), `${tag}: track record tiles`, await page.textContent('[data-record]'));
     ok(/shuffled the past results at random 200 times.*(None|\d of the 200) did as well\./.test(await page.textContent('[data-luck]')) && /Moving random players by the same amounts averaged [−-]\d\.\d\./.test(await page.textContent('[data-seasons]')), `${tag}: the luck checks`, await page.textContent('[data-luck]'));
+    // the honest discount is in sight, not behind "Season by season", and says what the held-back season really did
+    const cav = await page.textContent('[data-caveat]'), lost = Object.values(M.record.at(-1).drafts).every(d => d.board[0] < d.adp[0]);
+    ok(await page.locator('[data-caveat]').isVisible() && !(await page.locator('[data-season-row="2026"]').isVisible()) && /signals were picked with 2012-2025 in view\. 2026 was held back and run once, at the end: the calls (came out right( but weaker than usual)?|missed), and the order (beat|lost to) ADP\./.test(cav)
+      && cav.includes(M.check.test.ppr > 0 ? 'came out right' : 'missed') && (!lost || cav.includes('lost to ADP')), `${tag}: the caveat about picked signals shows without opening anything`, cav);
+    ok((await page.textContent('[data-record]')).includes('using only the seasons before it, back to 2012.'), `${tag}: says which seasons each call learned from`);
     await page.click('[data-seasons] summary');
     ok(await page.locator('[data-season-row]').count() === M.record.length && await page.locator('[data-season-row="2026"]').isVisible(), `${tag}: season by season, every tested season (losing ones too)`);
-    ok(/chance to flop did \d+% of the time/.test(await page.textContent('[data-odds-check]')), `${tag}: says how the odds held up`);
+    ok(/chance to flop did \d+% of the time.*For beating their price, about \d+% came out as \d+%, and about \d+% as \d+%\./.test(await page.textContent('[data-odds-check]')), `${tag}: says how the odds held up, for flops and for beating the price`);
     await page.click('[data-seasons] summary');
     const groups = await page.$$eval('[data-group-row]', x => x.map(r => r.dataset.groupRow));
     ok(groups[0] === 'Round 1' && groups[1] === 'Round 2' && groups.length >= 10, `${tag}: overall board split by round`, groups.slice(0, 3).join());
@@ -72,6 +77,15 @@ for (const width of [1280, 390]) {
     ok((await page.textContent('[data-changes-group="removed"]')).includes('Old Player'), `${tag}: changes tracker: a player off the board`);
     ok((await page.textContent('[data-changes-group="risers"]')).includes(old[up].name), `${tag}: changes tracker: a riser`);
     ok((await page.textContent('[data-changes-group="joined-target"]')).includes(best.name) && (await page.textContent('[data-changes-group="left-avoid"]')).includes(best.name), `${tag}: changes tracker: who joined Targets and left Avoids`);
+    const li = g => page.locator(`[data-changes-group="${g}"] li`, { hasText: best.name }).textContent();
+    ok(/ADP \d.*call −9\.0 → \+\d\.\d · was an Avoid$/.test(await li('joined-target')) && /call −9\.0 → \+\d\.\d · now a Target$/.test(await li('left-avoid')), `${tag}: changes tracker: says why, and the list he came from`, await li('joined-target'));
+    ok(await page.locator('[data-changes-shift]').count() === 0, `${tag}: changes tracker: no word of a refit when none is known`);
+    // the same snapshot, from before a refit and before the expert ranks joined: the box says every call shifted
+    const now = (await (await page.request.get(`${BASE}data/preseason/${first}.json`)).json()).basis;
+    fakeHistory[0].basis = { ...now, model: 'olderfit' }; await page.reload(); await page.waitForSelector('[data-changes]');
+    ok((await page.textContent('[data-changes-shift]')).startsWith('Since then the model was refit. That moves every call at once'), `${tag}: changes tracker: a refit is named, not passed off as player news`);
+    fakeHistory[0].basis = now; await page.reload(); await page.waitForSelector('[data-changes]');
+    ok(now && now.model.length === 8 && await page.locator('[data-changes-shift]').count() === 0, `${tag}: changes tracker: same fit then and now, no such note`);
     fakeHistory = null;
 
     await page.click('[data-season="2026"]'); await page.waitForSelector('[data-lookback]');
@@ -118,8 +132,12 @@ for (const width of [1280, 390]) {
   ok(await rows() === 1, `${width}: search finds one player`);
   await page.fill('input[type=search]', '');
   await page.click('[data-plans] summary');
-  ok(await page.locator('[data-plan]').count() === M.plans['12-team PPR, 1 flex'].length - 1 && (await page.textContent('[data-plans]')).includes('12-team PPR, 1 flex'), `${width}: draft plans tested, for the closer league shape`);
+  ok(await page.locator('[data-plan]').count() === M.plans['12-team PPR, 1 flex'].length - 1 && (await page.textContent('[data-plans]')).includes('12-team PPR, 1 flex') && (await page.textContent('[data-plans]')).includes('called from all the others, later ones too.'), `${width}: draft plans tested, for the closer league shape`);
   await page.click('[data-how] summary');
+  const learned = async () => { const y = await page.getAttribute('[data-season][aria-pressed="true"]', 'data-season'); return [y, (await page.textContent('[data-how]')).includes(`It learned from ${M.fit_seasons[y].join('-')}, PPR and half-PPR`)]; };
+  const [y1, l1] = await learned(); await page.click(`[data-season="${y1 === '2026' ? first : 2026}"]`); await page.waitForSelector(y1 === '2026' ? '[data-record]' : '[data-lookback]'); const [y2, l2] = await learned();
+  ok(l1 && l2 && y1 !== y2, `${width}: each board says which seasons it learned from (2026: only through 2025)`, `${y1} ${l1} ${y2} ${l2}`);
+  await page.click(`[data-season="${y1}"]`); await page.waitForSelector(y1 === '2026' ? '[data-lookback]' : '[data-changes]'); await page.click('[data-how] summary');
   ok(!!(await page.textContent('[data-how]')).match(/lost to plain ADP in 1\d of 11 seasons, by \d\.\d points a week/), `${width}: how the board works, and why it changed`);
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), `${width}: no sideways page scroll`);
 

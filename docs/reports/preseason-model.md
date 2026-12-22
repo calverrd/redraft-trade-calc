@@ -17,8 +17,8 @@ The owner asked for recommendations he can trust to be predictive when he drafts
 - **Lists:** Targets and Avoids are the top and bottom fifth of calls in rounds 1-5 and 6-10. Dart throws are the likeliest late picks at each position to give a weekly starter's points.
 - **Track record:** on the page, season by season, losing seasons included.
 - **Draft plans, tested:** replaces the position-by-round table, which was built on the same value idea that lost.
-- **Changes tracker:** also shows who joined and left each list since last week.
-- **Live Draft Board:** "Best available" in snake drafts uses this order, with the badges and odds. Auction prices get the badges only.
+- **Changes tracker:** also shows who joined and left each list since last week, and why: his price or call then and now, or the list he came from. When a refit or a new signal shifts every call at once, it says so, so that isn't taken for player news.
+- **Live Draft Board:** "Best available" in snake drafts uses this order, with the badges and odds. Auction prices get the badges only, with a line saying the badges come from snake drafts and the prices are untested.
 
 ## How it was tested
 
@@ -41,12 +41,16 @@ The owner asked for recommendations he can trust to be predictive when he drafts
 
 **Picking bias:** the signals were chosen with all of 2012-2025 in view, so expect somewhat less than these numbers. As a floor, all 65 signals tried, with no picking at all, scored +0.12 (14 of 14) with one weight each and +0.15 (14 of 14) with weights by draft range.
 
+**No peeking** (`fit_model.peek_check`, run with every refit): for each record season, every result from that season on is replaced by noise. Its calls, odds fits, draft orders, waiver levels and expected points come out the same to the last digit, for all 11 seasons in both league shapes. If a result ever reaches its own call, the refit stops. The tests plant four different leaks, and it catches each one.
+
+The 2027 board uses 2012-2026, all past seasons by the time it's drafted from. Its odds are fit on calls made by models that hadn't seen the season being called, 2026 included.
+
 **Luck checks** (run with every refit, `fit_model.py`):
 
 - *The calls.* Past results were dealt out at random among players of the same season, position and draft range, then called and graded the same way, 200 times. The shuffles averaged 0.00 and the best scored 0.076. The real calls scored 0.178. So the grading doesn't flatter calls that know nothing, and no result leaks into its own call.
 - *The order.* The same moves were given to other players of the same position and range. Twenty such orders averaged -1.1 a week against plain ADP in the 12-team shape and -1.0 in the 10-team shape (best +1.5 in both). The real order did +2.2 and +1.9. A separate run of 44 found the same: none did as well.
 
-The shuffles can't see the picking of signals. The all-65 floor above covers that.
+The shuffles can't see the picking of signals. The all-65 floor above covers that. High- or low-scoring seasons can't help the calls either: every result is measured against its own season's average at that position and price.
 
 **Track record on the page (2016-2026, earlier seasons only):**
 
@@ -92,7 +96,7 @@ Each is measured against what is normal for his position and price.
 | First downs per route | up early, down late | an efficient player still there late is usually in a small role |
 | A running back's receiving points | up | rounds 1-5 |
 
-Where a signal carries real weight, it points the same way in both halves of the history (2012-2018 and 2019-2025). The flips are all in ranges where its weight is close to zero, such as last season's finish in rounds 6-10.
+Where a signal carries real weight, it points the same way in both halves of the history (2012-2018 and 2019-2025). The flips are all in ranges where its weight is close to zero, such as last season's finish in rounds 6-10. The fewest players behind any weight are 51 (tight ends' first downs per route in rounds 1-5) and 59 (running backs' catch rate from round 11); thin ones are pulled toward the position's weight and the shared one.
 
 **Tried and left out** (no steady effect): age, second and third years, rookies, team offense and win totals, targets and carries left behind, teammates drafted ahead, touchdown luck, last season's points against price, yards per carry / target, workload, last year's ADP, Week 1 injury reports, and how much the experts disagree. Disagreement does predict missed games, but not points once a missed week counts as a waiver player.
 
@@ -111,6 +115,8 @@ Each plan was added to this order and compared with simply taking the best playe
 | QB in round 3 / 6 / 10 | -0.8 / -0.1 / -0.8 | -0.7 / -1.4 / -1.4 |
 | TE in round 3 / 6 / 10 | +0.1 / -1.0 / -0.5 | 0.0 / -0.9 / +0.2 |
 | No QB or TE until round 10 | -1.8 | -1.1 |
+
+To have 15 seasons to compare on, each one here was called from all the others, later ones too. The page says so. From earlier seasons only (2016-2026) the answer is the same: hero RB +0.1 (12-team) / -0.8 (10-team), RB in rounds 1 and 2 -1.3 / -0.7, zero RB -2.4 / -2.2, three straight receivers -3.0 / -3.0. The best of the 22 was a tight end in round 3 in the 10-team shape: +0.9 a week with a standard error of 0.5, about what the best of 22 tries gives by luck.
 
 ## Limits
 
@@ -153,8 +159,8 @@ Every number the page gives about how the calls did is read from `data/preseason
 
 ## Tests
 
-- `tests/preseason/test_preseason.py` (71): season totals, every signal's rules, ranges, results with missed weeks, the fit recovering planted effects by position and range, the luck checks (planted effects beat every shuffle, empty calls don't), odds, reasons, expert ranks, weekly snapshots, and two whole daily builds on made-up answers (June and August).
-- `tests/engines/check_preseason.mjs` (99): the data files, the page's claims against them, the order, superflex, tiers, lists, track-record totals, and who joined or left a list.
-- `tests/site/check_preseason_page.mjs` (128): the page on a desktop and a phone (every table column has to fit), with no league and with a keeper league.
-- `tests/site/check_draft_page.mjs` (47): the draft board in the tab's order, and the fallback when the Pre-Season files can't be read.
+- `tests/preseason/test_preseason.py` (82): season totals, every signal's rules, ranges, results with missed weeks, the fit recovering planted effects by position and range, the luck checks (planted effects beat every shuffle, empty calls don't), the peeking check (passes on honest code, catches four planted leaks), odds, reasons, expert ranks, weekly snapshots, and two whole daily builds on made-up answers (June and August).
+- `tests/engines/check_preseason.mjs` (106): the data files, the page's claims against them, the order, superflex, tiers, lists, track-record totals, who joined or left a list and why, and that new curves, league size or format alone never look like a change.
+- `tests/site/check_preseason_page.mjs` (154): the page on a desktop and a phone (every table column has to fit), with no league and with a keeper league.
+- `tests/site/check_draft_page.mjs` (54): the draft board in the tab's order, the fallback when the Pre-Season files can't be read, and an auction league's prices with the note about the badges.
 - Checked by hand: games missed and target share against the 2026 game logs for five players; and every player's team at kickoff against his first game, 2012-2026, since the new-team signal would leak if older files held a later team (2 of 2,571 differ, both players who really changed teams after kickoff rosters).

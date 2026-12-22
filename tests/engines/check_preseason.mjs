@@ -1,6 +1,6 @@
 // Pre-Season board engine and data files, offline: node tests/engines/check_preseason.mjs
 import fs from 'node:fs';
-import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
+import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 
 let pass = 0; const fails = [];
@@ -105,7 +105,7 @@ ok(closestShape(shapes, S).includes('1 flex') && closestShape(shapes, { starterS
 
 // ---------- weekly changes ----------
 const PL = (id, adp, team = 'KC', name = `P${id}`, pos = 'WR', x = {}) => ({ id, adp, team, name, pos, ...x });
-const snap = (date, ps) => ({ date, p: Object.fromEntries(ps.map(x => [x.id, [x.adp, x.team, x.name, x.pos, ...(x.call != null ? [x.call, x.start, null, x.inj ? 1 : null] : [])]])) });
+const snap = (date, ps) => ({ date, p: Object.fromEntries(ps.map(x => [x.id, [x.adp, x.team, x.name, x.pos, ...(x.call != null ? [x.call, x.start, x.adp_sf ?? null, x.inj ? 1 : null] : [])]])) });
 const H = [snap('2027-03-01', [PL('a', 10), PL('b', 50), PL('c', 80), PL('d', 120)]), snap('2027-03-08', [PL('a', 12), PL('b', 40), PL('c', 80), PL('d', 120)])];
 const now = [PL('a', 20), PL('b', 30), PL('c', 80, 'BUF'), PL('e', 60)];
 const W = weeklyChanges(now, H, '2027-03-15');
@@ -127,6 +127,26 @@ ok(tiny.risers.map(x => x.id).join() === 'u' && tiny.fallers.length === 0, 'move
   const gone = weeklyChanges(is.slice(1), [snap('2027-08-01', was)], '2027-08-08', { curves: C, settings: S });
   ok(gone.left.some(p => p.id === 'w0' && p.gone && p.name === 'W0'), 'a target who left the board shows as gone, with his name');
   ok(weeklyChanges(now, H, '2027-03-15', { curves: C, settings: S }).joined === null, 'a snapshot from before calls were kept: no list changes claimed');
+  ok(X.joined[0].from === X.joined[0].price && X.joined[0].callWas !== X.joined[0].call && X.joined.every(p => p.was === null && p.now === p.list) && X.left.every(p => p.was === p.list && p.now === null), 'and why: his price and call, then and now');
+  // a Target whose price slides past round 10 turns into a dart throw: said once on each side
+  const slid = weeklyChanges(is.map(p => (p.id === 'w2' ? { ...p, adp: 130, start: 0.5 } : p)), [snap('2027-08-01', is)], '2027-08-08', { curves: C, settings: S });
+  const a = slid.joined.find(p => p.id === 'w2'), b = slid.left.find(p => p.id === 'w2');
+  ok(a?.list === 'dart' && a.was === 'target' && b?.list === 'target' && b.now === 'dart' && a.price === 130 && a.from < 60, 'a move from one list to another says so', JSON.stringify([a, b]));
+  const sfWas = is.map(p => ({ ...p, adp_sf: p.adp + 7 })), sfNow = sfWas.map(p => (p.id === 'w2' ? { ...p, call: -9 } : p));
+  const sfX = weeklyChanges(sfNow, [snap('2027-08-01', sfWas)], '2027-08-08', { curves: C, settings: SF });
+  ok(sfX.left.find(p => p.id === 'w2')?.from === is.find(p => p.id === 'w2').adp + 7, 'a superflex league sees superflex prices in the changes'); }
+{ // the same players on both sides: whatever the curves, league size or format, no list change may be claimed
+  const same = [], bent = Object.fromEntries(Object.entries(C).map(([p, c]) => [p, c.map((v, i) => v * (1 + 0.4 * Math.sin(i / 9)) - i * 0.01)]));
+  for (const [name, ps] of [['2026', B26.players.map(p => ({ ...p, out: undefined }))], ...IDX.boards.filter(b => b.kind === 'upcoming' && b.status === 'ready').map(b => [String(b.season), read(`data/preseason/${b.season}.json`).players])])
+    for (const curves of [C, M.curves['2027'], bent]) for (const set of [S, TEN, { ...S, numTeams: 14 }, SF]) {
+      const x = weeklyChanges(ps, [snap('2027-08-01', ps)], '2027-08-08', { curves, settings: set }); same.push(x.joined.length + x.left.length); if (x.joined.length + x.left.length) console.log(name, set.numTeams, x.joined.slice(0, 3));
+    }
+  ok(same.length >= 12 && same.every(n => n === 0), 'new curves, league size or format alone never look like a list change', same.join());
+  const basis = { model: 'aaaa1111', experts: false, routes: false }, old = [{ ...snap('2027-08-01', B26.players), basis }], go = b => weeklyChanges(B26.players, old, '2027-08-08', { curves: C, settings: S, basis: b }).shifted.join();
+  ok(go({ ...basis }) === '' && go({ ...basis, model: 'bbbb2222' }) === 'model' && go({ model: 'cccc3333', experts: true, routes: false }) === 'model,experts', 'a refit or a signal joining is named as the reason calls shifted');
+  ok(weeklyChanges(B26.players, [snap('2027-08-01', B26.players)], '2027-08-08', { curves: C, settings: S, basis }).shifted.length === 0, 'an older snapshot that kept no basis: nothing claimed'); }
+{ const f = { 2026: 'a', 2027: 'b' };
+  ok(fitFor(f, 2026) === 'a' && fitFor(f, 2027) === 'b' && fitFor(f, 2029) === 'b' && fitFor({ 2027: 'b', 2030: 'c' }, 2028) === 'b', 'a board uses its own fit, else the newest before it, never a later one');
 }
 
 console.log(`\n${pass} passed, ${fails.length} failed`);

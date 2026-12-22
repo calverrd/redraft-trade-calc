@@ -8,7 +8,7 @@ import { h, ACC, POS_TEXT } from './dom.js?v=87b39916';
 import { getModel, fmt } from '../model.js?v=dca0dd0a';
 import { marketFormat } from '../engines/trade.js?v=ae660fd7';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=c4249506';
+import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=cc5065c4';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=dba4d14f';
 
 const MODEL_URL = './data/preseason_model.json';
@@ -82,8 +82,7 @@ export async function render(el) {
     let board;
     try { board = await load(S.season); } catch (e) { body.replaceChildren(h('p', { class: 'text-sm text-red-600' }, `Couldn't load the ${S.season} board (${e.message}).`)); return; }
     const look = board.kind === 'lookback';
-    const curves = model.curves[String(board.season)] || model.curves[Object.keys(model.curves).sort().pop()];
-    const fit = model.fit_seasons[String(board.season)] || [];
+    const curves = fitFor(model.curves, board.season), fit = fitFor(model.fit_seasons, board.season);
     const N = settings.numTeams, lateFrom = 10 * N;
     const ranked = rankBoard(board.players, curves, settings);
     const lists = draftLists(ranked, N);
@@ -201,7 +200,7 @@ export async function render(el) {
     }
 
     if (look) kids.push(recordBox());
-    kids.push(plansBox(), howBox());
+    kids.push(plansBox(), howBox(fit));
     body.replaceChildren(...kids);
     drawTable();
   }
@@ -210,24 +209,27 @@ export async function render(el) {
   function recordBox() {
     const T = totals, luck = model.check.luck, moves = model.check.random_moves[shape], typical = model.typical[0] / model.typical[1], share = (...a) => a.reduce((x, y) => x + y.beat, 0) / a.reduce((x, y) => x + y.n, 0);
     const tile = (key, title, big, line) => h('div', { class: 'rounded bg-slate-50 dark:bg-slate-800/60 px-2 py-1.5', 'data-tile': key }, h('div', {}, `${title}: `, h('span', { class: 'font-semibold' }, big)), h('div', { class: MUTED }, line));
+    const last = model.record[model.record.length - 1], lastDrafts = last.drafts?.[shape], picked = fitFor(model.fit_seasons, last.season), ck = model.check;
     const cell = (x, sign) => h('td', { class: `px-2 tabular-nums ${x == null ? '' : x * sign > 0 ? GOOD : BAD}` }, x == null ? '—' : sgn(x));
     return h('section', { class: BOX, 'aria-label': 'Track record', 'data-record': '1' },
       h('h3', { class: 'font-semibold' }, 'How good are these calls?'),
-      h('p', { class: `${MUTED} mt-1 mb-2` }, `Tested on the last ${T.seasons} drafts (${T.from}-${T.to}), each one called using only the seasons before it.`),
+      h('p', { class: `${MUTED} mt-1 mb-2` }, `Tested on the last ${T.seasons} drafts (${T.from}-${T.to}), each one called using only the seasons before it, back to ${picked[0]}.`),
       h('div', { class: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-2' },
         tile('order', 'This order', `${sgn(T.order.diff)} points a week`, `vs. straight ADP; ahead in ${T.order.better} of ${T.order.seasons} seasons`),
         tile('target', 'Targets', `${pct(share(T.target_early, T.target_mid))} beat their price`, `a typical player: ${pct(typical)}`),
         tile('avoid', 'Avoids', `${pct(share(T.avoid_early, T.avoid_mid))} beat theirs`, `a typical player: ${pct(typical)}`),
         tile('dart', 'Dart throws', `${pct(T.dart.starters / T.dart.n)} hit`, `no edge: next players by ADP, ${pct(T.dart.byAdp / T.dart.n)}`)),
       h('p', { class: `${MUTED} mt-2`, 'data-luck': '1' }, `Is it just luck? We shuffled the past results at random ${luck.runs} times and graded the calls the same way. ${luck.as_good ? `${luck.as_good} of the ${luck.runs}` : 'None'} did as well.`),
+      // the honest discount, in sight: the signals were chosen knowing how these seasons went; only the last one was held back
+      h('p', { class: `${MUTED} mt-1`, 'data-caveat': '1' }, `Expect a little less in a new season: the signals were picked with ${picked[0]}-${picked[1]} in view. ${last.season} was held back and run once, at the end: the calls ${ck.test.ppr <= 0 ? 'missed' : `came out right${ck.test.ppr < ck.earlier.ppr.mean ? ' but weaker than usual' : ''}`}${lastDrafts ? `, and the order ${lastDrafts.board[0] > lastDrafts.adp[0] ? 'beat' : 'lost to'} ADP` : ''}.`),
       h('details', { class: 'mt-2', 'data-seasons': '1' }, h('summary', { class: 'cursor-pointer font-medium' }, 'Season by season'),
         h('div', { class: 'overflow-x-auto mt-2' }, h('table', { class: 'text-sm' },
           h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 align-bottom' }, h('th', { class: 'pr-2' }, 'Season'), ...['Targets, rounds 1-5', 'Targets, rounds 6-10', 'Avoids, rounds 1-5', 'Avoids, rounds 6-10', 'This order vs. ADP'].map(t => h('th', { class: 'px-2' }, t)))),
           h('tbody', {}, ...model.record.map(r => { const d = r.drafts?.[shape]; return h('tr', { class: 'border-t border-slate-100 dark:border-slate-800', 'data-season-row': String(r.season) }, h('td', { class: 'pr-2 tabular-nums' }, String(r.season)),
             cell(r.target_early[0], 1), cell(r.target_mid[0], 1), cell(r.avoid_early[0], -1), cell(r.avoid_mid[0], -1), cell(d ? d.board[0] - d.adp[0] : null, 1)); })))),
         h('p', { class: `${MUTED} mt-2` }, `Points a week. Lists: against their draft price, so Avoids are right when they're below zero. Green = right that season. On average: Targets ${sgn(T.target_early.avg)} and ${sgn(T.target_mid.avg)}, Avoids ${sgn(T.avoid_early.avg)} and ${sgn(T.avoid_mid.avg)}. Order: points a week in about 2,000 simulated drafts and seasons a year, in a ${shape} league, played with what players really scored. Moving random players by the same amounts averaged ${sgn(moves.average)}.`),
-        h('p', { class: `${MUTED} mt-1` }, `One draft is still mostly luck: this order finished first in ${fmt(T.order.first, 0)}% of those leagues, against ${fmt(T.order.firstAdp, 0)}% for straight ADP. And expect a little less than this table: the signals were picked with 2016-2025 in view. ${model.record[model.record.length - 1].season} was run once, at the end.`),
-        h('p', { class: `${MUTED} mt-2`, 'data-odds-check': '1' }, `The odds hold up: players given about a ${model.odds_check.flop[4][0]}% chance to flop did ${model.odds_check.flop[4][1]}% of the time, and those given about ${model.odds_check.flop[0][0]}% did ${model.odds_check.flop[0][1]}%.`)));
+        h('p', { class: `${MUTED} mt-1` }, `One draft is still mostly luck: this order finished first in ${fmt(T.order.first, 0)}% of those leagues, against ${fmt(T.order.firstAdp, 0)}% for straight ADP.`),
+        h('p', { class: `${MUTED} mt-2`, 'data-odds-check': '1' }, `The odds hold up: players given about a ${model.odds_check.flop[4][0]}% chance to flop did ${model.odds_check.flop[4][1]}% of the time, and those given about ${model.odds_check.flop[0][0]}% did ${model.odds_check.flop[0][1]}%. For beating their price, about ${model.odds_check.beat[4][0]}% came out as ${model.odds_check.beat[4][1]}%, and about ${model.odds_check.beat[0][0]}% as ${model.odds_check.beat[0][1]}%.`)));
   }
 
   // the look-back season, by this league's lists
@@ -249,16 +251,16 @@ export async function render(el) {
         h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, h('th', { class: 'pr-3' }, 'Plan'), h('th', { class: 'pr-3' }, 'Points a week vs. best player'), h('th', {}, 'Better in'))),
         h('tbody', {}, ...P.filter(p => p !== base).map(p => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800', 'data-plan': p.key }, h('td', { class: 'pr-3 py-0.5' }, p.name),
           h('td', { class: `pr-3 tabular-nums ${p.diff <= -1 ? BAD : ''}` }, sgn(p.diff)), h('td', { class: 'tabular-nums' }, `${p.better} of ${p.seasons} seasons`)))))),
-      h('p', { class: `${MUTED} mt-2` }, `Simulated drafts and seasons, 2012-2026, in a ${shape} league (the closest of two shapes tested to yours). Within about half a point is a tie.`));
+      h('p', { class: `${MUTED} mt-2` }, `Simulated drafts and seasons, 2012-2026, in a ${shape} league (the closest of two shapes tested to yours). Within about half a point is a tie. To have ${base.seasons} seasons to compare on, each one here was called from all the others, later ones too.`));
   }
 
-  function howBox() {
+  function howBox(fit) {
     const late = p => pct(model.late[p][0] / model.late[p][1]);
     return h('details', { class: BOX, 'data-how': '1' },
       h('summary', { class: 'font-semibold cursor-pointer' }, 'How this board works'),
       h('ul', { class: 'list-disc ml-5 mt-2 space-y-1' },
         h('li', {}, `The price is Sleeper's ADP${sf ? ' for superflex drafts' : ''}. It's hard to beat, so it sets the order and the calls only adjust it, by a round at most.`),
-        h('li', {}, 'The call comes from eleven things known before the draft: experts ranking him above or below his price, share of his team\'s targets, catch rate, a new team, how he finished last season, a receiver\'s prime years, a quarterback\'s touchdown rate and rushing, games missed, first downs per route, and a running back\'s receiving work. Each counts against what\'s normal for his position and price, and some count more in certain rounds. It learned from PPR and half-PPR results together.'),
+        h('li', {}, `The call comes from eleven things known before the draft: experts ranking him above or below his price, share of his team's targets, catch rate, a new team, how he finished last season, a receiver's prime years, a quarterback's touchdown rate and rushing, games missed, first downs per route, and a running back's receiving work. Each counts against what's normal for his position and price, and some count more in certain rounds. It learned from ${fit[0]}-${fit[1]}, PPR and half-PPR results together.`),
         h('li', {}, 'Beats price: the chance he gives you more than players at his position and ADP usually do. Flops: the chance he falls 2 or more points a week short. A missed week counts as a waiver-wire player, the way your lineup would fill it.'),
         h('li', {}, `The board used to rank by value over a replacement starter. In simulated drafts that lost to plain ADP in ${totals.old.lost} of ${totals.old.seasons} seasons, by ${fmt(Math.abs(totals.old.diff), 1)} points a week on average, because it takes quarterbacks and tight ends too early.`),
         h('li', {}, 'Tested and left out, because they didn\'t help: age, second-year breakouts, rookies, team offense, targets left behind by departed players, teammates drafted ahead, touchdown luck, and last season\'s points against his price.'),
@@ -278,7 +280,7 @@ const LIST_NOTE = {
 // who joined or left a list, the board or a team, and who moved the most since last week (data/preseason/history/{season}.json, weekly)
 function changesBox(board, hist, curves, settings) {
   const today = (board.built || new Date().toISOString()).slice(0, 10);
-  const c = weeklyChanges(board.players, hist, today, { curves, settings });
+  const c = weeklyChanges(board.players, hist, today, { curves, settings, basis: board.basis });
   const box = h('details', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 text-sm', 'data-changes': '1' });
   if (!c) {
     box.append(h('summary', { class: 'font-semibold cursor-pointer' }, 'Changes this week'),
@@ -290,10 +292,26 @@ function changesBox(board, hist, curves, settings) {
     h('h4', { class: 'text-xs font-semibold text-slate-500 dark:text-slate-400 mt-2' }, `${title} (${items.length})`),
     h('ul', { class: 'mt-1 space-y-0.5' }, ...items.slice(0, 12).map(p => h('li', {}, who(p), ' ', h('span', { class: 'text-xs text-slate-500 tabular-nums' }, line(p))))),
     ...(items.length > 12 ? [h('p', { class: 'text-xs text-slate-500' }, `and ${items.length - 12} more`)] : [])) : null;
-  // a price that moved most often explains a list change: show it
-  const priceWas = p => p.from == null ? 'new on the board' : p.gone ? `was ADP ${fmt(p.from, 1)}, off the board` : Math.abs(p.from - p.adp) >= 0.5 ? `ADP ${fmt(p.from, 1)} → ${fmt(p.adp, 1)}` : `ADP ${fmt(p.adp, 1)}`;
-  const tagged = (key, items, verb) => ['target', 'avoid', 'dart'].map(k => group(`${verb} ${LISTS.find(l => l[0] === k)[1]}`, `${key}-${k}`, (items || []).filter(p => p.list === k), priceWas));
+  // why a player changed lists, from what moved: his price, his call, a tag. With none of those, players around him moved
+  const ONE = { target: 'a Target', avoid: 'an Avoid', dart: 'a Dart throw' };
+  const why = p => {
+    const out = [], other = p.list === p.now ? p.was : p.now;
+    if (p.from == null) out.push('new on the board');
+    else if (p.gone) out.push(`was ADP ${fmt(p.from, 1)}, off the board`);
+    else {
+      out.push(Math.abs(p.from - p.price) >= 0.5 ? `ADP ${fmt(p.from, 1)} → ${fmt(p.price, 1)}` : `ADP ${fmt(p.price, 1)}`);
+      if (Math.abs(p.call - p.callWas) >= 0.05 && sgn(p.call) !== sgn(p.callWas)) out.push(`call ${sgn(p.callWas)} → ${sgn(p.call)}`);
+    }
+    if (p.inj) out.push(`on ${p.inj}`);
+    if (other) out.push(`${p.list === p.now ? 'was' : 'now'} ${ONE[other]}`);
+    return out.join(' · ');
+  };
+  const tagged = (key, items, verb) => ['target', 'avoid', 'dart'].map(k => group(`${verb} ${LISTS.find(l => l[0] === k)[1]}`, `${key}-${k}`, (items || []).filter(p => p.list === k), why));
+  // what the calls rest on changed since then (build_preseason.basis_of): every call shifts at once, so say it isn't player news
+  const SHIFT = { model: 'the model was refit', experts: board.basis?.experts ? 'expert ranks joined the calls' : 'expert ranks dropped out of the calls', routes: board.basis?.routes ? 'first downs per route joined the calls' : 'first downs per route dropped out of the calls' };
+  const shift = c.shifted.map(k => SHIFT[k]).filter(Boolean), listed = (c.joined?.length || 0) + (c.left?.length || 0) > 0;
   const parts = [
+    shift.length && listed ? h('p', { class: 'text-xs text-amber-700 dark:text-amber-300 mt-1 sm:col-span-2', 'data-changes-shift': '1' }, `Since then ${shift.join(' and ')}. That moves every call at once, so some of these list changes aren't news about the player.`) : null,
     ...tagged('joined', c.joined, 'Joined'), ...tagged('left', c.left, 'Left'),
     group('New on the board', 'added', c.added, p => `ADP ${fmt(p.adp, 1)}`),
     group('Off the board (no ADP now)', 'removed', c.removed, p => `was ADP ${fmt(p.adp, 1)}`),
@@ -304,6 +322,6 @@ function changesBox(board, hist, curves, settings) {
   const tally = [[c.joined || [], 'joined a list'], [c.left || [], 'left a list'], [c.added, 'new'], [c.removed, 'off'], [c.teams, 'new team'], [c.risers, 'rising'], [c.fallers, 'falling']].filter(([a]) => a.length).map(([a, w]) => `${a.length} ${w}`).join(' · ');
   box.append(h('summary', { class: 'font-semibold cursor-pointer' }, `Changes since ${c.since}`, h('span', { class: 'font-normal text-xs text-slate-500 dark:text-slate-400' }, ` ${tally || 'none'}`)),
     ...(parts.length ? [h('div', { class: 'grid sm:grid-cols-2 gap-x-6' }, ...parts)] : [h('p', { class: 'text-xs text-slate-500 mt-1' }, 'No changes.')]),
-    h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mt-2' }, 'Compared week to week. Rising / falling: the biggest ADP moves among players drafted in the top 200. Lists change as prices, teams and expert ranks do.'));
+    h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mt-2' }, 'Compared week to week. Rising / falling: the biggest ADP moves among players drafted in the top 200. Lists change as prices, teams and expert ranks do; with no move shown, the players around him moved.'));
   return box;
 }

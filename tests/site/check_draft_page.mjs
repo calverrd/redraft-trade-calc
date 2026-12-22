@@ -201,6 +201,36 @@ for (const width of [1280, 390]) {
   await ctx.close();
 }
 
+// an auction keeper league: the badges sit next to dollar prices, so the page has to say what they are and that the prices are untested
+{
+  const ab = F.sleeperBodies(), dk = Object.keys(ab).find(k => /^\/draft\/[^/]+$/.test(k)), lk = `/league/${L}/drafts`;
+  const auction = d => ({ ...d, type: 'auction', settings: { ...(d.settings || {}), budget: 200 } });
+  ab[dk] = auction(ab[dk]); ab[lk] = [auction(ab[lk][0])];
+  for (const width of [1280, 390]) {
+    const ctx = await browser.newContext({ viewport: { width, height: 900 } }), errors = [];
+    await ctx.route('**/*', route => {
+      const u = new URL(route.request().url());
+      if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
+      if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''); return ab[p] !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(ab[p]) }) : route.fulfill({ status: 404, body: '' }); }
+      return route.abort();
+    });
+    const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message));
+    await page.goto(`${BASE}#league`); await page.fill('#f-league', L); await page.click('form button[type=submit]');
+    await page.waitForSelector('#view h3:text-is("League synced")');
+    await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-draft-status]'); await page.click('[data-dview="plan"]'); await page.waitForSelector('[data-prices]');
+    ok(await page.locator('[data-prices] tbody tr').count() >= 40 && await page.locator('[data-prices] [data-list-badge]').count() > 0, `${width}, auction: prices with the Pre-Season badges`);
+    const note = await page.textContent('[data-badge-note]');
+    ok(await page.locator('[data-badge-note]').isVisible() && /tested in snake drafts\. They aren't part of these prices, which haven't been tested against real auctions\./.test(note), `${width}, auction: says the badges aren't price tests`, note);
+    if (width < 500) {
+      const over = [];
+      for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 900 }); const [a, b] = await page.$eval('[data-prices]', t => { const x = t.closest('.overflow-x-auto'); return [x.scrollWidth, x.clientWidth]; }); if (a > b + 1) over.push(`${w}: ${a} in ${b}`); }
+      ok(!over.length, `${width}, auction: every price column fits on a phone`, over.join());
+    }
+    ok(!errors.length, `${width}, auction: no page errors`, errors.join(' | '));
+    await ctx.close();
+  }
+}
+
 await browser.close(); server.close();
 console.log(`\n${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('FAIL:', f);

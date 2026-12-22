@@ -7,14 +7,14 @@ Boards: this season and next (data/stats/index.json's current season, + 1), each
 MIN_ADP_PLAYERS drafted players) its file says it's waiting, but a board that already has ADP is never replaced by a
 waiting file: a short answer from Sleeper is treated as a hiccup (exit 1, yesterday's board kept). Uses the
 model fit for that season in data/preseason_model.json (fit only on earlier seasons) and last season's stats.
-Each ready board also adds a weekly snapshot to data/preseason/history/{season}.json (the changes tracker: prices, teams
-and who was on which list).
+Each ready board also adds a weekly snapshot to data/preseason/history/{season}.json (the changes tracker: prices, teams,
+who was on which list, and what the calls rested on).
 Also writes data/preseason/index.json (the seasons the tab can show) and K / DST ADP for each board.
 FantasyPros' PPR consensus (DynastyProcess's weekly scrape, db_fpecr_latest.csv; offseason only) is kept as snapshots in
 data/preseason/fp_history.json for the experts signal (preseason.expert_ranks); a failed fetch keeps the old snapshots
 and the board is built without anything new.
 """
-import csv, io, json, os, sys, urllib.request
+import csv, hashlib, io, json, os, sys, urllib.request
 from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(__file__))
 from preseason import POS, norm, season_totals, board_entry, team_code, add_places, expert_ranks
@@ -46,21 +46,31 @@ def write(path, obj):
 
 HISTORY_WEEKS = 26   # weekly snapshots kept per board for the changes tracker (judgement: a full offseason)
 
-def add_snapshot(hist, date, players, keep=HISTORY_WEEKS):
+def newest_fit(fits, target):
+    """The season whose fit this board uses: its own, else the newest one before it (until the yearly refit). Never a later
+    one: that would have seen the season's results."""
+    return max((k for k in fits if int(k) <= target), key=int)
+
+def basis_of(model, coef, experts, unpublished):
+    """What the calls rest on: the fit, and the signals that come in partway through the year. When one of these changes,
+    every player's call shifts at once, and the changes tracker says so instead of passing it off as player news."""
+    return dict(model=hashlib.sha1(json.dumps([model, coef], sort_keys=True).encode()).hexdigest()[:8], experts=bool(experts), routes=not unpublished)
+
+def add_snapshot(hist, date, players, keep=HISTORY_WEEKS, basis=None):
     """One snapshot per ISO week, the week's latest build replacing earlier ones, oldest first, at most `keep`. Per player:
     [ADP, team, name, position, call, odds of a starter's points, superflex ADP, out], the last four so the page can work out
-    the lists as they stood (null when there's none)."""
-    snap = dict(date=date, p={e['id']: [e['adp'], e.get('team') or '', e['name'], e['pos'], e.get('call'), e.get('start'), e.get('adp_sf'), 1 if e.get('inj') else None] for e in players})
+    the lists as they stood (null when there's none). basis: basis_of() that day."""
+    snap = dict(date=date, basis=basis, p={e['id']: [e['adp'], e.get('team') or '', e['name'], e['pos'], e.get('call'), e.get('start'), e.get('adp_sf'), 1 if e.get('inj') else None] for e in players})
     week = lambda d: datetime.strptime(d, '%Y-%m-%d').isocalendar()[:2]
     hist = [h for h in hist if h['date'] != date]
     if hist and week(hist[-1]['date']) == week(date): hist[-1] = snap
     else: hist.append(snap)
     return sorted(hist, key=lambda h: h['date'])[-keep:]
 
-def update_history(target, players, built):
+def update_history(target, players, built, basis):
     path = os.path.join(ROOT, f'data/preseason/history/{target}.json')
     hist = json.load(open(path)) if os.path.exists(path) else []
-    write(path, add_snapshot(hist, built[:10], players))
+    write(path, add_snapshot(hist, built[:10], players, basis=basis))
 
 DP = 'https://raw.githubusercontent.com/dynastyprocess/data/master/files/'
 FP_KEEP = 60   # FantasyPros snapshots kept (weekly: over a year, so last July's base is still there in August)
@@ -118,7 +128,6 @@ def build_board(target, built, state, model_file, fp_hist=()):
     """Build one season's board. Returns False (and keeps the old file) on a problem a rerun should fix."""
     path = os.path.join(ROOT, f'data/preseason/{target}.json')
     old = json.load(open(path)) if os.path.exists(path) else None
-    pick = lambda d: d.get(str(target)) or d[max(d)]
     raw = adp_for(target, POS)
     if len(raw) < MIN_ADP_PLAYERS:
         if old and old.get('status') == 'ready':
@@ -128,7 +137,7 @@ def build_board(target, built, state, model_file, fp_hist=()):
         write(path, dict(season=target, built=built, kind='upcoming', status='waiting', players=[], kdst=[],
                          note=f'Sleeper has no {target} ADP yet ({len(raw)} players); it usually appears in late spring.'))
         return True
-    model, coef = pick(model_file['models']), pick(model_file['odds'])
+    fit_for = newest_fit(model_file['models'], target); model, coef = model_file['models'][fit_for], model_file['odds'][fit_for]
     last = target - 1
     prev_path = os.path.join(ROOT, f'data/stats/{last}.json')
     if not os.path.exists(prev_path):
@@ -167,14 +176,16 @@ def build_board(target, built, state, model_file, fp_hist=()):
         notes.append(f'First downs per route for {last} come out after the season, so that signal isn\'t in the calls yet.')
     if not experts:
         notes.append('Expert ranks join in June, when FantasyPros\' draft rankings are out. The calls work without them, a little less well.')
-    entries = []
+    if int(fit_for) < target:
+        notes.append(f'The calls still use the model made for {fit_for}. It gets refit once the {last} season is in.')
+    entries, basis = [], basis_of(model, coef, experts, unpublished)
     for r in sorted(rows, key=lambda r: r['adp']):
         e = board_entry(r, model, coef)
         if r['inj']: e['inj'] = r['inj']
         entries.append(e)
-    write(path, dict(season=target, built=built, kind='upcoming', status='ready', adp_source='Sleeper PPR ADP (live)', notes=notes, experts=bool(experts),
+    write(path, dict(season=target, built=built, kind='upcoming', status='ready', adp_source='Sleeper PPR ADP (live)', notes=notes, basis=basis,
                      players=entries, kdst=kdst(target)))
-    update_history(target, entries, built)
+    update_history(target, entries, built, basis)
     return True
 
 def main():

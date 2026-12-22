@@ -14,8 +14,8 @@ import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engi
 import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=631f638c';
 import { pollEspnDraft } from '../adapters/espn.js?v=02822161';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=dba4d14f';
-import { rankBoard, draftLists, isSuperflex } from '../engines/preseason.js?v=c4249506';
-import { LIST_BADGE } from './preseason.js?v=9fcb51fe';
+import { rankBoard, draftLists, fitFor, isSuperflex } from '../engines/preseason.js?v=cc5065c4';
+import { LIST_BADGE } from './preseason.js?v=d5babb59';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -35,7 +35,7 @@ async function tabOrders(seasons, settings) {
     const [index, model] = await Promise.all([get('./data/preseason/index.json'), get('./data/preseason_model.json')]);
     for (const s of seasons) {
       if (!(index.boards || []).some(b => b.season === s && b.status === 'ready' && b.players > 0)) continue;
-      const b = await get(`./data/preseason/${s}.json`), curves = model.curves[String(s)] || model.curves[Object.keys(model.curves).sort().pop()];
+      const b = await get(`./data/preseason/${s}.json`), curves = fitFor(model.curves, s);
       const ranked = rankBoard(b.players, curves, settings), kd = (b.kdst || []).map(p => ({ ...p, price: p.adp, adjAdp: p.adp, spots: 0 }));
       out.set(s, { rows: [...ranked, ...kd].sort((x, y) => x.adjAdp - y.adjAdp), lists: draftLists(ranked, settings.numTeams) });
     }
@@ -210,6 +210,8 @@ export async function render(el) {
     const card = (t, ...c) => h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': t }, h('h3', { class: 'font-semibold' }, t), ...c);
     return h('div', { class: 'grid gap-4 lg:grid-cols-2' },
       card('Prices', h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Base: value over replacement turned into dollars (the top ${B.N} players; the rest of a $${fmt(B.totalBudget)} league budget after $${minBid} a roster spot, by value^${S.alpha.toFixed(2)}). Inflated: after keepers or picks so far. Max bid: the inflated price, capped at what you can legally bid. `, note),
+        // the badges were tested in snake drafts only: say they aren't about these dollars
+        ...(order ? [h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400', 'data-badge-note': '1' }, "Target, Avoid and Dart badges come from the Pre-Season tab: its calls against ADP, tested in snake drafts. They aren't part of these prices, which haven't been tested against real auctions.")] : []),
         h('div', { class: 'mt-2 flex flex-wrap items-center gap-3 text-sm' }, h('label', { class: 'flex items-center gap-2' }, 'Studs and duds', alpha, h('span', { class: 'tabular-nums' }, S.alpha.toFixed(2))), L2 ? null : spread),
         h('div', { class: 'overflow-x-auto' }, priceT)),
       h('div', { class: 'space-y-4' },

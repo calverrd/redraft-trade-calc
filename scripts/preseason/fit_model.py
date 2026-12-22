@@ -79,6 +79,31 @@ def grade_lists(t, key, coef):
     out['dart'] = [sum(r['starter'] for r in mine), len(mine), sum(r['starter'] for r in by_adp), g(mine)[0]]
     return out
 
+def usable(rows):
+    """The rows fitted and graded: the top 200, without players known to be out in Week 1 (a drafter would know)."""
+    return [r for r in rows if r['adp'] <= MAXADP and not r['out']]
+
+def past_odds(ok, s):
+    """The odds fits a board for season s could have had: from the seasons before it, each called without itself."""
+    past = [dict(r) for r in ok if r['season'] < s]
+    set_calls(past, sorted({r['season'] for r in past}), lambda y: [r for r in past if r['season'] != y], 'inner')
+    return fit_odds(past, 'inner')
+
+def peek_check(rows, totals, s):
+    """Proof that season s's part of the record saw no result it shouldn't: with every result from s on replaced by noise,
+    its calls, odds fits, draft orders, waiver levels and expected points come out the same to the last digit. Stops the
+    refit if they don't."""
+    def made(rows, totals):
+        ok = usable(rows); set_calls(ok, [s], lambda y: [r for r in ok if r['season'] < y], 'earlier')
+        sims = [simulate.orders_for(rows, totals, s, lg, lambda r: r['earlier'] if r['adp'] <= MAXADP and not r['out'] else 0.0)[1:] for lg in simulate.LEAGUES.values()]
+        return [r['earlier'] for r in ok if r['season'] == s], past_odds(ok, s), [(o, lv, {p: list(v) for p, v in g.items()}) for o, lv, g in sims]
+    rng = random.Random(s); x = lambda: rng.uniform(0, 40)
+    noise = lambda r: dict(r, starter=rng.random() < .5, wk={w: (x(), x()) for w in range(1, WEEKS + 1)}, **{k: x() - 20 for k in ('vs_price_ppr', 'vs_price_half', 'spot_ppr', 'spot_half')})
+    wrecked = [noise(r) if r['season'] >= s else dict(r) for r in rows]
+    wrecked_totals = {y: {g: dict(t, g=9, wk={1: (x(), x())}) for g, t in v.items()} if y >= s else v for y, v in totals.items()}
+    if made([dict(r) for r in rows], totals) != made(wrecked, wrecked_totals):
+        raise SystemExit(f'{s}: its own results, or later ones, reach its calls, odds or draft orders')
+
 def swap_groups(rows):
     """Players of one season, position and draft range: the ones who trade places in the luck checks."""
     g = defaultdict(list)
@@ -113,9 +138,10 @@ def main():
     a = ap.parse_args()
     rows, totals = history.build(a.raw, a.stats_dir, a.cache)
     mark_starters(rows)
-    # players known to be out in Week 1 are left out of the fitting and the grading (a drafter would know)
-    ok = [r for r in rows if r['adp'] <= MAXADP and not r['out']]; fitted = [r for r in ok if r['season'] <= LAST_FIT]
+    ok = usable(rows); fitted = [r for r in ok if r['season'] <= LAST_FIT]
     seasons = range(FIRST, LAST_FIT + 1); recent = range(RECORD_FROM, LAST_FIT + 1)
+    for s in [*recent, TEST]: peek_check(rows, totals, s)
+    print('no peeking: results from each record season on replaced by noise, nothing it uses moved')
 
     set_calls(ok, seasons, lambda y: [r for r in fitted if r['season'] != y], 'left_out')
     set_calls(ok, recent, lambda y: [r for r in fitted if r['season'] < y], 'earlier')
@@ -145,15 +171,13 @@ def main():
         odds_check[k] = [[round(100 * float(p[m].mean())), round(100 * float(g[m].mean())), int(m.sum())] for m in ((p >= lo) & (p <= hi) for lo, hi in zip(q[:-1], q[1:]))]
         print('odds', k, 'said -> happened', odds_check[k])
     everyone = fitted + test
-    # 2027's odds use 2026 too (its calls came from a model that hadn't seen it)
+    # 2027's odds use 2026's results too: a past season by then, and its calls came from a model that hadn't seen it
     coef['2027'] = fit_odds(everyone, 'left_out')
 
     # the track record: every season from RECORD_FROM called from earlier seasons only, then the lists and drafts it would have given
     record = []; at_random = {name: [] for name in simulate.LEAGUES}
     for s in [*recent, TEST]:
-        past = [dict(r) for r in fitted if r['season'] < s]
-        set_calls(past, sorted({r['season'] for r in past}), lambda y: [r for r in past if r['season'] != y], 'inner')
-        e = dict(season=s, **grade_lists([r for r in ok if r['season'] == s], 'earlier', fit_odds(past, 'inner')))
+        e = dict(season=s, **grade_lists([r for r in ok if r['season'] == s], 'earlier', past_odds(ok, s)))
         e['drafts'] = {}
         for name, league in simulate.LEAGUES.items():
             res = simulate.run_orders(rows, totals, s, league, lambda r: r.get('earlier', 0.0) if not r['out'] else 0.0)
@@ -169,7 +193,7 @@ def main():
         check['random_moves'][name] = dict(runs=RANDOM_ORDERS, average=round(float(m.mean()), 2), best=round(float(m.max()), 2), as_good=int((m >= real).sum()))
     print('random moves', check['random_moves'])
 
-    # draft plans, every season by a model that hadn't seen it
+    # draft plans, every season by a model that hadn't seen it (but had seen later ones: simulate.run_plans)
     plans = {}
     for name, league in simulate.LEAGUES.items():
         runs = [simulate.run_plans(rows, totals, s, league, lambda r: r.get('left_out', 0.0) if not r['out'] else 0.0) for s in [*seasons, TEST]]
@@ -195,7 +219,7 @@ def main():
         e = board_entry(r, models[str(TEST)], coef[str(TEST)], look=True)
         if r['out']: e.update(out=True, call=0.0, reasons=[])
         entries.append(e)
-    board = dict(season=TEST, built=built, kind='lookback', weeks=WEEKS, adp_source='Sleeper PPR ADP, frozen at kickoff', experts=True, players=entries, kdst=old.get('kdst', []))
+    board = dict(season=TEST, built=built, kind='lookback', weeks=WEEKS, adp_source='Sleeper PPR ADP, frozen at kickoff', players=entries, kdst=old.get('kdst', []))
     os.makedirs(os.path.dirname(look), exist_ok=True); json.dump(board, open(look, 'w'), separators=(',', ':'))
     print('wrote data/preseason_model.json and data/preseason/2026.json;', len(entries), 'players')
 

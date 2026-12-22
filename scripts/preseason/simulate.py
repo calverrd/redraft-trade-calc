@@ -101,16 +101,21 @@ def season_inputs(rows, totals, season, half, earlier):
         p = [v[half] for w, v in r['wk'].items() if w <= WEEKS]; r['_ppg'] = sum(p) / len(p) if len(p) >= 4 else None
     return (sorted((r for r in rows if r['season'] == season and r['adp'] < 400), key=lambda r: r['adp']), waiver_levels(totals, season, half), line(others, '_ppg'), others)
 
-def run_orders(rows, totals, season, league, call_of, **k):
-    """One season's drafts by: ADP, the old value order without a nudge, ADP moved by the calls (capped at a round).
-    Nothing here has seen the season or a later one."""
+def orders_for(rows, totals, season, league, call_of):
+    """What one season's simulated drafts go by: (its players, the orders, waiver levels, the points per game lineups expect
+    at each price). The orders: ADP, the old value order without a nudge, ADP moved by the calls (capped at a round).
+    Nothing here has seen the season or a later one; fit_model.peek_check proves that at every refit."""
     half = league['half']; te, levels, game, others = season_inputs(rows, totals, season, half, True); T = league['teams']
     price = line(others, 'spot_half' if half else 'spot_ppr')
     for r in others: r['_z'] = sum(v[half] for w, v in r['wk'].items() if w <= WEEKS) / WEEKS
     zero = line(others, '_z')
     for r in te: r['_v'] = max(0.0, zero[r['pos']][1] + zero[r['pos']][0] * math.log(r['adp']))
-    orders = [[-r['adp'] for r in te], value_order(te, league), [-moved_adp(price, r, call_of(r), T) for r in te]]
-    return play(season_file(te, orders, levels, game, half), league, **k)
+    return te, [[-r['adp'] for r in te], value_order(te, league), [-moved_adp(price, r, call_of(r), T) for r in te]], levels, game
+
+def run_orders(rows, totals, season, league, call_of, **k):
+    """One season's drafts by each of orders_for's orders, played with what the players really scored."""
+    te, orders, levels, game = orders_for(rows, totals, season, league, call_of)
+    return play(season_file(te, orders, levels, game, league['half']), league, **k)
 
 def run_random(rows, totals, season, league, calls, draws=80):
     """Points a week against straight ADP when the moves go to other players: one number per {row id: call} in calls."""
@@ -120,7 +125,9 @@ def run_random(rows, totals, season, league, calls, draws=80):
     return [v[0] - res[0][0] for v in res[1:]]
 
 def run_plans(rows, totals, season, league, call_of, **k):
-    """One season's drafts by the calls' order under each plan (curves from the other seasons)."""
+    """One season's drafts by the calls' order under each plan. The curves (and the calls given) come from all the other
+    seasons, later ones too, to have 15 seasons to compare plans on: a guide to plans, not a forecast test. From earlier
+    seasons only (2016-2026) the answer was the same (report)."""
     half = league['half']; te, levels, game, others = season_inputs(rows, totals, season, half, False)
     price = line(others, 'spot_half' if half else 'spot_ppr'); o = [-moved_adp(price, r, call_of(r), league['teams']) for r in te]
     return play(season_file(te, [o] * len(PLANS), levels, game, half, [m for _, _, m in PLANS]), league, **k)

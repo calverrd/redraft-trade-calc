@@ -91,6 +91,13 @@ export function draftLists(ranked, numTeams) {
   return out;
 }
 
+/** The fit a season's board uses (curves, fit_seasons in data/preseason_model.json): its own, else the newest before it,
+ *  never a later one, which would have seen its results. */
+export function fitFor(fits, season) {
+  const keys = Object.keys(fits).sort((a, b) => a - b);
+  return fits[keys.filter(k => Number(k) <= season).pop() ?? keys[0]];
+}
+
 /** The track record as totals over the seasons in record (data/preseason_model.json): for each list the average result vs
  *  price, seasons it came out right, and how many of its players beat their price; and how the board's order, and the
  *  value order it replaced (old), did against plain ADP in the league shape given. */
@@ -113,12 +120,16 @@ export function closestShape(names, settings) {
   return names.find(n => n.includes(flex >= 2 ? '3 flex' : '1 flex')) || names[0];
 }
 
-/** Week-to-week changes on a board. history: [{date: 'YYYY-MM-DD', p: {id: [adp, team, name, pos, call, start,
+/** Week-to-week changes on a board. history: [{date: 'YYYY-MM-DD', basis, p: {id: [adp, team, name, pos, call, start,
  *  superflex adp, out]}}], oldest first. Compared with the newest snapshot at least `days` days older than `today` (else
  *  the oldest one before today). Returns null until there is one. ADP moves count only for players drafted by pick
- *  `maxAdp` then or now, and only half a pick or more. With curves and settings, also who joined and left each draft
- *  list (joined / left: [{...player, list}]; null when that snapshot has no calls). */
-export function weeklyChanges(players, history, today, { days = 7, maxAdp = 200, top = 10, curves = null, settings = null } = {}) {
+ *  `maxAdp` then or now, and only half a pick or more.
+ *  With curves and settings, also who joined and left each draft list (joined / left; null when that snapshot has no
+ *  calls): [{...player, list, was, now (the lists he was and is on), from, price (his price then and now), callWas,
+ *  gone}]. Both sides are listed by today's curves and league settings, so only prices, calls and tags can make a change:
+ *  new curves or another league size never do. Calls can also all shift at once, when what they rest on changes
+ *  (build_preseason.basis_of: a refit, or a signal joining): shifted names those parts. */
+export function weeklyChanges(players, history, today, { days = 7, maxAdp = 200, top = 10, curves = null, settings = null, basis = null } = {}) {
   const t = Date.parse(today);
   const older = (history || []).filter(s => Date.parse(s.date) <= t - days * 864e5);
   const base = older.length ? older[older.length - 1] : (history || []).find(s => Date.parse(s.date) < t);
@@ -138,13 +149,15 @@ export function weeklyChanges(players, history, today, { days = 7, maxAdp = 200,
   const calls = Object.values(was).some(w => typeof w[4] === 'number' && typeof w[5] === 'number');
   if (curves && settings && calls) {
     const old = Object.entries(was).map(([id, [adp, team, name, pos, call, start, adp_sf, out]]) => ({ id, adp, team, name, pos, call: call || 0, start, beat: typeof start === 'number' ? 0 : undefined, adp_sf, inj: out ? 'out' : undefined }));
-    const N = settings.numTeams, A = draftLists(rankBoard(old, curves, settings), N), B = draftLists(rankBoard(players, curves, settings), N);
-    const wasOn = id => old.find(p => p.id === id);
-    joined = [...B].filter(([id, k]) => A.get(id) !== k).map(([id, list]) => ({ ...now.get(id), list, from: wasOn(id)?.adp ?? null })).sort((a, b) => a.adp - b.adp);
-    left = [...A].filter(([id, k]) => B.get(id) !== k).map(([id, list]) => ({ ...(now.get(id) || wasOn(id)), list, from: wasOn(id).adp, gone: !now.has(id) })).sort((a, b) => a.adp - b.adp);
+    const N = settings.numTeams, before = rankBoard(old, curves, settings), after = rankBoard(players, curves, settings), A = draftLists(before, N), B = draftLists(after, N);
+    const rowWas = new Map(before.map(r => [r.id, r])), rowNow = new Map(after.map(r => [r.id, r]));
+    const moved = lists => [...lists].filter(([id]) => A.get(id) !== B.get(id)).map(([id, list]) => ({ ...(rowNow.get(id) || rowWas.get(id)), list, was: A.get(id) || null, now: B.get(id) || null,
+      from: rowWas.get(id)?.price ?? null, callWas: rowWas.get(id)?.call ?? null, gone: !rowNow.has(id) })).sort((a, b) => a.price - b.price);
+    joined = moved(B); left = moved(A);
   }
+  const shifted = basis && base.basis ? Object.keys(basis).filter(k => basis[k] !== base.basis[k]) : [];
   return {
-    since: base.date, added, removed, teams, joined, left,
+    since: base.date, added, removed, teams, joined, left, shifted,
     risers: moves.filter(m => m.picks > 0).sort((a, b) => b.picks - a.picks).slice(0, top),
     fallers: moves.filter(m => m.picks < 0).sort((a, b) => a.picks - b.picks).slice(0, top),
   };
