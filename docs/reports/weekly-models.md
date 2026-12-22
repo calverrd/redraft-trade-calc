@@ -1,6 +1,7 @@
 # Change report: the dynasty site's Dec 22 models here too (Dec 22, 2026)
 
-Status: built and tested on branch `weekly-models-dec22`; **not pushed** (waiting for the review pass and the owner's OK).
+Status: **live since Dec 22** (8bf76d1; its data from ee051ad), pushed on the owner's word before a review pass. Gemini confirmed the dynasty side the same day, and with it the files copied from there. Still to be confirmed: this site's own
+code (`engines/vorp.js`, `engines/mispricing.js`, `scripts/build_usage.py`, `build-data.yml`, the few lines of `stats.html` that differ).
 
 **Owner's ask (Dec 22):** this site has the same projections, Schedule Edge, Role Forecast and usage score as the dynasty site, so carry the new models over and have both sites use the same thing.
 
