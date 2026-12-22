@@ -17,7 +17,7 @@ Raw box-score stats only: fantasy points are scored in the browser with each lea
 scoring_settings, so per-game bonuses (100-yard games, 50+ yard TDs) are counted from these rows.
 
 Past seasons are final once every regular-season game is played; a final season's file is never rewritten
-unless --rebuild is given. Each file is checked before it is written (rows present, no more than a 15% drop
+unless --rebuild is given or it still lacks its route counts (this site, see waits_for_routes). Each file is checked before it is written (rows present, no more than a 15% drop
 in players vs the file it replaces); a failed check leaves the old file in place and exits 1.
 
 Route counts ("routes (on-field dropbacks)") = dropbacks the player was on the field for, from nflverse
@@ -513,13 +513,21 @@ def check(y, new, old):
     return None
 
 
+ROUTES_FROM = 2016   # the first season nflverse has route counts for
+def waits_for_routes(old, y):
+    """(Dec 22, 2026, this site) Route counts come out weeks after a season ends. A finished season without them is built
+    again every day until it has them; frozen in January, it would never give next season's Pre-Season board last
+    season's first downs per route."""
+    return y >= ROUTES_FROM and "rt" in (old.get("missing") or [])
+
+
 problems, index = [], []
 # (Dec 12) newest first, so the current season (what Tuesday's Weekly Report reads) is built before any older season
 # that's missing (1999-2015 are built once, on the first run after they were added); and a season that throws is
 # recorded as a problem and skipped, never stopping the seasons after it
 for y in sorted(FINAL, reverse=True):
     old = old_file(y)
-    if old and old.get("final") and not REBUILD:
+    if old and old.get("final") and not REBUILD and not waits_for_routes(old, y):
         index.append({"season": y, "final": True, "built": old.get("built"), "weeks": old.get("weeks")})
         continue
     print(f"building {y}…")

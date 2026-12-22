@@ -177,6 +177,21 @@ for (const width of [1280, 390]) {
   ok(/^2 kept off the board/.test(summ) && parts.reduce((a, b) => a + b, 0) === 2 && /1 K\b/.test(summ), `${width}: kept count before Round 1 adds up, kicker included`, summ);
   await page.check('[data-hide-kept]');
   ok(await page.locator(`tr[data-player="${real.id}"]`).count() === 0, `${width}: hide kept players`);
+  // the prices' date is on the page; a board three days old before kickoff says the daily update is failing
+  ok(/draft board · .* · prices from [A-Z][a-z]{2} \d+/.test(await page.evaluate(first => { document.querySelector(`[data-season="${first}"]`).click(); return new Promise(r => setTimeout(() => r(document.querySelector('#view').textContent), 400)); }, first)) && await page.locator('[data-stale]').count() === 0, `${width}: says when the prices are from; fresh ones raise no alarm`);
+  await page.route(`**/data/preseason/${first}.json*`, async route => { const r = await route.fetch(), b = await r.json(); b.built = new Date(Date.now() - 5 * 864e5).toISOString(); return route.fulfill({ response: r, body: JSON.stringify(b) }); });
+  await page.reload(); await page.waitForSelector('[data-board]');
+  ok(Date.now() > Date.UTC(first, 8, 5) || (await page.locator('[data-stale]').count() === 1 && /something is wrong with the daily update/.test(await page.textContent('[data-stale]'))), `${width}: old prices raise an alarm`);
+  await page.unroute(`**/data/preseason/${first}.json*`);
+  // draft season: once the league itself is on this board's season, the keepers in its own draft are marked, not our plan
+  const next = JSON.parse(fs.readFileSync(path.join(ROOT, `data/preseason/${first}.json`), 'utf8')).players.find(p => p.adp > 20 && p.adp < 40);
+  await page.evaluate(([next, first]) => {
+    const s = JSON.parse(localStorage.getItem('rtc_league_state')), st = s.state || s, k = st.draft.picks.find(p => p.isKeeper); st.season = first; st.draft.status = 'pre_draft';
+    k.playerId = next.id; st.players[next.id] = { name: next.name, pos: next.pos, nflTeam: next.team, ids: { sleeper: next.id, espn: null, fantasycalc: null, gsis: null } }; localStorage.setItem('rtc_league_state', JSON.stringify(s));
+  }, [next, first]);
+  await page.reload(); await page.waitForSelector('[data-board]'); if (await page.getAttribute(`[data-season="${first}"]`, 'aria-pressed') !== 'true') { await page.click(`[data-season="${first}"]`); await page.waitForSelector('[data-changes]'); }
+  const sum27 = await page.textContent('[data-kept-summary]');
+  ok(/^2 keepers off the board/.test(sum27) && await page.locator(`tr[data-player="${next.id}"] [data-kept]`).count() === 1 && await page.locator('tr[data-player] [data-kept]').count() === 1, `${width}: ${first} board, league on ${first}: its real keepers are marked, not the planned ones`, sum27);
   ok(errors.length === 0, `${width}: no page errors`, errors.slice(0, 3).join(' | '));
   await ctx.close();
 }

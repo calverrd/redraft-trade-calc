@@ -165,6 +165,12 @@ finally:
     bp.ROOT, bp.adp_for = root, adp_for
     shutil.rmtree(tmp)
 
+# seasons in the league: from his rookie year, whenever Sleeper moves its own count on
+P27 = {'metadata': {'rookie_year': '2024'}, 'years_exp': 2}
+ok(bp.years_in(P27, 2027, 2026) == 3 and bp.years_in(P27, 2027, 2027) == 3 and bp.years_in(dict(P27, years_exp=3), 2027, 2026) == 3, "years in the league don't jump when Sleeper's season or its count moves on")
+ok(bp.years_in({'metadata': {'rookie_year': '2027'}, 'years_exp': 0}, 2027, 2026) == 0 and bp.years_in({'years_exp': 2}, 2027, 2026) == 3 and bp.years_in({'metadata': None, 'years_exp': None}, 2027, 2027) == 0, 'a rookie, and no rookie year given: its count, as of its season')
+ok('join in June' in bp.expert_note('2027-03-01T00:00:00Z') and "couldn't be read" in bp.expert_note('2027-08-15T00:00:00Z'), 'no expert ranks: too early in March, a problem worth naming in August')
+
 # weekly snapshots for the changes tracker
 E = lambda adp, **k: [dict(id='1', adp=adp, team='KC', name='A', pos='WR', **k)]
 h1 = bp.add_snapshot([], '2027-03-02', E(10))                 # a Tuesday
@@ -215,7 +221,7 @@ try:
     ok(any('experts rank him' in x for p in b['players'] for x in p['reasons']) and any('new team' in x for x in b['players'][87]['reasons']), 'expert ranks and a new team show as reasons')
     bp.build_board(2099, '2099-08-20T00:00:00Z', dict(season='2099', season_type='pre'), mdl, [])
     b = json.load(open(os.path.join(tmp, 'data/preseason/2099.json')))
-    ok([p['id'] for p in b['players'] if p.get('inj')] == ['s5'] and not b['basis']['experts'] and any('Expert ranks' in n for n in b['notes']), 'August: a player on IR is tagged; without expert ranks the board still builds and says so')
+    ok([p['id'] for p in b['players'] if p.get('inj')] == ['s5'] and not b['basis']['experts'] and any("FantasyPros' draft rankings couldn't be read" in n for n in b['notes']), 'August: a player on IR is tagged; without expert ranks the board still builds and says so')
 finally:
     bp.ROOT, bp.adp_for, bp.get_json, bp.kdst = keep
     shutil.rmtree(tmp)

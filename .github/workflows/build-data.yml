@@ -40,6 +40,11 @@ jobs:
           pip install -q pandas
           SEASON=$(python3 -c "from datetime import date; d = date.today(); print(d.year if d.month >= 8 else d.year - 1)")
           FETCH_FIRST=$SEASON python3 scripts/fetch_nflverse.py /tmp/nflverse_raw
+          # August to Week 1: the new season has no games, so there is nothing to build and last season's files stay up.
+          # Skipped quietly, so a red run in draft season means something really failed (the Pre-Season board above all)
+          if [ ! -s /tmp/nflverse_raw/stats_player_week_$SEASON.csv ]; then
+            echo "NO_GAMES_YET=1" >> "$GITHUB_ENV"; echo "::notice::the $SEASON season hasn't started: keeping last season's stats"; exit 0
+          fi
           # start from the last build, so its checks compare with it and keep it if today's is broken
           mkdir -p /tmp/stats && cp data/stats/* /tmp/stats/ 2>/dev/null || true
           err=0
@@ -53,7 +58,7 @@ jobs:
         # keeps the editions there. --stale-ok: the dynasty site holds an edition back while its rookie odds lag; this
         # site has no rookie odds, so there is nothing to wait for
         id: report
-        if: success() || failure()
+        if: (success() || failure()) && env.NO_GAMES_YET != '1'
         run: |
           SEASON=$(python3 -c "from datetime import date; d = date.today(); print(d.year if d.month >= 8 else d.year - 1)")
           mkdir -p /tmp/rroot/data/stats /tmp/rroot/data/reports data/reports
@@ -73,7 +78,7 @@ jobs:
           cp /tmp/rroot/data/reports/* data/reports/
       - name: Kicker and defense projections (scripts/build_kdst.py, the dynasty calculator's Schedule Edge model)
         # needs the season stats file from the step above; a failed build keeps yesterday's kdst.json
-        if: success() || failure()
+        if: (success() || failure()) && env.NO_GAMES_YET != '1'
         run: |
           SEASON=$(python3 -c "from datetime import date; d = date.today(); print(d.year if d.month >= 8 else d.year - 1)")
           python3 scripts/build_kdst.py /tmp/nflverse_raw /tmp/stats/$SEASON.json data/kdst.json data/players.json
@@ -90,9 +95,9 @@ jobs:
           python3 scripts/proj/build_lines.py /tmp/nflverse_raw /tmp/projout/lines.json && cp /tmp/projout/lines.json data/lines.json || err=1
           exit $err
       - name: Pre-Season board
-        # next season's board once Sleeper has ADP for it (until then a "waiting" file); a failure keeps yesterday's
+        # next season's board once Sleeper has ADP for it (until then a "waiting" file); a failure keeps yesterday's, turns
+        # the run red (GitHub then emails the owner), and after three days the page says its prices are old
         if: success() || failure()
-        continue-on-error: true
         run: python3 scripts/preseason/build_preseason.py
       - name: Commit
         # also after a partial failure: the builder writes each file only if its own download passed, so whatever

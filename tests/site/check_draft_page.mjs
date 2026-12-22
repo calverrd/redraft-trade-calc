@@ -201,6 +201,29 @@ for (const width of [1280, 390]) {
   await ctx.close();
 }
 
+// next season's draft plan in a snake keeper league: the Pre-Season tab's order for that season, the date of its prices, and an
+// alarm when the daily update has stopped (before kickoff)
+{
+  shown = 4; status = 'complete'; let old = false;
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.route('**/*', async route => {
+    const u = new URL(route.request().url());
+    if (old && u.hostname === '127.0.0.1' && /\/data\/preseason\/20\d\d\.json$/.test(u.pathname)) { const r = await route.fetch(), b = await r.json(); b.built = new Date(Date.now() - 5 * 864e5).toISOString(); return route.fulfill({ response: r, body: JSON.stringify(b) }); }
+    if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
+    if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''), b = p === dPath ? draftBody() : p === pPath ? picksBody() : body[p]; return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' }); }
+    return route.abort();
+  });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}#league`); await page.fill('#f-league', L); await page.click('form button[type=submit]'); await page.waitForSelector('#view h3:text-is("League synced")');
+  const season = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('rtc_league_state')); return (s.state || s).season; }) + 1, file = path.join(ROOT, `data/preseason/${season}.json`);
+  const open = async () => { await page.goto(`${BASE}#chart`); await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-draft-status]'); await page.click('[data-dview="plan"]'); await page.waitForSelector('[data-best]'); };
+  if (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).status === 'ready' && Date.now() < Date.UTC(season, 8, 5)) {
+    await open(); ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab' && /Prices from [A-Z][a-z]{2} \d+\./.test(await page.textContent('[data-best-note]')) && await page.locator('[data-stale]').count() === 0, 'next draft: in the Pre-Season order, with the date of its prices', await page.textContent('[data-best-note]'));
+    old = true; await open(); ok(/something is wrong with the daily update/.test(await page.textContent('[data-stale]')), 'next draft: old prices raise an alarm before you pick');
+  }
+  await ctx.close();
+}
+
 // an auction keeper league: the badges sit next to dollar prices, so the page has to say what they are and that the prices are untested
 {
   const ab = F.sleeperBodies(), dk = Object.keys(ab).find(k => /^\/draft\/[^/]+$/.test(k)), lk = `/league/${L}/drafts`;

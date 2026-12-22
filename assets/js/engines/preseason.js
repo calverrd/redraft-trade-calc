@@ -77,6 +77,19 @@ export function tiers(list, depth = list.length, key = 'ppw') {
 export const LIST_SHARE = 0.2;                         // the backtest's: 15% and 25% did about as well
 export const TARGET_ROUNDS = 10, DART_FROM_ROUND = 11;
 export const DARTS = { QB: 3, RB: 5, WR: 5, TE: 3 };   // in a 12-team league, as backtested; scaled to the league
+/** The season's first game: the Thursday after Labor Day (right for every season 2020-2026). */
+export function kickoff(season) {
+  const d = new Date(Date.UTC(season, 8, 1)); d.setUTCDate(1 + (8 - d.getUTCDay()) % 7 + 3); return d;
+}
+
+/** When an upcoming board's prices are from, and whether that's too long ago to draft from: it's rebuilt every morning
+ *  until kickoff (then it stays as it was), so before that more than STALE_DAYS old means the daily update is failing. */
+export const STALE_DAYS = 3;   // judgement: one missed morning happens, three in a row is a problem
+export function priceAge(built, season, today = new Date()) {
+  const t = Date.parse(built); if (!Number.isFinite(t)) return { date: 'an unknown date', stale: true };
+  return { date: new Date(t).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }), stale: today - t > STALE_DAYS * 864e5 && today < kickoff(season) };
+}
+
 /** Can he be on a list: a call and odds (the top 200), and not known to be out. */
 export const canList = r => !r.inj && !r.out && typeof r.beat === 'number';
 const lateByPos = (ranked, numTeams, sort) => QB_TE.flatMap(pos => ranked.filter(r => canList(r) && r.pos === pos && Math.ceil(r.price / numTeams) >= DART_FROM_ROUND)

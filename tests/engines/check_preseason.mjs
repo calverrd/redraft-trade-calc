@@ -1,6 +1,6 @@
 // Pre-Season board engine and data files, offline: node tests/engines/check_preseason.mjs
 import fs from 'node:fs';
-import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, dartsByAdp, canList, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
+import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, dartsByAdp, canList, kickoff, priceAge, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 
 let pass = 0; const fails = [];
@@ -109,6 +109,12 @@ ok(draftLists([], 12).size === 0, 'empty board: no lists');
   const st = p => B26.players.filter(r => r.pos === p && r.starter).length;
   ok(st('QB') <= 12 && st('RB') <= 24 && st('WR') <= 30 && st('TE') <= 12 && st('RB') >= 20 && B26.players.filter(r => r.starter).every(r => r.gp >= 1), 'weekly starters: at most a league\'s worth, and nobody who never played', QB_TE.map(st).join());
   ok([...L.keys()].every(id => canList(R.find(r => r.id === id))) && !B26.players.some(p => p.out && L.has(p.id)), 'nobody known to be out in Week 1 is flagged'); }
+
+// ---------- how old the prices are ----------
+ok(Object.entries({ 2020: '09-10', 2021: '09-09', 2022: '09-08', 2023: '09-07', 2024: '09-05', 2025: '09-04', 2026: '09-10', 2027: '09-09' }).every(([y, d]) => kickoff(Number(y)).toISOString().slice(0, 10) === `${y}-${d}`), 'kickoff: the Thursday after Labor Day');
+{ const at = d => priceAge('2027-08-20T10:00:00Z', 2027, new Date(d));
+  ok(at('2027-08-22T12:00:00Z').date === 'Aug 20' && !at('2027-08-22T12:00:00Z').stale && at('2027-08-24T12:00:00Z').stale, 'prices over three days old before the season: the daily update is failing');
+  ok(!priceAge('2027-09-09T10:00:00Z', 2027, new Date('2027-11-01T12:00:00Z')).stale && priceAge(undefined, 2027, new Date('2027-08-01')).stale, 'after kickoff the board stays as it was: no warning; no date at all: a warning'); }
 
 // ---------- league shape for the simulations ----------
 ok(closestShape(shapes, S).includes('1 flex') && closestShape(shapes, { starterSlots: [{ slot: 'FLEX', count: 3, eligible: ['RB', 'WR', 'TE'] }] }).includes('3 flex'), 'the closer simulated league by flex spots');

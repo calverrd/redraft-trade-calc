@@ -119,6 +119,33 @@ Each plan was added to this order and compared with simply taking the best playe
 
 To have 15 seasons to compare on, each one here was called from all the others, later ones too. The page says so. From earlier seasons only (2016-2026) the answer is the same: hero RB +0.1 (12-team) / -0.8 (10-team), RB in rounds 1 and 2 -1.3 / -0.7, zero RB -2.4 / -2.2, three straight receivers -3.0 / -3.0. The best of the 22 was a tight end in round 3 in the 10-team shape: +0.9 a week with a standard error of 0.5, about what the best of 22 tries gives by luck.
 
+## From now to the 2027 draft
+
+Nothing has to be done by hand for the 2027 board. The daily build does this:
+
+| When | What changes |
+| --- | --- |
+| Every morning | Sleeper's prices and teams. The page shows the date of its prices |
+| January | Weeks 16-18 join last season's stats |
+| When nflverse publishes the season's route counts (weeks after it ends) | First downs per route joins the calls |
+| June | FantasyPros' expert ranks join the calls |
+| August 1 | Injury tags: a player on IR, PUP or suspended goes on no list |
+| Once the league itself is on 2027 (sync it again) | The keepers placed in its draft are marked, instead of the Keepers tab's plan |
+| Kickoff | The board stops changing |
+
+When the route counts or expert ranks join, every call moves at once; the changes tracker says so.
+
+If the update fails, the run turns red (GitHub emails the owner unless he turned that off), and before kickoff the page itself says so once its prices are more than three days old.
+
+**By hand, once a year:** after Week 15, refit with `fit_model.py` for the season after next (2028's board, after Week 15 of 2027). Until then a new board uses the last model and says so.
+
+Four things would have gone wrong on the way and are fixed (Dec 22):
+
+- `build_stats.py` froze a season's file the day its last game was played, weeks before its route counts exist, so first downs per route would never have reached the 2027 board. A finished season is now built again each day until it has them. Checked with this season's real files, played out to the end.
+- The tab kept marking the Keepers tab's plan after the league's real keepers were set.
+- Years in the league came from Sleeper's own count, which moves on at a date of its own in the offseason. They now come from the player's rookie year.
+- A failed board left the run green and the page silent. And from August to Week 1 every run would have been red anyway, because the new season has no stats yet; those steps now wait quietly.
+
 ## Limits
 
 - **One draft is mostly luck.** Two points a week moved the chance of finishing first from 12% to 18% in the 12-team shape. It doesn't decide a season.
@@ -161,8 +188,9 @@ Every number the page gives about how the calls did is read from `data/preseason
 
 ## Tests
 
-- `tests/preseason/test_preseason.py` (82): season totals, every signal's rules, ranges, results with missed weeks, the fit recovering planted effects by position and range, the luck checks (planted effects beat every shuffle, empty calls don't), the peeking check (passes on honest code, catches four planted leaks), odds, reasons, expert ranks, weekly snapshots, and two whole daily builds on made-up answers (June and August).
-- `tests/engines/check_preseason.mjs` (110): the data files, the page's claims against them, the order, superflex, tiers, lists, track-record totals, who joined or left a list and why, and that new curves, league size or format alone never look like a change.
-- `tests/site/check_preseason_page.mjs` (194): the page on a desktop and a phone (every table column has to fit), the look-back naming exactly the players the lists flag, with no league and with a keeper league.
-- `tests/site/check_draft_page.mjs` (54): the draft board in the tab's order, the fallback when the Pre-Season files can't be read, and an auction league's prices with the note about the badges.
+- `tests/preseason/test_preseason.py` (85): season totals, every signal's rules, ranges, results with missed weeks, the fit recovering planted effects by position and range, the luck checks (planted effects beat every shuffle, empty calls don't), the peeking check (passes on honest code, catches four planted leaks), odds, reasons, expert ranks, weekly snapshots, and two whole daily builds on made-up answers (June and August).
+- `tests/engines/check_preseason.mjs` (113): the data files, the page's claims against them, the order, superflex, tiers, lists, track-record totals, who joined or left a list and why, and that new curves, league size or format alone never look like a change.
+- `tests/site/check_preseason_page.mjs` (200): the page on a desktop and a phone (every table column has to fit), the look-back naming exactly the players the lists flag, with no league and with a keeper league.
+- `tests/proj/test_build_stats.py`: a finished season is built again until it has its route counts.
+- `tests/site/check_draft_page.mjs` (56): the draft board in the tab's order, the fallback when the Pre-Season files can't be read, and an auction league's prices with the note about the badges.
 - Checked by hand: games missed and target share against the 2026 game logs for five players; and every player's team at kickoff against his first game, 2012-2026, since the new-team signal would leak if older files held a later team (2 of 2,571 differ, both players who really changed teams after kickoff rosters).

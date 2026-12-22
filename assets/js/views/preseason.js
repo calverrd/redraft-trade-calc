@@ -8,7 +8,7 @@ import { h, ACC, POS_TEXT } from './dom.js?v=87b39916';
 import { getModel, fmt } from '../model.js?v=dca0dd0a';
 import { marketFormat } from '../engines/trade.js?v=ae660fd7';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, dartsByAdp, canList, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=f97d487f';
+import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, dartsByAdp, canList, priceAge, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=d7f4e01c';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=dba4d14f';
 
 const MODEL_URL = './data/preseason_model.json';
@@ -51,21 +51,19 @@ export async function render(el) {
   const body = h('div', { class: 'space-y-4' });
   el.append(body);
 
-  // keepers: the 2026 look-back marks this league's actual 2026 keepers; next season's board marks the Keepers tab's
-  // picks (its rules and locks), for keeper leagues
+  // keepers, for keeper leagues: the ones placed in the league's own draft for this board's season (the 2026 look-back,
+  // and next season's board once the league has moved on to it), else the Keepers tab's picks (its rules and locks)
   function keptFor(board) {
-    if (!state || state.mode !== 'keeper') return new Map();
     const out = new Map();
-    if (board.kind === 'lookback') {
-      if (state.season === board.season) for (const p of state.draft.picks) if (p.isKeeper) out.set(p.playerId, p.teamId);
-      return out;
-    }
+    if (!state || state.mode !== 'keeper') return { kept: out, planned: false };
+    if (state.season === board.season) for (const p of state.draft.picks) if (p.isKeeper) out.set(p.playerId, p.teamId);
+    if (out.size || board.kind === 'lookback') return { kept: out, planned: false };
     try {
       const ctx = buildKeeperCtx({ state, values, format: marketFormat(state.settings), names: id => pidx.player(id), rules: savedKeeperRules(state.leagueId), locks: savedKeeperLocks(state.leagueId) });
       const res = solve(ctx);
       for (const pid of res.kept) out.set(pid, res.keeperTeam.get(pid));
     } catch { /* no keeper plan: nothing marked */ }
-    return out;
+    return { kept: out, planned: true };
   }
 
   async function loadHistory(season) {
@@ -88,7 +86,7 @@ export async function render(el) {
     const ranked = rankBoard(board.players, curves, settings);
     const lists = draftLists(ranked, N);
     const hist = !look && boards.find(b => b.season === board.season)?.history ? await loadHistory(board.season) : [];
-    const kept = keptFor(board);
+    const { kept, planned } = keptFor(board), age = priceAge(board.built, board.season);
     const posTier = new Map();   // each player's tier at his position
     for (const p of QB_TE) for (const [id, t] of tiers(ranked.filter(r => r.pos === p && (r.price <= POS_MAX_ADP || kept.has(r.id))), TIER_DEPTH[p])) posTier.set(id, t);
     const kids = [];
@@ -101,7 +99,8 @@ export async function render(el) {
     kids.push(h('div', { class: 'flex flex-wrap items-center gap-3' }, seasonBtns,
       h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, look
         ? `What this board would have said before the ${board.season} season, next to how each player did through Week ${board.weeks}.`
-        : `Your ${board.season} draft board · ${fmtLine}`)));
+        : `Your ${board.season} draft board · ${fmtLine} · prices from ${age.date}`)));
+    if (!look && age.stale) kids.push(h('p', { class: 'text-sm text-rose-700 dark:text-rose-300', role: 'alert', 'data-stale': '1' }, `These prices are from ${age.date}. They update every morning, so something is wrong with the daily update. Check Sleeper's ADP before you draft.`));
     if (board.notes?.length) kids.push(h('p', { class: 'text-xs text-amber-700 dark:text-amber-300', 'data-note': '1' }, board.notes.join(' ')));
     if (sf) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-sf-note': '1' }, 'Your league can start two quarterbacks, so this board goes by superflex ADP. Only six seasons of those prices exist, and the calls showed no clear gain over them, so lean on ADP more than usual.'));
 
@@ -138,7 +137,7 @@ export async function render(el) {
         byPos[pos] = (byPos[pos] || 0) + 1;
       }
       const order = [...QB_TE, 'K', 'DST', 'other'].filter(p => byPos[p]);
-      kids.push(h('p', { class: 'text-sm', 'data-kept-summary': '1' }, `${kept.size} ${look ? 'kept' : 'planned keepers'} off the board before Round 1: `,
+      kids.push(h('p', { class: 'text-sm', 'data-kept-summary': '1' }, `${kept.size} ${look ? 'kept' : planned ? 'planned keepers' : 'keepers'} off the board before Round 1: `,
         ...order.map((p, i) => h('span', { class: POS_CLS[p] || '' }, `${i ? ', ' : ''}${byPos[p]} ${p === 'other' ? 'other' : p}${byPos[p] > 1 && p !== 'other' ? 's' : ''}`)), '.'));
     }
 

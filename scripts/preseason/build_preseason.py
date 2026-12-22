@@ -17,7 +17,7 @@ and the board is built without anything new.
 import csv, hashlib, io, json, os, sys, urllib.request
 from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(__file__))
-from preseason import POS, norm, season_totals, board_entry, team_code, add_places, expert_ranks
+from preseason import POS, norm, season_totals, board_entry, team_code, add_places, expert_ranks, FP_FROM
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 MIN_ADP_PLAYERS = 150   # fewer drafted QB-TE than this = Sleeper's ADP for the season isn't up yet (judgement; 2020-2026 had 263-606)
@@ -121,6 +121,18 @@ def open_seasons(current, state):
     s_season, s_type = int(state.get('season') or current), state.get('season_type') or 'regular'
     return [s for s in sorted({current, current + 1}) if s > s_season or (s == s_season and s_type in ('pre', 'off'))]
 
+def years_in(player, target, state_season):
+    """Seasons in the league before `target`: from Sleeper's rookie year. Its years_exp moves on a date of its own in the
+    offseason, so it's only the fallback (counted as of Sleeper's current season)."""
+    ry = str((player.get('metadata') or {}).get('rookie_year') or '')
+    return max(0, target - int(ry)) if ry.isdigit() and int(ry) > 1990 else int(player.get('years_exp') or 0) + target - state_season
+
+def expert_note(built):
+    """Why the calls have no expert ranks: too early in the year, or (from FP_FROM on) FantasyPros' ranks weren't found."""
+    late = built[5:10] >= '%02d-%02d' % FP_FROM
+    return ("FantasyPros' draft rankings couldn't be read, so expert ranks aren't in the calls. They work without them, a little less well." if late
+            else "Expert ranks join in June, when FantasyPros' draft rankings are out. The calls work without them, a little less well.")
+
 INJURY_FROM = (8, 1)   # month, day: Sleeper's injury tags are last season's until camp, so they're read from August on
 OUT_TAGS = ('IR', 'PUP', 'Sus', 'NA', 'DNR')   # Sleeper's tags for a player likely to miss Week 1 (not 'Out': in August that can mean one preseason game)
 
@@ -150,8 +162,6 @@ def build_board(target, built, state, model_file, fp_hist=()):
         if isinstance(fl, list) and fl[gi]: gsis_of[k] = fl[gi]
     prev_raw = json.load(open(prev_path)); prev = season_totals(prev_raw)
     byname = {(norm(p['n']), p['pos']): g for g, p in prev_raw['players'].items()}
-    # Sleeper counts years in the league as of its current season; for next season's board, add the difference
-    shift = target - int(state.get('season') or target)
     # last season's route counts are published after the season (nflverse); until then first downs per route are unknown
     unpublished = not any(s.get('rt') for s in prev.values())
     experts = expert_ranks(target, list(fp_hist))
@@ -165,7 +175,7 @@ def build_board(target, built, state, model_file, fp_hist=()):
         b = i.get('birth_date'); sf = x['stats'].get('adp_2qb')
         rows.append(dict(id=sid, name=name, pos=pos, team=team_code(i.get('team')), adp=round(x['stats']['adp_ppr'], 1),
                          adp_sf=round(sf, 1) if sf and sf < 400 else None, season=target, prev=p if p and p['g'] >= 1 else None,
-                         yexp=int(i.get('years_exp') or 0) + shift, ecr=experts.get(sid), routes_unpublished=unpublished,
+                         yexp=years_in(i, target, int(state.get('season') or target)), ecr=experts.get(sid), routes_unpublished=unpublished,
                          age=target - int(b[:4]) - ((9, 1) < tuple(map(int, b[5:].split('-')))) if b else None,   # on September 1
                          inj=i.get('injury_status') if tags and i.get('injury_status') in OUT_TAGS else None))
     add_places(rows)
@@ -175,7 +185,7 @@ def build_board(target, built, state, model_file, fp_hist=()):
     if unpublished:
         notes.append(f'First downs per route for {last} come out after the season, so that signal isn\'t in the calls yet.')
     if not experts:
-        notes.append('Expert ranks join in June, when FantasyPros\' draft rankings are out. The calls work without them, a little less well.')
+        notes.append(expert_note(built))
     if int(fit_for) < target:
         notes.append(f'The calls still use the model made for {fit_for}. It gets refit once the {last} season is in.')
     entries, basis = [], basis_of(model, coef, experts, unpublished)
@@ -210,7 +220,7 @@ def main():
                            history=os.path.exists(os.path.join(ROOT, f'data/preseason/history/{s}.json'))))
     write(os.path.join(ROOT, 'data/preseason/index.json'), dict(built=built, boards=boards))
     print('boards:', boards)
-    if not ok: sys.exit(1)   # the workflow step is continue-on-error: the other data still commits, the run shows red
+    if not ok: sys.exit(1)   # the run shows red; the other data still commits (the workflow's last step runs either way)
 
 if __name__ == '__main__':
     main()

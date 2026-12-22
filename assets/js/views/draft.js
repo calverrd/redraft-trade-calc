@@ -14,8 +14,8 @@ import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engi
 import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=631f638c';
 import { pollEspnDraft } from '../adapters/espn.js?v=02822161';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=dba4d14f';
-import { rankBoard, draftLists, fitFor, isSuperflex } from '../engines/preseason.js?v=f97d487f';
-import { LIST_BADGE } from './preseason.js?v=7f33859d';
+import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=d7f4e01c';
+import { LIST_BADGE } from './preseason.js?v=5115b73a';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -37,7 +37,7 @@ async function tabOrders(seasons, settings) {
       if (!(index.boards || []).some(b => b.season === s && b.status === 'ready' && b.players > 0)) continue;
       const b = await get(`./data/preseason/${s}.json`), curves = fitFor(model.curves, s);
       const ranked = rankBoard(b.players, curves, settings), kd = (b.kdst || []).map(p => ({ ...p, price: p.adp, adjAdp: p.adp, spots: 0 }));
-      out.set(s, { rows: [...ranked, ...kd].sort((x, y) => x.adjAdp - y.adjAdp), lists: draftLists(ranked, settings.numTeams) });
+      out.set(s, { rows: [...ranked, ...kd].sort((x, y) => x.adjAdp - y.adjAdp), lists: draftLists(ranked, settings.numTeams), age: b.kind === 'upcoming' ? priceAge(b.built, s) : null });
     }
   } catch { /* no order from the tab: the market-value list still works */ }
   return out;
@@ -149,8 +149,9 @@ export async function render(el) {
     return h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': 'Best available' },
       h('h3', { class: 'font-semibold' }, 'Best available'),
       h('p', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-best-note': order ? 'tab' : 'market' }, order
-        ? `In the Pre-Season tab's order: ADP, with each player moved by his tested call (Move). ${isSuperflex(state.settings) ? "Superflex has only six seasons of prices to test on, and the calls showed no clear gain over ADP there." : 'On average over past seasons, taking the top player here outscored plain ADP, and no fixed plan (zero RB, early QB) did clearly better.'} Beats price / Flops: his odds. Need = a starting spot you haven't filled.`
+        ? `In the Pre-Season tab's order: ADP, with each player moved by his tested call (Move). ${isSuperflex(state.settings) ? "Superflex has only six seasons of prices to test on, and the calls showed no clear gain over ADP there." : 'On average over past seasons, taking the top player here outscored plain ADP, and no fixed plan (zero RB, early QB) did clearly better.'} Beats price / Flops: his odds. Need = a starting spot you haven't filled.${order.age ? ` Prices from ${order.age.date}.` : ''}`
         : "By market value over replacement: the Pre-Season tab has no board for this draft yet. Drop = how much is lost if you wait for the next one at his position. Need = a starting spot you haven't filled."),
+      ...(order?.age?.stale ? [h('p', { class: 'mt-1 text-sm text-rose-700 dark:text-rose-300', role: 'alert', 'data-stale': '1' }, `These prices are from ${order.age.date}. They update every morning, so something is wrong with the daily update. Check Sleeper's ADP before you pick.`)] : []),
       h('div', { class: 'mt-2 flex flex-wrap items-center gap-3' }, chips, h('label', { class: 'flex items-center gap-1 text-sm' }, need, 'Need only')),
       h('div', { class: 'overflow-x-auto' }, h('table', { class: 'mt-2 w-full text-sm', 'data-best': '1' },
         h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, ...(order ? ['#', 'Player', 'ADP', 'Move', 'Beats price', 'Flops', ''] : ['#', 'Player', 'Value', 'Over repl.', 'Drop', '']).map(t => h('th', { class: 'py-1 pr-2' }, t)))),
