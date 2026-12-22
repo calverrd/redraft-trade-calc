@@ -1,7 +1,7 @@
 # Change report: the dynasty site's Dec 22 models here too (Dec 22, 2026)
 
-Status: **live since Dec 22** (8bf76d1; its data from ee051ad), pushed on the owner's word before a review pass. Gemini confirmed the dynasty side the same day, and with it the files copied from there. Still to be confirmed: this site's own
-code (`engines/vorp.js`, `engines/mispricing.js`, `scripts/build_usage.py`, `build-data.yml`, the few lines of `stats.html` that differ).
+Status: **live since Dec 22** (8bf76d1; its data from ee051ad), pushed on the owner's word before a review pass. **Gemini confirmed it the same day, no blockers:** the files copied from the dynasty site with that site's review, and this
+site's own code (Stats, Cheat Sheet, Waivers, Buy & Sell, the daily job) from a file of its own. **Done.** Open for January: the injury tags below.
 
 **Owner's ask (Dec 22):** this site has the same projections, Schedule Edge, Role Forecast and usage score as the dynasty site, so carry the new models over and have both sites use the same thing.
 
@@ -42,6 +42,15 @@ market already knows. On 2021-2025, against the same stand-in for the market as 
 ## After it goes live
 
 Schedule Edge and the kicker formula change at once. The mix and the new Role Forecast wait for the next **Build data** run (daily at 3:17 am Central, or by hand); until then the pages show the old numbers, by design.
+
+## Checked after Gemini's answer (Dec 22)
+
+- **Cheat Sheet against the Stats page, every player on the live files, seven scorings:** 603 on both pages, the same number for all but two known groups, bar one rounding tie. About 135 whom Sleeper has under a point (its number
+  stands here), and **28 tagged Out or IR.** The Stats page shows those as 0; the Cheat Sheet lets a tag left over from last week's game count only from Thursday (`tagsFreshFrom`). Both rules are older than these models. Gemini's
+  answer named only the first group.
+- **The 0 is often wrong early in the week.** On the first Tuesday run of Weeks 14 and 15, 31 tagged players had 3+ points from Sleeper, and 22 of them played. Sleeper said 10.2 on average and they scored 5.7 (0 for those who
+  sat), so its full number is too high as well. A small count, looked at once, with no plan filed; January tests a rule for both sites.
+- **Old and new Role Forecasts can't mix in one file.** `build_stats.py` gives "rf" to every RB, WR and TE or to none, and today's file has all 440 with 4+ games on version 3.
 
 ## Where I'd look hardest for my own error
 
