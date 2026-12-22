@@ -1,7 +1,8 @@
 // Pre-Season board math (docs/reports/preseason-model.md). The order is the market's: Sleeper's preseason ADP, with
 // each player moved by his call (points a week above or below his price, from the backtested model in
 // scripts/preseason/), at most one round. In simulated drafts over eleven past seasons, each called from the seasons
-// before it, that order beat plain ADP by about two points a week. The order used before (value over a replacement
+// before it, that order beat plain ADP by about 1.5 points a week on average, but by nothing since 2020 (the seasons with
+// Sleeper's own prices): about even with ADP, maybe a little better. The lists it's built from hold up in both. The order used before (value over a replacement
 // starter) lost to plain ADP by four to five, in all but one of 22 season-and-league tests: it takes quarterbacks and
 // tight ends too early.
 
@@ -77,7 +78,7 @@ export function tiers(list, depth = list.length, key = 'ppw') {
 export const LIST_SHARE = 0.2;                         // the backtest's: 15% and 25% did about as well
 export const TARGET_ROUNDS = 10, DART_FROM_ROUND = 11;
 export const DARTS = { QB: 3, RB: 5, WR: 5, TE: 3 };   // in a 12-team league, as backtested; scaled to the league
-/** The season's first game: the Thursday after Labor Day (right for every season 2020-2026). */
+/** The season's first game: the Thursday after Labor Day (2012-2026: right but for 2012 and 2026, a day earlier). */
 export function kickoff(season) {
   const d = new Date(Date.UTC(season, 8, 1)); d.setUTCDate(1 + (8 - d.getUTCDay()) % 7 + 3); return d;
 }
@@ -114,20 +115,33 @@ export function fitFor(fits, season) {
   return fits[keys.filter(k => Number(k) <= season).pop() ?? keys[0]];
 }
 
+/** The record's prices are Sleeper's own, as on the board, from this season on; before it, FantasyPros' consensus ADP. */
+export const SLEEPER_FROM = 2020;
+
 /** The track record as totals over the seasons in record (data/preseason_model.json): for each list the average result vs
- *  price, seasons it came out right, and how many of its players beat their price; and how the board's order, and the
- *  value order it replaced (old), did against plain ADP in the league shape given. */
+ *  price, seasons it came out right, and how many of its players beat their price (typical: of everyone in the same
+ *  rounds); and how the board's order, and the value order it replaced (old), did against plain ADP in the league shape
+ *  given (se: standard error across seasons). */
 export function recordTotals(record, league) {
   const mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
   const list = (k, sign) => { const v = record.map(r => r[k]).filter(x => x && x[2]); return { avg: mean(v.map(x => x[0])), right: v.filter(x => x[0] * sign > 0).length, seasons: v.length, beat: v.reduce((a, x) => a + x[1], 0), n: v.reduce((a, x) => a + x[2], 0) }; };
+  const se = v => (v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - mean(v)) ** 2, 0) / (v.length - 1) / v.length) : 0);
   const d = record.map(r => r.drafts?.[league]).filter(Boolean), diff = d.map(x => x.board[0] - x.adp[0]), was = d.filter(x => x.old).map(x => x.old[0] - x.adp[0]);
   return {
     from: record[0]?.season, to: record[record.length - 1]?.season, seasons: record.length,
     target_early: list('target_early', 1), target_mid: list('target_mid', 1), avoid_early: list('avoid_early', -1), avoid_mid: list('avoid_mid', -1),
     dart: { starters: record.reduce((a, r) => a + r.dart[0], 0), n: record.reduce((a, r) => a + r.dart[1], 0), byAdp: record.reduce((a, r) => a + r.dart[2], 0) },
-    order: { diff: mean(diff), better: diff.filter(x => x > 0).length, seasons: diff.length, first: mean(d.map(x => x.board[2])), firstAdp: mean(d.map(x => x.adp[2])) },
+    typical: { beat: record.reduce((a, r) => a + (r.typical?.[0] || 0), 0), n: record.reduce((a, r) => a + (r.typical?.[1] || 0), 0) },
+    order: { diff: mean(diff), se: se(diff), better: diff.filter(x => x > 0).length, seasons: diff.length, first: mean(d.map(x => x.board[2])), firstAdp: mean(d.map(x => x.adp[2])) },
     old: { diff: mean(was), lost: was.filter(x => x < 0).length, seasons: was.length },
   };
+}
+
+/** The order's record in a few words. all, recent: recordTotals().order over the whole record and since SLEEPER_FROM.
+ *  "Better" takes two standard errors in both, "probably a little better" one in both (judgement). */
+export function orderVerdict(all, recent) {
+  const by = n => all.diff >= n * all.se && recent.diff >= n * recent.se && all.diff > 0;
+  return by(2) ? 'better than ADP' : by(1) ? 'probably a little better than ADP' : all.diff > 0 ? 'about even with ADP, maybe a little better' : 'no better than ADP';
 }
 
 /** The simulated league shape most like this one (the names in data/preseason_model.json): how many flex spots it starts. */

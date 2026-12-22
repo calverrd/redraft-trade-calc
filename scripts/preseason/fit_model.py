@@ -80,10 +80,11 @@ def grade_lists(t, key, coef):
     late = [r for r in t if r['adp'] > 120]; pick = lambda f: [r for p in POS for r in sorted((r for r in late if r['pos'] == p), key=f)[:DARTS[p]]]
     mine, by_adp = pick(lambda r: -odds(r['pos'], r['adp'], r[key], coef)['start']), pick(lambda r: r['adp'])
     out['dart'] = [sum(r['starter'] for r in mine), len(mine), sum(r['starter'] for r in by_adp), g(mine)[0]]
+    out['typical'] = g([r for r in t if r['adp'] <= POOLS[-1][2]])[1:]      # everyone in the same rounds (1-10): beat it, players
     return out
 
 def usable(rows):
-    """The rows fitted and graded: the top 200, without players known to be out in Week 1 (a drafter would know)."""
+    """The rows fitted and graded: the top 200, without players a drafter could see would miss Week 1 (history.py, out)."""
     return [r for r in rows if r['adp'] <= MAXADP and not r['out']]
 
 def past_odds(ok, s):
@@ -165,10 +166,10 @@ def main():
     test = [r for r in ok if r['season'] == TEST]
     check = dict(left_out=score(fitted, seasons, 'left_out'), earlier=score([r for r in fitted if r['season'] >= RECORD_FROM], recent, 'earlier'),
                  test={k: round(season_corr(test, 'left_out', f'vs_price_{k}'), 3) for k in ('ppr', 'half')})
-    x, y = np.array([r['left_out'] for r in fitted]), np.array([r['vs_price_ppr'] for r in fitted])
-    check['slope'] = round(float(np.polyfit(x, y, 1)[0]), 2)     # 1 = the calls are the right size
+    slope = lambda rs, res: round(float(np.polyfit([r['left_out'] for r in rs], [r[res] for r in rs], 1)[0]), 2)
+    check['slope'], check['slope_half'] = slope(fitted, 'vs_price_ppr'), slope(fitted, 'vs_price_half')     # 1 = the calls are the right size (they're in PPR points)
     check['luck'] = luck_check(fitted, check['earlier']['ppr']['mean']); print('luck check', check['luck'])
-    print('left out ', check['left_out']); print('earlier  ', check['earlier']); print('2026     ', check['test'], '| slope', check['slope'])
+    print('left out ', check['left_out']); print('earlier  ', check['earlier']); print('2026     ', check['test'], '| slope', check['slope'], 'half PPR', check['slope_half'], '| 2026 alone', slope(test, 'vs_price_ppr'), slope(test, 'vs_price_half'))
 
     # the odds, fit on calls made without each season; and how often what they said happened, on seasons they hadn't seen
     coef = {str(TEST): fit_odds(fitted, 'left_out')}
@@ -211,20 +212,21 @@ def main():
     plans = {}
     for name, league in simulate.LEAGUES.items():
         runs = [simulate.run_plans(rows, totals, s, league, lambda r: r.get('left_out', 0.0) if not r['out'] else 0.0) for s in [*seasons, TEST]]
-        plans[name] = [dict(key=k, name=n, diff=round(float(np.mean([v[i][0] - v[0][0] for v in runs])), 2), better=int(sum(v[i][0] > v[0][0] for v in runs)), seasons=len(runs))
-                       for i, (k, n, _) in enumerate(simulate.PLANS)]
-        print(name, [(p['key'], p['diff'], p['better']) for p in plans[name]])
+        plans[name] = []
+        for i, (k, n, _) in enumerate(simulate.PLANS):
+            d = np.array([v[i][0] - v[0][0] for v in runs])
+            plans[name].append(dict(key=k, name=n, diff=round(float(d.mean()), 2), se=round(float(d.std(ddof=1) / len(d) ** .5), 2), better=int((d > 0).sum()), seasons=len(d)))
+        print(name, [(p['key'], p['diff'], p['se'], p['better']) for p in plans[name]])
 
-    # how often any late pick (121 on) became a starter, and any player in the record's seasons and rounds (1-10) beat his price
+    # how often any late pick (121 on) became a starter
     late = {p: [sum(r['starter'] for r in ok if r['pos'] == p and r['adp'] > 120), sum(1 for r in ok if r['pos'] == p and r['adp'] > 120)] for p in POS}
-    pool = [r for r in ok if r['season'] >= RECORD_FROM and r['adp'] <= POOLS[-1][2]]; typical = [sum(r['vs_price_ppr'] > 0 for r in pool), len(pool)]
-    print('late picks who became starters', late, '| beat their price', typical)
+    print('late picks who became starters', late)
 
     models = {str(TEST): fit(fitted), '2027': fit(everyone)}
     curves = {str(TEST): price_curves([r for r in rows if r['season'] <= LAST_FIT]), '2027': price_curves(rows)}
     built = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
     out = dict(built=built, weeks=WEEKS, max_adp=MAXADP, signals=list(SIGNALS), fit_seasons={str(TEST): [FIRST, LAST_FIT], '2027': [FIRST, TEST]},
-               models=models, curves=curves, odds=coef, check=check, odds_check=odds_check, record=record, plans=plans, late=late, typical=typical)
+               models=models, curves=curves, odds=coef, check=check, odds_check=odds_check, record=record, plans=plans, late=late)
     json.dump(out, open(os.path.join(ROOT, 'data/preseason_model.json'), 'w'), separators=(',', ':'))
     look = os.path.join(ROOT, 'data/preseason/2026.json'); old = json.load(open(look)) if os.path.exists(look) else {}
     entries = look_back(rows, models[str(TEST)], coef[str(TEST)])

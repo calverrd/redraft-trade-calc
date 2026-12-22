@@ -54,18 +54,22 @@ for (const width of [1280, 390]) {
     ok(/shuffled the past results at random 200 times.*(None|\d of the 200) did as well\./.test(await page.textContent('[data-luck]')) && /Moving random players by the same amounts averaged [−-]\d\.\d\./.test(await page.textContent('[data-seasons]')), `${tag}: the luck checks`, await page.textContent('[data-luck]'));
     // the honest discount is in sight, not behind "Season by season", and says what the held-back season really did
     const cav = await page.textContent('[data-caveat]'), lost = Object.values(M.record.at(-1).drafts).every(d => d.board[0] < d.adp[0]);
-    ok(await page.locator('[data-caveat]').isVisible() && !(await page.locator('[data-season-row="2026"]').isVisible()) && /signals were picked with 2012-2025 in view\. 2026 was held back and run once, at the end: the calls (came out right( but weaker than usual)?|missed), and the order (beat|lost to) ADP\./.test(cav)
-      && cav.includes(M.check.test.ppr > 0 ? 'came out right' : 'missed') && (!lost || cav.includes('lost to ADP')), `${tag}: the caveat about picked signals shows without opening anything`, cav);
+    ok(await page.locator('[data-caveat]').isVisible() && !(await page.locator('[data-season-row="2026"]').isVisible()) && cav.includes(`Expect less in a new season: the signals were picked with 2012-2025 in view. 2026 was held back and run once, at the end: the calls came in at about ${Math.round(100 * M.check.test.ppr / M.check.earlier.ppr.mean)}% of their usual strength, and the order ${lost ? 'lost to' : ''}`), `${tag}: the caveat about picked signals shows without opening anything`, cav);
+    // the order: called no better than its record supports, with its margin; and how the calls did in the seasons with Sleeper's own prices
+    const tile = await page.textContent('[data-tile="order"]'), since = await page.textContent('[data-since]'), shape = Object.keys(M.plans).find(s => M.record.every(r => r.drafts[s]) && Math.abs(M.record.reduce((a, r) => a + r.drafts[s].board[0] - r.drafts[s].adp[0], 0) / M.record.length - Number(tile.match(/[+−](\d\.\d) points/)[1])) < 0.051);
+    const rs = M.record.filter(r => r.season >= 2020), d20 = rs.reduce((a, r) => a + r.drafts[shape].board[0] - r.drafts[shape].adp[0], 0) / rs.length, share = (...k) => Math.round(100 * rs.reduce((a, r) => a + k.reduce((x, q) => x + r[q][1], 0), 0) / rs.reduce((a, r) => a + k.reduce((x, q) => x + r[q][2], 0), 0));
+    ok(/This order: about even with ADP, maybe a little better\+\d\.\d points a week, give or take \d\.\d; ahead in \d+ of 11 seasons/.test(tile), `${tag}: the order tile says how sure it is`, tile);
+    ok(since.includes(`Targets ${share('target_early', 'target_mid')}%, Avoids ${share('avoid_early', 'avoid_mid')}%`) && since.includes(`This order: ${Math.abs(d20) < 0.05 ? '' : d20 > 0 ? '+' : '−'}${Math.abs(d20).toFixed(1)} points a week, give or take`), `${tag}: and how it has done since 2020`, `${since} | ${d20}`);
     ok((await page.textContent('[data-record]')).includes('using only the seasons before it, back to 2012.'), `${tag}: says which seasons each call learned from`);
     await page.click('[data-seasons] summary');
     ok(await page.locator('[data-season-row]').count() === M.record.length && await page.locator('[data-season-row="2026"]').isVisible(), `${tag}: season by season, every tested season (losing ones too)`);
-    ok(/chance to flop did \d+% of the time.*For beating their price, about \d+% came out as \d+%, and about \d+% as \d+%\./.test(await page.textContent('[data-odds-check]')), `${tag}: says how the odds held up, for flops and for beating the price`);
+    ok(/hold up in seasons left out of the fit.*chance to flop did \d+% of the time.*For beating their price, about \d+% came out as \d+%, and about \d+% as \d+%\./.test(await page.textContent('[data-odds-check]')), `${tag}: says how the odds held up, for flops and for beating the price`);
     await page.click('[data-seasons] summary');
     const groups = await page.$$eval('[data-group-row]', x => x.map(r => r.dataset.groupRow));
     ok(groups[0] === 'Round 1' && groups[1] === 'Round 2' && groups.length >= 10, `${tag}: overall board split by round`, groups.slice(0, 3).join());
     const shown = await page.$$eval('tr[data-player]', t => t.map(r => ({ move: Number(r.querySelector('[data-move]').dataset.move), beat: r.querySelector('[data-beat]').dataset.beat, flop: r.querySelector('[data-flop]').dataset.flop })));
     ok(shown.slice(0, 100).every(r => r.beat !== '' && r.flop !== '' && +r.beat > 0 && +r.beat < 1) && shown.every(r => Math.abs(r.move) <= N), `${tag}: every early player has his odds; no move over a round`);
-    if (width < 500) { const over = await tableFits('[data-board]'); ok(!over, `${tag}: every column fits on a phone`, over); }
+    if (width < 500) { await page.click('[data-seasons] summary'); const over = [await tableFits('[data-board]'), await tableFits('[data-seasons] table', [390])].filter(Boolean).join(); await page.click('[data-seasons] summary'); ok(!over, `${tag}: every column fits on a phone, season by season too`, over); }
     // a week-old snapshot (served in place of the real one): one player gone, one new, one moved up 10 picks, and the best call turned bad
     const cur = (await (await page.request.get(`${BASE}data/preseason/${first}.json`)).json()).players;
     const best = [...cur].filter(p => p.adp > 2 && p.adp < 45).sort((x, y) => y.call - x.call)[0];
@@ -95,7 +99,7 @@ for (const width of [1280, 390]) {
       const n = Number((await page.textContent(`[data-list="${k}"]`)).match(/\((\d+)\)/)[1]);
       ok(b.length > 0 && b.length === n && b.every(x => x === k), `${tag}: ${k} list shows its ${n} players and only them`, `${b.length} ${b.slice(0, 3)}`);
       const note = await page.textContent('[data-list-note]');
-      ok(k === 'dart' ? /weakest list: \d+% did it/.test(note) : /2016-2026: [+−]\d\.\d points a week against price .*right in \d+ of \d+ seasons/.test(note), `${tag}: ${k} list says how it has done`, note);
+      ok(k === 'dart' ? /weakest list: \d+% did it/.test(note) : /2016-2026: [+−]\d\.\d points a week against price .*right in \d+ of \d+ seasons.*Since 2020: [+−]?\d\.\d and [+−]?\d\.\d\./.test(note), `${tag}: ${k} list says how it has done`, note);
       const rd = await page.$$eval('[data-adp]', t => t.map(x => Number(x.dataset.adp)));
       ok(k === 'dart' ? rd.every(a => a > 10 * N) : rd.every(a => a <= 10 * N) && rd.some(a => a <= 5 * N) && rd.some(a => a > 5 * N), `${tag}: ${k} list covers its rounds`, rd.join());
       if (k === 'dart') ok(await page.locator('[data-start-odds]').count() === n, `${tag}: dart throws show the chance of a starter's points`);
@@ -145,7 +149,7 @@ for (const width of [1280, 390]) {
   await page.click('[data-plans] summary');
   ok(await page.locator('[data-plan]').count() === M.plans['12-team PPR, 1 flex'].length - 1 && (await page.textContent('[data-plans]')).includes('12-team PPR, 1 flex') && (await page.textContent('[data-plans]')).includes('called from all the others, later ones too.'), `${width}: draft plans tested, for the closer league shape`);
   await page.click('[data-how] summary');
-  const learned = async () => { const y = await page.getAttribute('[data-season][aria-pressed="true"]', 'data-season'); return [y, (await page.textContent('[data-how]')).includes(`It learned from ${M.fit_seasons[y].join('-')}, PPR and half-PPR`)]; };
+  const learned = async () => { const y = await page.getAttribute('[data-season][aria-pressed="true"]', 'data-season'); return [y, (await page.textContent('[data-how]')).includes(`It learned from ${M.fit_seasons[y].join('-')}, PPR and half-PPR results together. Its points are full PPR: in half PPR the calls point the same way, worth about ${Math.round(100 * (1 - M.check.slope_half / M.check.slope))}% less.`)]; };
   const [y1, l1] = await learned(); await page.click(`[data-season="${y1 === '2026' ? first : 2026}"]`); await page.waitForSelector(y1 === '2026' ? '[data-record]' : '[data-lookback]'); const [y2, l2] = await learned();
   ok(l1 && l2 && y1 !== y2, `${width}: each board says which seasons it learned from (2026: only through 2025)`, `${y1} ${l1} ${y2} ${l2}`);
   await page.click(`[data-season="${y1}"]`); await page.waitForSelector(y1 === '2026' ? '[data-lookback]' : '[data-changes]'); await page.click('[data-how] summary');

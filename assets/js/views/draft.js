@@ -14,8 +14,8 @@ import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engi
 import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=631f638c';
 import { pollEspnDraft } from '../adapters/espn.js?v=02822161';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=dba4d14f';
-import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=d7f4e01c';
-import { LIST_BADGE } from './preseason.js?v=5115b73a';
+import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=2c58473d';
+import { LIST_BADGE } from './preseason.js?v=bc1f6b0c';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -149,7 +149,7 @@ export async function render(el) {
     return h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': 'Best available' },
       h('h3', { class: 'font-semibold' }, 'Best available'),
       h('p', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-best-note': order ? 'tab' : 'market' }, order
-        ? `In the Pre-Season tab's order: ADP, with each player moved by his tested call (Move). ${isSuperflex(state.settings) ? "Superflex has only six seasons of prices to test on, and the calls showed no clear gain over ADP there." : 'On average over past seasons, taking the top player here outscored plain ADP, and no fixed plan (zero RB, early QB) did clearly better.'} Beats price / Flops: his odds. Need = a starting spot you haven't filled.${order.age ? ` Prices from ${order.age.date}.` : ''}`
+        ? `In the Pre-Season tab's order: ADP, with each player moved by his tested call (Move). ${isSuperflex(state.settings) ? "Superflex has only six seasons of prices to test on, and the calls showed no clear gain over ADP there." : "In tests on past seasons it did about as well as plain ADP, maybe a little better, and no fixed plan (zero RB, early QB) did clearly better. In that test nobody took a second quarterback or tight end before round 10, which this list won't stop you from doing."} Beats price / Flops: his odds. Need = a starting spot you haven't filled.${order.age ? ` Prices from ${order.age.date}.` : ''}`
         : "By market value over replacement: the Pre-Season tab has no board for this draft yet. Drop = how much is lost if you wait for the next one at his position. Need = a starting spot you haven't filled."),
       ...(order?.age?.stale ? [h('p', { class: 'mt-1 text-sm text-rose-700 dark:text-rose-300', role: 'alert', 'data-stale': '1' }, `These prices are from ${order.age.date}. They update every morning, so something is wrong with the daily update. Check Sleeper's ADP before you pick.`)] : []),
       h('div', { class: 'mt-2 flex flex-wrap items-center gap-3' }, chips, h('label', { class: 'flex items-center gap-1 text-sm' }, need, 'Need only')),

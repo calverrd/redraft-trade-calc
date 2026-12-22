@@ -137,13 +137,13 @@ e = board_entry(row(adp=40.0, vs_price_ppr=1.54, wk={1: (10.0, 8.0), 3: (20.0, 1
 # ---------- the daily build: which seasons, and a ready board never replaced by "waiting" ----------
 import json, tempfile, shutil
 import build_preseason as bp
-ok(bp.current_season({'current': 2026, 'seasons': []}) == 2026, 'current season from the index key')
-ok(bp.current_season({'seasons': [{'season': 2026, 'weeks': 15}, {'season': 2027, 'weeks': 0}]}) == 2026, 'no key: the latest season with games')
-ok(bp.current_season({}) == 2026, 'nothing: 2026')
-ok(bp.open_seasons(2026, {'season': '2026', 'season_type': 'regular'}) == [2027], 'December 2026: next season only')
-ok(bp.open_seasons(2026, {'season': '2027', 'season_type': 'off'}) == [2027], 'offseason (Sleeper on 2027): 2027')
-ok(bp.open_seasons(2027, {'season': '2027', 'season_type': 'pre'}) == [2027, 2028], 'August 2027 (stats index moved on): 2027 still updates through draft season')
-ok(bp.open_seasons(2027, {'season': '2027', 'season_type': 'regular'}) == [2028], 'after kickoff: 2027 frozen')
+ok(bp.last_played({'current': 2026, 'seasons': []}) == 2026 and bp.last_played({}) == 2026, 'last season played: the index key without a season list; 2026 with nothing')
+ok(bp.last_played({'current': 2027, 'seasons': [{'season': 2027, 'weeks': 0}, {'season': 2026, 'weeks': 18}]}) == 2026, 'a season with no games yet has not been played')
+ok([bp.kickoff(y).isoformat()[5:] for y in range(2020, 2028)] == ['09-10', '09-09', '09-08', '09-07', '09-05', '09-04', '09-10', '09-09'], 'kickoff: the Thursday after Labor Day')
+CAL = [('2026-12-22', 2026, '2026', 'regular', 2027, 'December 2026'), ('2027-01-20', 2026, '2026', 'post', 2027, 'the playoffs'), ('2027-02-20', 2026, '2026', 'off', 2027, 'offseason, Sleeper still on 2026: never the 2026 look-back'),
+       ('2027-04-01', 2026, '2027', 'off', 2027, 'offseason, Sleeper on 2027'), ('2027-08-20', 2026, '2027', 'pre', 2027, 'August'), ('2027-09-03', 2026, '2027', 'regular', 2027, 'Sleeper says regular a week early: still updating'),
+       ('2027-09-09', 2026, '2027', 'regular', 2027, 'kickoff day, before the game'), ('2027-09-10', 2026, '2027', 'regular', 2028, 'the day after: 2027 stays as it was'), ('2027-09-14', 2027, '2027', 'regular', 2028, 'Week 1 in the stats')]
+for day, played, season, kind, want, name in CAL: ok(bp.coming_season(played, {'season': season, 'season_type': kind}, day) == want, f'board to build, {name}')
 ok([bp.newest_fit({'2026': 0, '2027': 0, '2030': 0}, y) for y in (2026, 2027, 2028, 2031)] == ['2026', '2027', '2027', '2030'], "a board uses its own season's fit, else the newest before it, never a later one")
 b1 = bp.basis_of({'w': 1}, {'beat': [1]}, {}, True)
 ok(b1 == bp.basis_of({'w': 1}, {'beat': [1]}, {}, True) and b1['experts'] is False and b1['routes'] is False and bp.basis_of({'w': 1}, {'beat': [2]}, {'a': 1}, False) == dict(model=bp.basis_of({'w': 1}, {'beat': [2]}, {}, True)['model'], experts=True, routes=True)
@@ -158,6 +158,8 @@ try:
     model = {'models': {'2099': {}}, 'odds': {'2099': {}}}
     r1 = bp.build_board(2099, 'now', {'season': '2098', 'season_type': 'regular'}, model)
     ok(r1 is False and json.load(open(os.path.join(tmp, 'data/preseason/2099.json'))) == ready, 'a short ADP answer keeps the ready board (and reports a problem)')
+    look = dict(season=2097, kind='lookback', players=[{'id': '1', 'vs_price': 2.0}]); json.dump(look, open(os.path.join(tmp, 'data/preseason/2097.json'), 'w'))
+    ok(bp.build_board(2097, '2098-02-20T00:00:00Z', {'season': '2097', 'season_type': 'off'}, model) is True and json.load(open(os.path.join(tmp, 'data/preseason/2097.json'))) == look, 'a look-back is never rebuilt or overwritten')
     r2 = bp.build_board(2098, 'now', {'season': '2097', 'season_type': 'regular'}, {'models': {'2098': {}}, 'odds': {'2098': {}}})
     w = json.load(open(os.path.join(tmp, 'data/preseason/2098.json')))
     ok(r2 is True and w['status'] == 'waiting' and w['players'] == [], 'no ADP yet and no board yet: a waiting file')
@@ -169,7 +171,7 @@ finally:
 P27 = {'metadata': {'rookie_year': '2024'}, 'years_exp': 2}
 ok(bp.years_in(P27, 2027, 2026) == 3 and bp.years_in(P27, 2027, 2027) == 3 and bp.years_in(dict(P27, years_exp=3), 2027, 2026) == 3, "years in the league don't jump when Sleeper's season or its count moves on")
 ok(bp.years_in({'metadata': {'rookie_year': '2027'}, 'years_exp': 0}, 2027, 2026) == 0 and bp.years_in({'years_exp': 2}, 2027, 2026) == 3 and bp.years_in({'metadata': None, 'years_exp': None}, 2027, 2027) == 0, 'a rookie, and no rookie year given: its count, as of its season')
-ok('join in June' in bp.expert_note('2027-03-01T00:00:00Z') and "couldn't be read" in bp.expert_note('2027-08-15T00:00:00Z'), 'no expert ranks: too early in March, a problem worth naming in August')
+ok('join in June' in bp.expert_note('2026-12-22T00:00:00Z', 2027) and 'join in June' in bp.expert_note('2027-03-01T00:00:00Z', 2027) and 'out of date (last read: 2027-06-05)' in bp.expert_note('2027-08-15T00:00:00Z', 2027, [dict(date='2027-06-05')]), 'no expert ranks: too early in March, a problem worth naming in August')
 
 # weekly snapshots for the changes tracker
 E = lambda adp, **k: [dict(id='1', adp=adp, team='KC', name='A', pos='WR', **k)]
@@ -187,9 +189,10 @@ ok(bp.add_snapshot(h3, '2027-03-09', E(99))[-1]['p']['1'][0] == 99 and len(bp.ad
 # FantasyPros' expert ranks
 S = lambda d, p: dict(date=d, p=p)
 snaps = [S('2027-03-01', {'a': [10, 2]}), S('2027-06-05', {'a': [12, 3], 'b': [40, 6]}), S('2027-08-20', {'a': [6, 2], 'b': [None, 9]})]
-ok(expert_ranks(2027, snaps[:1]) == {}, 'before June: no expert ranks')
-ok(expert_ranks(2027, snaps[:2]) == {'a': 12, 'b': 40} and expert_ranks(2027, snaps) == {'a': 6}, 'the newest snapshot of the draft season')
-ok(expert_ranks(2028, snaps) == {}, "last year's snapshots don't feed next year's board")
+ok(expert_ranks(2027, snaps[:1], '2027-03-05') == {}, 'before June: no expert ranks')
+ok(expert_ranks(2027, snaps[:2], '2027-06-10') == {'a': 12, 'b': 40} and expert_ranks(2027, snaps, '2027-08-25') == {'a': 6}, 'the newest snapshot of the draft season')
+ok(expert_ranks(2027, snaps[:2], '2027-06-26') == {'a': 12, 'b': 40} and expert_ranks(2027, snaps[:2], '2027-06-27') == {}, 'ranks more than three weeks old are left out, not set against new prices')
+ok(expert_ranks(2028, snaps, '2027-12-20') == {}, "last year's snapshots don't feed next year's board")
 lat = 'fp_page,ecr_type,id,pos,ecr,sd,scrape_date\nppr-cheatsheets,ro,11,WR1,3,1.5,2027-06-05\nppr-cheatsheets,ro,12,K1,20,2,2027-06-05\n/nfl/rankings/ros-ppr-overall.php,ro,13,RB1,1,1,2027-06-05\n'
 ids = 'fantasypros_id,sleeper_id\n11,4046\n12,999\n13,555\n'
 snap = bp.parse_fp(lat, ids)
@@ -221,7 +224,7 @@ try:
     ok(any('experts rank him' in x for p in b['players'] for x in p['reasons']) and any('new team' in x for x in b['players'][87]['reasons']), 'expert ranks and a new team show as reasons')
     bp.build_board(2099, '2099-08-20T00:00:00Z', dict(season='2099', season_type='pre'), mdl, [])
     b = json.load(open(os.path.join(tmp, 'data/preseason/2099.json')))
-    ok([p['id'] for p in b['players'] if p.get('inj')] == ['s5'] and not b['basis']['experts'] and any("FantasyPros' draft rankings couldn't be read" in n for n in b['notes']), 'August: a player on IR is tagged; without expert ranks the board still builds and says so')
+    ok([p['id'] for p in b['players'] if p.get('inj')] == ['s5'] and not b['basis']['experts'] and any("FantasyPros' draft rankings are missing or out of date" in n for n in b['notes']), 'August: a player on IR is tagged; without expert ranks the board still builds and says so')
 finally:
     bp.ROOT, bp.adp_for, bp.get_json, bp.kdst = keep
     shutil.rmtree(tmp)

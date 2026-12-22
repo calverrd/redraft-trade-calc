@@ -72,6 +72,7 @@ for (const width of [1280, 390]) {
   }
   // in the Pre-Season tab's order (this season's board), with its moves, odds and list badges
   ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab', `${width}: best available uses the Pre-Season tab's order`);
+
   {
     const st = await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state'))), set = (st.state || st).settings, season = (st.state || st).season;
     const b = JSON.parse(fs.readFileSync(path.join(ROOT, `data/preseason/${season}.json`), 'utf8')), md = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason_model.json'), 'utf8'));
@@ -205,12 +206,13 @@ for (const width of [1280, 390]) {
 // alarm when the daily update has stopped (before kickoff)
 {
   shown = 4; status = 'complete'; let old = false;
+  const lg = body[`/league/${L}`], one = { ...body, [`/league/${L}`]: { ...lg, roster_positions: lg.roster_positions.map(x => (x === 'SUPER_FLEX' ? 'FLEX' : x)) } };   // one quarterback
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await ctx.route('**/*', async route => {
     const u = new URL(route.request().url());
     if (old && u.hostname === '127.0.0.1' && /\/data\/preseason\/20\d\d\.json$/.test(u.pathname)) { const r = await route.fetch(), b = await r.json(); b.built = new Date(Date.now() - 5 * 864e5).toISOString(); return route.fulfill({ response: r, body: JSON.stringify(b) }); }
     if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
-    if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''), b = p === dPath ? draftBody() : p === pPath ? picksBody() : body[p]; return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' }); }
+    if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''), b = p === dPath ? draftBody() : p === pPath ? picksBody() : one[p]; return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' }); }
     return route.abort();
   });
   const page = await ctx.newPage();
@@ -219,6 +221,7 @@ for (const width of [1280, 390]) {
   const open = async () => { await page.goto(`${BASE}#chart`); await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-draft-status]'); await page.click('[data-dview="plan"]'); await page.waitForSelector('[data-best]'); };
   if (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).status === 'ready' && Date.now() < Date.UTC(season, 8, 5)) {
     await open(); ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab' && /Prices from [A-Z][a-z]{2} \d+\./.test(await page.textContent('[data-best-note]')) && await page.locator('[data-stale]').count() === 0, 'next draft: in the Pre-Season order, with the date of its prices', await page.textContent('[data-best-note]'));
+    ok(/about as well as plain ADP, maybe a little better.*nobody took a second quarterback or tight end before round 10/.test(await page.textContent('[data-best-note]')), 'and says how sure that is, and what the test never did', await page.textContent('[data-best-note]'));
     old = true; await open(); ok(/something is wrong with the daily update/.test(await page.textContent('[data-stale]')), 'next draft: old prices raise an alarm before you pick');
   }
   await ctx.close();

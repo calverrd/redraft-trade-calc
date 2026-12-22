@@ -7,8 +7,14 @@ Sources, all public; the raw files stay out of the repo (--raw is a folder laid 
                                    0.97-0.99 in the years both exist
   fp_rankings_history.rda          FantasyPros preseason position ranks, 2012-2019 used (github.com/ffverse/ffsimulator, data/)
   db_fpecr.parquet, db_playerids.csv  FantasyPros' PPR draft ranks 2020 on, and player ids (github.com/dynastyprocess/data, files/)
-  rosters/rw_{2011..2026}.csv, injuries/inj_{2012..2026}.csv   nflverse weekly rosters and injury reports
+  rosters/rw_{2011..2026}.csv      nflverse weekly rosters
 --stats-dir: season stats in this site's data/stats format, 2009-2025 (the dynasty site's data/stats); 2026 is this repo's.
+
+out: a drafter at the end of August could see he'd miss Week 1, so he is on no list and isn't graded. From 2016 that is his
+Week 1 roster status (IR, PUP, suspended, off the roster), the same thing the live board reads from Sleeper's tags. A player
+ruled out on game day or on the final injury report is a pick like any other: nobody knew in August (Christian McCaffrey
+2024, first by ADP). Before 2016 there is no such status, so it's the 16 players with no stats all season (hurt in camp,
+cut or suspended, nearly all); putting them back moves no season's score by more than 0.01.
 
 The older ADP and ranks are honest preseason ones: players hurt in Week 1 (David Johnson 2017, Keenan Allen 2016) still
 have their full price, and players out before the season (Andrew Luck 2019) are gone or falling.
@@ -22,8 +28,8 @@ SEASONS = range(2012, 2027)
 SLEEPER_FROM = 2020
 SLEEPER = 'https://api.sleeper.com/projections/nfl/{y}?season_type=regular&position%5B%5D=QB&position%5B%5D=RB&position%5B%5D=WR&position%5B%5D=TE&order_by=adp_ppr'
 # Week 1 kickoffs (nflverse schedules): the expert ranks used are the newest in the 14 days before
-KICKOFF = {2020: '2020-09-10', 2021: '2021-09-09', 2022: '2022-09-08', 2023: '2023-09-07', 2024: '2024-09-05', 2025: '2025-09-04', 2026: '2026-09-10'}
-OUT_STATUS = ('RES', 'PUP', 'SUS', 'NWT', 'CUT', 'DEV', 'INA', 'RSR', 'EXE', 'RET')   # not on the active roster in Week 1
+KICKOFF = {2020: '2020-09-10', 2021: '2021-09-09', 2022: '2022-09-08', 2023: '2023-09-07', 2024: '2024-09-05', 2025: '2025-09-04', 2026: '2026-09-09'}
+OUT_STATUS = ('RES', 'PUP', 'SUS', 'NWT', 'CUT', 'DEV', 'RSR', 'EXE', 'RET')   # off the active roster in Week 1 (not INA: inactive on game day)
 STATUS_FROM = 2016    # nflverse's Week 1 roster status is the end-of-season one before 2016
 
 # the ADP files' names for players the stats list under another name
@@ -117,8 +123,7 @@ def build(raw, stats_dir, cache):
     rows = []
     for y in SEASONS:
         prev, cur, R = totals[y - 1], totals[y], Rosters(f'{raw}/rosters/rw_{y}.csv')
-        inj = pd.read_csv(f'{raw}/injuries/inj_{y}.csv', low_memory=False); inj = inj[(inj.game_type == 'REG') & (inj.week == 1)]
-        report = dict(zip(inj.gsis_id, inj.report_status)); drafted = {}
+        drafted = {}
         if y < SLEEPER_FROM:
             for name, pos, adp in old_adp(f'{raw}/adp/adp_ppr_{y}.csv'):
                 g = R.match(norm(name), pos, prev, cur) or f'x_{norm(name)}_{pos}'
@@ -134,9 +139,11 @@ def build(raw, stats_dir, cache):
         routes = any(s.get('rt') for s in prev.values()); season = []
         for g, d in drafted.items():
             e, born, p = R.entry(g, y), R.born(g), prev.get(g)
-            out = (y >= STATUS_FROM and R.status.get(g, 'ACT') in OUT_STATUS) or report.get(g) in ('Out', 'Doubtful') or (y < STATUS_FROM and g not in cur)
+            wk = (cur.get(g) or {}).get('wk', {})
+            # someone who played in Week 1 was not out, whatever the roster file says (three such rows, all in 2016)
+            out = 1 not in wk and (R.status.get(g, 'ACT') in OUT_STATUS if y >= STATUS_FROM else g not in cur)
             season.append(dict(d, gsis=g, season=y, team=R.team.get(g), yexp=max(0, y - e) if e else None, age=int((pd.Timestamp(f'{y}-09-01') - pd.Timestamp(born)).days / 365.25) if born else None,
-                               prev=p if p and p['g'] >= 1 else None, ecr=ecr.get(g), routes_unpublished=not routes, wk=(cur.get(g) or {}).get('wk', {}), out=out))
+                               prev=p if p and p['g'] >= 1 else None, ecr=ecr.get(g), routes_unpublished=not routes, wk=wk, out=out))
         add_places(season)
         for half in (False, True): results(season, waiver_levels(totals, y, half), half)
         rows += season

@@ -2,8 +2,8 @@
 
   python3 scripts/preseason/build_preseason.py
 
-Boards: this season and next (data/stats/index.json's current season, + 1), each until its regular season starts
-(Sleeper's /state/nfl); then it's left as it was at kickoff. Until Sleeper has preseason ADP for a season (fewer than
+Board: the coming season's (the one after the last season with games in data/stats/index.json) until Sleeper's /state/nfl
+says it has started; then it's left as it was at kickoff and the one after it gets its turn. A look-back is never touched. Until Sleeper has preseason ADP for a season (fewer than
 MIN_ADP_PLAYERS drafted players) its file says it's waiting, but a board that already has ADP is never replaced by a
 waiting file: a short answer from Sleeper is treated as a hiccup (exit 1, yesterday's board kept). Uses the
 model fit for that season in data/preseason_model.json (fit only on earlier seasons) and last season's stats.
@@ -15,7 +15,7 @@ data/preseason/fp_history.json for the experts signal (preseason.expert_ranks); 
 and the board is built without anything new.
 """
 import csv, hashlib, io, json, os, sys, urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 sys.path.insert(0, os.path.dirname(__file__))
 from preseason import POS, norm, season_totals, board_entry, team_code, add_places, expert_ranks, FP_FROM
 
@@ -108,18 +108,23 @@ def update_fp():
     if snap: hist = add_fp(hist, snap); write(path, hist)
     return hist
 
-def current_season(idx):
-    """The stats index's current season; from its seasons list if the key is missing; 2026 as a last resort."""
-    if idx.get('current'): return int(idx['current'])
+def last_played(idx):
+    """The last season with games in the stats index; its current season if no weeks are listed; 2026 as a last resort."""
     played = [int(x['season']) for x in idx.get('seasons', []) if (x.get('weeks') or 0) > 0]
-    return max(played) if played else 2026
+    return max(played) if played else int(idx.get('current') or 2026)
 
-def open_seasons(current, state):
-    """Boards to build: this season and next, while still before their regular season. Sleeper's state says where
-    the NFL is (season + season_type: pre / regular / post / off). In August the stats index already names the new
-    season, so the new season's board keeps updating through draft season and freezes at kickoff."""
-    s_season, s_type = int(state.get('season') or current), state.get('season_type') or 'regular'
-    return [s for s in sorted({current, current + 1}) if s > s_season or (s == s_season and s_type in ('pre', 'off'))]
+def kickoff(season):
+    """The season's first game: the Thursday after Labor Day (2012-2026: right but for 2012 and 2026, a day earlier)."""
+    d = date(season, 9, 1); return d + timedelta(days=(7 - d.weekday()) % 7 + 3)
+
+def coming_season(played, state, today):
+    """The season whose board is built: the one after the last season played, or after the one that is under way (Sleeper
+    says regular / post, and the first game's day is past: it may say regular before then, and that is when people draft).
+    So the board updates through kickoff day, then stays, and a season already played is never built again, whatever
+    Sleeper calls the offseason. today: 'YYYY-MM-DD'."""
+    s = int(state.get('season') or played)
+    under_way = state.get('season_type') in ('regular', 'post') and today > kickoff(s).isoformat()
+    return max(played, s if under_way else s - 1) + 1
 
 def years_in(player, target, state_season):
     """Seasons in the league before `target`: from Sleeper's rookie year. Its years_exp moves on a date of its own in the
@@ -127,10 +132,11 @@ def years_in(player, target, state_season):
     ry = str((player.get('metadata') or {}).get('rookie_year') or '')
     return max(0, target - int(ry)) if ry.isdigit() and int(ry) > 1990 else int(player.get('years_exp') or 0) + target - state_season
 
-def expert_note(built):
-    """Why the calls have no expert ranks: too early in the year, or (from FP_FROM on) FantasyPros' ranks weren't found."""
-    late = built[5:10] >= '%02d-%02d' % FP_FROM
-    return ("FantasyPros' draft rankings couldn't be read, so expert ranks aren't in the calls. They work without them, a little less well." if late
+def expert_note(built, target, snaps=()):
+    """Why the calls have no expert ranks: too early in the year, or (from FP_FROM of the draft year on) none recent enough."""
+    last = snaps[-1]['date'] if snaps else 'never'
+    return (f"FantasyPros' draft rankings are missing or out of date (last read: {last}), so expert ranks aren't in the calls. They work without them, a little less well."
+            if built[:10] >= '%d-%02d-%02d' % ((target,) + FP_FROM)
             else "Expert ranks join in June, when FantasyPros' draft rankings are out. The calls work without them, a little less well.")
 
 INJURY_FROM = (8, 1)   # month, day: Sleeper's injury tags are last season's until camp, so they're read from August on
@@ -140,6 +146,8 @@ def build_board(target, built, state, model_file, fp_hist=()):
     """Build one season's board. Returns False (and keeps the old file) on a problem a rerun should fix."""
     path = os.path.join(ROOT, f'data/preseason/{target}.json')
     old = json.load(open(path)) if os.path.exists(path) else None
+    if old and old.get('kind') == 'lookback':     # fit_model.py's, with the season's results in it: nothing here can remake it
+        print(f'{target} is a look-back; left alone'); return True
     raw = adp_for(target, POS)
     if len(raw) < MIN_ADP_PLAYERS:
         if old and old.get('status') == 'ready':
@@ -164,7 +172,7 @@ def build_board(target, built, state, model_file, fp_hist=()):
     byname = {(norm(p['n']), p['pos']): g for g, p in prev_raw['players'].items()}
     # last season's route counts are published after the season (nflverse); until then first downs per route are unknown
     unpublished = not any(s.get('rt') for s in prev.values())
-    experts = expert_ranks(target, list(fp_hist))
+    experts = expert_ranks(target, list(fp_hist), built[:10])
     today = built[5:10]; tags = today >= '%02d-%02d' % INJURY_FROM and int(built[:4]) == target
     rows = []
     for x in raw:
@@ -185,7 +193,7 @@ def build_board(target, built, state, model_file, fp_hist=()):
     if unpublished:
         notes.append(f'First downs per route for {last} come out after the season, so that signal isn\'t in the calls yet.')
     if not experts:
-        notes.append(expert_note(built))
+        notes.append(expert_note(built, target, list(fp_hist)))
     if int(fit_for) < target:
         notes.append(f'The calls still use the model made for {fit_for}. It gets refit once the {last} season is in.')
     entries, basis = [], basis_of(model, coef, experts, unpublished)
@@ -203,10 +211,8 @@ def main():
     idx = json.load(open(os.path.join(ROOT, 'data/stats/index.json')))
     state = get_json('https://api.sleeper.app/v1/state/nfl')
     model_file = json.load(open(os.path.join(ROOT, 'data/preseason_model.json')))
-    ok = True
     fp_hist = update_fp()
-    for target in open_seasons(current_season(idx), state):
-        ok = build_board(target, built, state, model_file, fp_hist) and ok
+    ok = build_board(coming_season(last_played(idx), state, built[:10]), built, state, model_file, fp_hist)
     # the 2026 look-back board gets its K / DST list once (fit_model.py writes the rest)
     look = os.path.join(ROOT, 'data/preseason/2026.json')
     if os.path.exists(look):

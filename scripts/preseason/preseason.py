@@ -10,6 +10,7 @@ on 2026.
 """
 import math, re
 from collections import defaultdict
+from datetime import date, timedelta
 import numpy as np
 
 POS = ('QB', 'RB', 'WR', 'TE')
@@ -228,13 +229,14 @@ def reasons(r, parts):
     return [f"{reason(s, S[s], z > 0)} {'▲' if v > 0 else '▼'}" for s, (v, z) in sorted(parts.items(), key=lambda kv: -abs(kv[1][0])) if abs(v) >= REASON_MIN]
 
 def board_entry(r, model, coef, look=False):
-    """One player on a season's board file."""
+    """One player on a season's board file. Calls and odds keep six decimals: the page picks its lists from them, and with
+    fewer a tie could put a different player on a list than the one graded (it did in 2026, at four)."""
     call, parts = predict(r, model) if r['adp'] <= MAXADP else (0.0, {})
-    e = dict(id=r['id'], name=r['name'], pos=r['pos'], team=r['team'], adp=r['adp'], age=r.get('age'), call=round(call, 2),
+    e = dict(id=r['id'], name=r['name'], pos=r['pos'], team=r['team'], adp=r['adp'], age=r.get('age'), call=round(call, 6),
              reasons=reasons(r, parts))
     if r.get('yexp') == 0: e['rookie'] = True
     if r.get('adp_sf'): e['adp_sf'] = r['adp_sf']
-    if r['adp'] <= MAXADP: e.update({k: round(v, 2) for k, v in odds(r['pos'], r['adp'], call, coef).items()})
+    if r['adp'] <= MAXADP: e.update({k: round(v, 6) for k, v in odds(r['pos'], r['adp'], call, coef).items()})
     if look:
         pts = [v[0] for w, v in r['wk'].items() if w <= WEEKS]
         e.update(ppg=round(sum(pts) / len(pts), 1) if pts else 0.0, gp=len(pts), vs_price=round(r.get('vs_price_ppr', 0.0), 1))
@@ -242,9 +244,13 @@ def board_entry(r, model, coef, look=False):
 
 # ---------- FantasyPros' expert ranks ----------
 FP_FROM = (6, 1)      # month, day: expert ranks are used from June on, when drafts start (the backtest used kickoff ranks)
+FP_MAX_AGE = 21       # days: older ranks than this are left out (three missed weekly snapshots; judgement). Set against
+                      # today's prices, old ranks would turn every ADP move since into "the experts disagree"
 
-def expert_ranks(target, snaps):
-    """{sleeper id: expert rank} from the newest FantasyPros snapshot of the target year's draft season, else {}.
-    snaps: [{date, p: {sleeper id: [ecr, sd]}}], oldest first."""
-    cur = [s for s in snaps if s['date'] >= '%d-%02d-%02d' % ((target,) + FP_FROM)]
+def expert_ranks(target, snaps, today):
+    """{sleeper id: expert rank} from the newest FantasyPros snapshot of the target year's draft season, else {}: also {}
+    when that snapshot is more than FP_MAX_AGE days old. snaps: [{date, p: {sleeper id: [ecr, sd]}}], oldest first;
+    dates and today are 'YYYY-MM-DD'."""
+    recent = (date.fromisoformat(today) - timedelta(days=FP_MAX_AGE)).isoformat()
+    cur = [s for s in snaps if s['date'] >= max(recent, '%d-%02d-%02d' % ((target,) + FP_FROM))]
     return {sid: v[0] for sid, v in cur[-1]['p'].items() if v[0]} if cur else {}

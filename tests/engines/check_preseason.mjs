@@ -1,6 +1,6 @@
 // Pre-Season board engine and data files, offline: node tests/engines/check_preseason.mjs
 import fs from 'node:fs';
-import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, dartsByAdp, canList, kickoff, priceAge, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
+import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, dartsByAdp, canList, kickoff, priceAge, orderVerdict, SLEEPER_FROM, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 
 let pass = 0; const fails = [];
@@ -34,7 +34,7 @@ ok(CK.slope > 0.85 && CK.slope < 1.2, 'the calls are the right size: a point cal
 ok(Object.values(M.odds_check).every(v => v.every(([said, got]) => Math.abs(said - got) <= 8) && v[0][1] < v[4][1]), 'the odds hold up: what they said is within 8 points of what happened', JSON.stringify(M.odds_check));
 ok(M.record.length === 11 && M.record[0].season === 2016 && M.record.at(-1).season === 2026, 'track record: 2016-2026');
 ok(shapes.every(s => { const o = recordTotals(M.record, s).old; return o.lost >= 10 && o.seasons === 11 && o.diff < -3; }), 'the old value order lost to plain ADP nearly every season, in both league shapes', JSON.stringify(shapes.map(s => recordTotals(M.record, s).old)));
-ok(shapes.every(s => Math.max(...M.plans[s].map(p => p.diff)) < 0.5 && Math.min(...M.plans[s].map(p => p.diff)) <= -1), '"no plan did clearly better, several did worse" is true in both league shapes');
+ok(shapes.every(s => M.plans[s].slice(1).every(p => p.se > 0 && p.diff < 2 * p.se) && M.plans[s].filter(p => p.diff <= -1 && p.diff <= -1.5 * p.se).length >= 3), '"no plan did clearly better, several did worse" is true in both league shapes', JSON.stringify(shapes.map(s => M.plans[s].map(p => [p.key, p.diff, p.se]))));
 for (const s of shapes) {
   const T = recordTotals(M.record, s);
   ok(T.order.diff > 1 && T.order.better >= 7 && T.order.first > T.order.firstAdp, `${s}: the order beats ADP on average`, JSON.stringify(T.order));
@@ -45,7 +45,13 @@ for (const s of shapes) {
   ok(T.target_early.avg === -1 && T.target_early.right === 1 && T.target_early.beat === 4 && T.target_early.n === 10 && T.target_mid.seasons === 1, 'totals: average, seasons right, an empty list left out');
   ok(T.avoid_early.right === 1 && T.avoid_mid.right === 1 && T.dart.starters === 6 && T.dart.byAdp === 6, 'totals: an Avoid is right when he falls short');
   ok(T.order.diff === 0.5 && T.order.better === 1 && T.order.first === 10 && T.from === 2020 && T.to === 2021, 'totals: the order against ADP');
-  ok(T.old.lost === 1 && T.old.seasons === 2 && T.old.diff === -0.5, 'totals: the order it replaced'); }
+  ok(T.old.lost === 1 && T.old.seasons === 2 && T.old.diff === -0.5, 'totals: the order it replaced');
+  ok(Math.abs(T.order.se - 1.5) < 1e-9 && recordTotals(M.record, shapes[0]).typical.n > 1000, 'totals: the standard error across seasons, and everyone in the same rounds'); }
+{ const v = (d, se, d2, se2) => orderVerdict({ diff: d, se }, { diff: d2, se: se2 });
+  ok(v(2.2, 1.0, 2.1, 1.0) === 'better than ADP' && v(2.2, 1.0, 0.9, 0.9) === 'probably a little better than ADP' && v(1.9, 1.4, 0.1, 1.5) === 'about even with ADP, maybe a little better' && v(-0.2, 1, 3, 1) === 'no better than ADP', 'the order is only called better when its margin of error says so, in all seasons and in the ones with Sleeper prices'); }
+for (const s of shapes) { const T = recordTotals(M.record, s).order; ok(T.diff > 0 && T.diff < 2 * T.se, `${s}: "about as well as plain ADP, maybe a little better" (draft board) is true`, JSON.stringify(T)); }
+ok(M.record.every(r => r.typical[1] >= 90 && r.typical[0] / r.typical[1] > 0.35 && r.typical[0] / r.typical[1] < 0.6) && SLEEPER_FROM === 2020, 'every season: how many of everyone in rounds 1-10 beat their price');
+ok(CK.slope_half > 0.5 && CK.slope_half < CK.slope, '"in half PPR the calls point the same way, worth less" is true', `${CK.slope_half} ${CK.slope}`);
 
 // ---------- curve and call ----------
 const C = M.curves['2026'];
@@ -108,10 +114,11 @@ ok(draftLists([], 12).size === 0, 'empty board: no lists');
   ok(d.length === rec.dart[1] && d.filter(r => r.starter).length === rec.dart[0] && a.length === rec.dart[1] && a.filter(r => r.starter).length === rec.dart[2], 'dart throws and the next players by ADP: the same hits as the record', JSON.stringify([rec.dart, d.filter(r => r.starter).length, a.filter(r => r.starter).length]));
   const st = p => B26.players.filter(r => r.pos === p && r.starter).length;
   ok(st('QB') <= 12 && st('RB') <= 24 && st('WR') <= 30 && st('TE') <= 12 && st('RB') >= 20 && B26.players.filter(r => r.starter).every(r => r.gp >= 1), 'weekly starters: at most a league\'s worth, and nobody who never played', QB_TE.map(st).join());
+  const ina = n => B26.players.find(p => p.name === n); ok(['Brock Bowers', 'TreVeyon Henderson'].every(n => !ina(n).out && ina(n).call !== 0 && ina(n).beat > 0) && B26.players.some(p => p.out), 'players ruled out only on game day are picks like any other: nobody knew in August');
   ok([...L.keys()].every(id => canList(R.find(r => r.id === id))) && !B26.players.some(p => p.out && L.has(p.id)), 'nobody known to be out in Week 1 is flagged'); }
 
 // ---------- how old the prices are ----------
-ok(Object.entries({ 2020: '09-10', 2021: '09-09', 2022: '09-08', 2023: '09-07', 2024: '09-05', 2025: '09-04', 2026: '09-10', 2027: '09-09' }).every(([y, d]) => kickoff(Number(y)).toISOString().slice(0, 10) === `${y}-${d}`), 'kickoff: the Thursday after Labor Day');
+ok(Object.entries({ 2020: '09-10', 2021: '09-09', 2022: '09-08', 2023: '09-07', 2024: '09-05', 2025: '09-04', 2026: '09-10', 2027: '09-09' }).every(([y, d]) => kickoff(Number(y)).toISOString().slice(0, 10) === `${y}-${d}`), 'kickoff: the Thursday after Labor Day (2026 opened a day early)');
 { const at = d => priceAge('2027-08-20T10:00:00Z', 2027, new Date(d));
   ok(at('2027-08-22T12:00:00Z').date === 'Aug 20' && !at('2027-08-22T12:00:00Z').stale && at('2027-08-24T12:00:00Z').stale, 'prices over three days old before the season: the daily update is failing');
   ok(!priceAge('2027-09-09T10:00:00Z', 2027, new Date('2027-11-01T12:00:00Z')).stale && priceAge(undefined, 2027, new Date('2027-08-01')).stale, 'after kickoff the board stays as it was: no warning; no date at all: a warning'); }
