@@ -127,7 +127,7 @@ Each plan was added to this order and compared with simply taking the best playe
 | TE in round 10 | -0.5 ± 0.2 | +0.1 ± 0.3 |
 | No QB or TE until round 10 | -1.8 ± 0.5 | -1.0 ± 0.6 |
 
-To have 15 seasons to compare on, each one here was called from all the others, later ones too. The page says so. From earlier seasons only (2016-2026) the answer is the same: hero RB +0.1 (12-team) / -0.8 (10-team), RB in rounds 1 and 2 -1.3 / -0.7, zero RB -2.4 / -2.2, three straight receivers -3.0 / -3.0. The best of the 22 was a tight end in round 3 in the 10-team shape: +0.9 a week with a standard error of 0.5, about what the best of 22 tries gives by luck.
+To have 15 seasons to compare on, each one here was called from all the others, later ones too. The page says so. From earlier seasons only (2016-2026) the answer is the same: hero RB +0.3 (12-team) / -0.5 (10-team), RB in rounds 1 and 2 -1.5 / -0.9, zero RB -2.3 / -2.1, three straight receivers -3.0 / -2.8. The best of the 22 was a tight end in round 3 in the 10-team shape: +0.7 a week with a standard error of 0.5, no more than the best of 22 tries gives by luck.
 
 ## From now to the 2027 draft
 
@@ -160,7 +160,7 @@ Four things would have gone wrong on the way and are fixed (Dec 22):
 
 **Gemini**, first version. Two findings didn't hold up when tested: there is no leak in the 2027 fits (`peek_check`), and new curves or league settings can't make a list change (tests); the change it suggested would have. The rest is in: the caveat about picked signals in sight, the note on auction badges, which seasons the plans used, no fallback to a later fit.
 
-**Fable**, second version, a fresh pass with its own code. It found no leak and reproduced the record. It also found, all fixed:
+**Fable**, second version, a fresh pass with its own code. It found no leak and reproduced the record. It also found, all fixed and confirmed by it in a second pass:
 
 - The order's edge over ADP isn't established, least of all since 2020. The page said "+1.9 points a week" flat.
 - Players ruled out on game day were left out of the grading, though nobody could have known in August. That excused some of the biggest busts.
