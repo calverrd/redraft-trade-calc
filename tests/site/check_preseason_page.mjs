@@ -16,9 +16,9 @@ await new Promise(r => server.listen(0, '127.0.0.1', r));
 const BASE = `http://127.0.0.1:${server.address().port}/`;
 let pass = 0; const fails = [];
 const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); };
-const B26 = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/2026.json'), 'utf8'));
 const IDX = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/index.json'), 'utf8'));
 const M = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason_model.json'), 'utf8'));
+const B26 = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/2026.json'), 'utf8'));
 const first = IDX.boards.find(b => b.status === 'ready' && b.players > 0).season;
 const sleeper = F.sleeperBodies();
 
@@ -102,7 +102,18 @@ for (const width of [1280, 390]) {
     }
     await page.click('[data-list="all"]');
     const lb = await page.textContent('[data-lookback]');
-    ok((lb.match(/\d+ of \d+ beat it/g) || []).length === 5 && /Drafting in this order: [+−]\d/.test(lb) && lb.includes('A losing year for the order'), `${tag}: look-back grades every list and the order, a losing year included`, lb);
+    ok(/Drafting in this order: [+−]\d/.test(lb) && lb.includes('A losing year for the order') && lb.includes('a model that learned only from 2012-2025') && lb.includes('so nobody saw these at the time'), `${tag}: look-back: made from earlier seasons, and a losing year is said`, lb.slice(0, 400));
+    // everyone who would have been flagged, by name, with how it turned out: the same players as the list buttons show
+    for (const [k, right] of [['target', v => v > 0], ['avoid', v => v < 0], ['dart', null]]) {
+      const box = `[data-look-list="${k}"]`, n = Number((await page.textContent(`[data-list="${k}"]`)).match(/\((\d+)\)/)[1]);
+      const got = await page.$$eval(`${box} [data-flagged]`, t => t.map(x => ({ id: x.dataset.flagged, right: x.dataset.right === '1', v: Number(x.lastChild.textContent.replace('−', '-')), text: x.textContent })));
+      const raw = new Map(B26.players.map(p => [p.id, p])), score = await page.textContent(`${box} [data-look-score]`);
+      ok(got.length === n && got.every(g => g.text.includes(raw.get(g.id).name) && g.text.includes('ADP') && Math.abs(g.v - raw.get(g.id).vs_price) < 0.051), `${tag}: look-back names all ${n} on ${k}, with his price and result`, `${got.length}`);
+      ok(got.every(g => g.right === (right ? right(raw.get(g.id).vs_price) : !!raw.get(g.id).starter)) && score.startsWith(`${got.filter(g => g.right).length} of ${n} `), `${tag}: ${k}: right and wrong marked, and counted`, score);
+      ok(k === 'dart' ? /the next \d+ by ADP: \d+/.test(score) : /everyone in rounds 1-10: \d+%/.test(score), `${tag}: ${k}: next to how everyone else did`, score);
+    }
+    const open = await page.$$eval('[data-look-list]', t => t.map(x => x.open));
+    ok(width < 500 ? open.join() === 'true,false,false' : open.every(Boolean), `${tag}: look-back lists open (on a phone the first, to keep it short)`, open.join());
   };
 
   // ---- no league: the default lineup ----
@@ -112,7 +123,7 @@ for (const width of [1280, 390]) {
   ok(await page.getAttribute(`[data-season="${first}"]`, 'aria-pressed') === 'true', `${width}: opens on the newest board (${first})`);
   ok(await rows() > 100 && await rows() <= 250, `${width}: overall board, up to 250 rows`, String(await rows()));
   await checks(`${width}`);
-  ok((await page.textContent('#view')).includes('What this board said'), `${width}: 2026 look-back explains itself`);
+  ok((await page.textContent('#view')).includes('What this board would have said before the 2026 season'), `${width}: 2026 look-back explains itself`);
   ok(await page.locator('[data-vs-price]').count() > 100, `${width}: look-back shows each player's result against his price`);
   ok(await page.locator('[data-out]').count() > 0, `${width}: players known to miss Week 1 are tagged`);
   await page.click('[data-view="RB"]');

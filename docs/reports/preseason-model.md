@@ -16,6 +16,7 @@ The owner asked for recommendations he can trust to be predictive when he drafts
 - **Odds:** each top-200 player's chance to beat his price, and to flop (2+ points a week short of it).
 - **Lists:** Targets and Avoids are the top and bottom fifth of calls in rounds 1-5 and 6-10. Dart throws are the likeliest late picks at each position to give a weekly starter's points.
 - **Track record:** on the page, season by season, losing seasons included.
+- **2026 look-back:** names everyone the lists would have flagged at kickoff (Targets, Avoids, Dart throws, in the league's own size), each with his price, his result and whether the call came out right, next to how everyone else in those rounds did. Made from 2012-2025 only.
 - **Draft plans, tested:** replaces the position-by-round table, which was built on the same value idea that lost.
 - **Changes tracker:** also shows who joined and left each list since last week, and why: his price or call then and now, or the list he came from. When a refit or a new signal shifts every call at once, it says so, so that isn't taken for player news.
 - **Live Draft Board:** "Best available" in snake drafts uses this order, with the badges and odds. Auction prices get the badges only, with a line saying the badges come from snake drafts and the prices are untested.
@@ -121,7 +122,7 @@ To have 15 seasons to compare on, each one here was called from all the others, 
 ## Limits
 
 - **One draft is mostly luck.** Two points a week moved the chance of finishing first from 12% to 18% in the 12-team shape. It doesn't decide a season.
-- **Dart throws have no edge.** 42 of 176 became weekly starters, against 43 for the next players by ADP. The page says so. Three other ways of picking them did no better.
+- **Dart throws have no edge.** 43 of 176 became weekly starters, the same as the next players by ADP (43). The page says so. Three other ways of picking them did no better.
 - **Superflex can't really be tested.** Six seasons of prices exist, and the calls showed no gain over superflex ADP (+0.1 a week, standard error 2.1). The page says so.
 - **Before June** there are no FantasyPros draft ranks, so the expert signal is missing. The model without it scored a little lower (0.182 against 0.192 in the research version).
 - **First downs per route** for 2026 come out after the season; until then that signal is unknown for everyone.
@@ -138,6 +139,7 @@ To have 15 seasons to compare on, each one here was called from all the others, 
 | Ranges at picks 60 and 120, blended over 15 picks either side | Rounds 5 and 10 of a 12-team draft. Blending over 8 or 25 picks scored the same |
 | Ridge 1000, position departure 0.7, range departure 1.5 | Chosen with each season left out; a quarter to twice the ridge, or a range departure of 1 to 2, scored within 0.01 |
 | Calls times 1.2 | The ridge shrinks them: results were 1.2 points per point called on seasons left out |
+| A weekly starter: top 12 QB, 24 RB, 30 WR, 12 TE by roster-spot points, and more than a waiver player gives | The starting spots of a 12-team league with a flex or so. The second half was added while building the look-back: in 2014, 2017 and 2026 the 12th best tight end was no better than waivers, so tight ends who gave no more than a waiver pickup (or never played) were counted. It changed four graded players in 2012-2026 |
 | Three standard deviations | Judgement: no single odd number runs a call |
 | Flop = 2+ points a week short | Judgement: about one pick in four |
 | A fifth of each pool; 3 QB, 5 RB, 5 WR, 3 TE darts per 12 teams | 15% and 25% lists did about as well; darts are judgement |
@@ -160,7 +162,7 @@ Every number the page gives about how the calls did is read from `data/preseason
 ## Tests
 
 - `tests/preseason/test_preseason.py` (82): season totals, every signal's rules, ranges, results with missed weeks, the fit recovering planted effects by position and range, the luck checks (planted effects beat every shuffle, empty calls don't), the peeking check (passes on honest code, catches four planted leaks), odds, reasons, expert ranks, weekly snapshots, and two whole daily builds on made-up answers (June and August).
-- `tests/engines/check_preseason.mjs` (106): the data files, the page's claims against them, the order, superflex, tiers, lists, track-record totals, who joined or left a list and why, and that new curves, league size or format alone never look like a change.
-- `tests/site/check_preseason_page.mjs` (154): the page on a desktop and a phone (every table column has to fit), with no league and with a keeper league.
+- `tests/engines/check_preseason.mjs` (110): the data files, the page's claims against them, the order, superflex, tiers, lists, track-record totals, who joined or left a list and why, and that new curves, league size or format alone never look like a change.
+- `tests/site/check_preseason_page.mjs` (194): the page on a desktop and a phone (every table column has to fit), the look-back naming exactly the players the lists flag, with no league and with a keeper league.
 - `tests/site/check_draft_page.mjs` (54): the draft board in the tab's order, the fallback when the Pre-Season files can't be read, and an auction league's prices with the note about the badges.
 - Checked by hand: games missed and target share against the 2026 game logs for five players; and every player's team at kickoff against his first game, 2012-2026, since the new-team signal would leak if older files held a later team (2 of 2,571 differ, both players who really changed teams after kickoff rosters).

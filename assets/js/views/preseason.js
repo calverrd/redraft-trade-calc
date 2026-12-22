@@ -8,7 +8,7 @@ import { h, ACC, POS_TEXT } from './dom.js?v=87b39916';
 import { getModel, fmt } from '../model.js?v=dca0dd0a';
 import { marketFormat } from '../engines/trade.js?v=ae660fd7';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=cc5065c4';
+import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, dartsByAdp, canList, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=f97d487f';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=dba4d14f';
 
 const MODEL_URL = './data/preseason_model.json';
@@ -25,6 +25,7 @@ const POS_CLS = POS_TEXT;
 const BOX = 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 text-sm';
 const MUTED = 'text-xs text-slate-500 dark:text-slate-400';
 const GOOD = 'text-emerald-700 dark:text-emerald-300', BAD = 'text-rose-700 dark:text-rose-300';
+const FEW_GAMES = 10;        // display: the look-back shows a flagged player's games when he missed about a third or more of the 14
 // colouring the odds (display only): about the best and worst fifth of players for each
 const BEAT_GOOD = 0.52, BEAT_BAD = 0.40, FLOP_GOOD = 0.19, FLOP_BAD = 0.31;
 const pct = v => `${Math.round(100 * v)}%`;
@@ -99,12 +100,12 @@ export async function render(el) {
     const fmtLine = `${N}-team, ${settings.starterSlots.filter(s => s.count > 0).map(s => `${s.count > 1 ? s.count : ''}${s.slot}`).join(' ')}${state ? '' : ' (default; sync a league to use yours)'}`;
     kids.push(h('div', { class: 'flex flex-wrap items-center gap-3' }, seasonBtns,
       h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, look
-        ? `What this board said before the ${board.season} season (model fit on ${fit[0]}-${fit[1]} only), next to how each player did through Week ${board.weeks}.`
+        ? `What this board would have said before the ${board.season} season, next to how each player did through Week ${board.weeks}.`
         : `Your ${board.season} draft board · ${fmtLine}`)));
     if (board.notes?.length) kids.push(h('p', { class: 'text-xs text-amber-700 dark:text-amber-300', 'data-note': '1' }, board.notes.join(' ')));
     if (sf) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-sf-note': '1' }, 'Your league can start two quarterbacks, so this board goes by superflex ADP. Only six seasons of those prices exist, and the calls showed no clear gain over them, so lean on ADP more than usual.'));
 
-    kids.push(look ? lookBox(ranked, lists, board) : recordBox());
+    kids.push(look ? lookBox(ranked, lists, board, fit, kept) : recordBox());
 
     const viewBtns = h('div', { class: 'flex flex-wrap gap-1', role: 'group', 'aria-label': 'Position' },
       ...VIEWS.map(v => h('button', { type: 'button', 'data-view': v, 'aria-pressed': String(S.view === v), class: `px-2.5 py-1 rounded text-sm ${S.view === v ? ACC : 'bg-slate-100 dark:bg-slate-800'}`, onclick: () => { S.view = v; draw(); } }, v)));
@@ -232,14 +233,28 @@ export async function render(el) {
         h('p', { class: `${MUTED} mt-2`, 'data-odds-check': '1' }, `The odds hold up: players given about a ${model.odds_check.flop[4][0]}% chance to flop did ${model.odds_check.flop[4][1]}% of the time, and those given about ${model.odds_check.flop[0][0]}% did ${model.odds_check.flop[0][1]}%. For beating their price, about ${model.odds_check.beat[4][0]}% came out as ${model.odds_check.beat[4][1]}%, and about ${model.odds_check.beat[0][0]}% as ${model.odds_check.beat[0][1]}%.`)));
   }
 
-  // the look-back season, by this league's lists
-  function lookBox(ranked, lists, board) {
-    const g = (k, keep = () => true) => { const r = ranked.filter(x => lists.get(x.id) === k && keep(x)); return { n: r.length, mean: r.reduce((a, x) => a + x.vs_price, 0) / (r.length || 1), beat: r.filter(x => x.vs_price > 0).length }; };
-    const early = x => Math.ceil(x.price / settings.numTeams) <= 5, say = (o, name) => h('li', {}, `${name}: ${sgn(o.mean)} points a week against price; ${o.beat} of ${o.n} beat it`);
-    const rec = model.record.find(r => r.season === board.season)?.drafts?.[shape];
-    return h('section', { class: BOX, 'data-lookback': '1' }, h('h3', { class: 'font-semibold mb-1' }, `How the calls did in ${board.season}`),
-      h('ul', { class: 'list-disc ml-5 space-y-0.5', 'data-lists-lookback': '1' }, say(g('target', early), 'Targets, rounds 1-5'), say(g('target', x => !early(x)), `Targets, rounds 6-${TARGET_ROUNDS}`), say(g('avoid', early), 'Avoids, rounds 1-5'), say(g('avoid', x => !early(x)), `Avoids, rounds 6-${TARGET_ROUNDS}`), say(g('dart'), 'Dart throws')),
-      ...(rec ? [h('p', { class: 'mt-1' }, `Drafting in this order: ${sgn(rec.board[0] - rec.adp[0])} points a week against straight ADP. ${rec.board[0] < rec.adp[0] ? 'A losing year for the order.' : ''}`)] : []));
+  // the look-back season: everyone this league's lists would have flagged before it started, and how each one turned out
+  function lookBox(ranked, lists, board, fit, kept) {
+    const T = settings.numTeams, early = r => Math.ceil(r.price / T) <= 5, on = k => ranked.filter(r => lists.get(r.id) === k).sort((a, b) => a.price - b.price);
+    const rec = model.record.find(r => r.season === board.season)?.drafts?.[shape], wide = window.matchMedia('(min-width: 1024px)').matches;
+    const RIGHT = { target: r => r.vs_price > 0, avoid: r => r.vs_price < 0, dart: r => !!r.starter };
+    const row = k => r => { const right = RIGHT[k](r); return h('li', { class: 'flex items-baseline gap-2 py-0.5 border-t border-slate-100 dark:border-slate-800', 'data-flagged': r.id, 'data-right': right ? '1' : '0' },
+      h('span', { class: `font-semibold ${right ? GOOD : BAD}`, role: 'img', 'aria-label': right ? 'right' : 'wrong' }, right ? '✓' : '✗'),
+      h('span', { class: 'flex-1 min-w-0' }, h('span', { class: 'font-medium' }, r.name), ' ', h('span', { class: `text-xs ${POS_CLS[r.pos]}` }, r.pos),
+        h('span', { class: MUTED }, ` ADP ${fmt(r.price, 1)}${r.gp <= FEW_GAMES ? ` · ${r.gp ? `${r.gp} game${r.gp === 1 ? '' : 's'}` : 'no games'}` : ''}${kept.has(r.id) ? ' · kept' : ''}`)),
+      h('span', { class: 'tabular-nums' }, sgn(r.vs_price))); };
+    const rounds = (k, name, rs) => rs.length ? [h('p', { class: `${MUTED} mt-2`, 'data-look-rounds': `${k}-${early(rs[0]) ? 'early' : 'mid'}` }, `${name}: ${sgn(rs.reduce((a, r) => a + r.vs_price, 0) / rs.length)} points a week against price`), h('ul', {}, ...rs.map(row(k)))] : [];
+    const card = (k, title, what, score, ...parts) => h('details', { class: 'rounded bg-slate-50 dark:bg-slate-800/60 px-2 py-1.5', open: wide || k === 'target', 'data-look-list': k },
+      h('summary', { class: 'cursor-pointer' }, h('span', { class: 'font-semibold' }, title), ` ${what}`, h('span', { class: 'block text-sm', 'data-look-score': '1' }, score)), ...parts);
+    const t = on('target'), a = on('avoid'), d = on('dart'), byAdp = dartsByAdp(ranked, T), hits = (k, rs) => `${rs.filter(RIGHT[k]).length} of ${rs.length}`;
+    const pool = ranked.filter(r => canList(r) && Math.ceil(r.price / T) <= TARGET_ROUNDS), all = k => `everyone in rounds 1-${TARGET_ROUNDS}: ${pct(pool.filter(RIGHT[k]).length / pool.length)}`;
+    return h('section', { class: BOX, 'data-lookback': '1' }, h('h3', { class: 'font-semibold' }, `Who it would have flagged before the ${board.season} season`),
+      h('p', { class: `${MUTED} mt-1 mb-2` }, `Called with what was known at kickoff: that week's ADP and expert ranks, and a model that learned only from ${fit[0]}-${fit[1]}. ${board.season === 2026 ? 'The model was built in December 2026, so nobody saw these at the time. ' : ''}✓ = the call came out right by Week ${board.weeks}. The number is points a week against his draft price (PPR; a missed week counts as a waiver player).`),
+      h('div', { class: 'grid gap-2 lg:grid-cols-3 items-start' },
+        card('target', 'Targets', '(breakouts)', `${hits('target', t)} beat their price (${all('target')})`, ...rounds('target', 'Rounds 1-5', t.filter(early)), ...rounds('target', `Rounds 6-${TARGET_ROUNDS}`, t.filter(r => !early(r)))),
+        card('avoid', 'Avoids', '(busts)', `${hits('avoid', a)} fell short of their price (${all('avoid')})`, ...rounds('avoid', 'Rounds 1-5', a.filter(early)), ...rounds('avoid', `Rounds 6-${TARGET_ROUNDS}`, a.filter(r => !early(r)))),
+        card('dart', 'Dart throws', '(late rounds)', `${hits('dart', d)} gave a weekly starter's points; the next ${byAdp.length} by ADP: ${byAdp.filter(RIGHT.dart).length}`, h('p', { class: `${MUTED} mt-2` }, '✓ = top 12 QB or TE, 24 RB or 30 WR in points'), h('ul', {}, ...d.map(row('dart'))))),
+      h('p', { class: `${MUTED} mt-2` }, ...(rec ? [`Drafting in this order: ${sgn(rec.board[0] - rec.adp[0])} points a week against straight ADP. ${rec.board[0] < rec.adp[0] ? 'A losing year for the order. ' : ''}`] : []), 'For the reasons and odds, tap Targets, Avoids or Dart throws below.'));
   }
 
   // ---------- draft plans that were tested ----------

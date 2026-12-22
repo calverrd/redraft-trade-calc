@@ -1,6 +1,6 @@
 // Pre-Season board engine and data files, offline: node tests/engines/check_preseason.mjs
 import fs from 'node:fs';
-import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
+import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, dartsByAdp, canList, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 
 let pass = 0; const fails = [];
@@ -99,6 +99,16 @@ ok(draftLists([], 12).size === 0, 'empty board: no lists');
   const L = draftLists([mk('a', 1, 2, { inj: 'IR' }), mk('b', 2, 1), mk('c', 3, 0), mk('d', 4, -.1), mk('e', 5, -1), mk('f', 6, 0)], 12);
   ok(!L.has('a') && L.get('b') === 'target' && L.get('e') === 'avoid' && L.size === 2, 'a player on IR is skipped, the next one takes his place');
   ok(draftLists([mk('a', 1, -1), mk('b', 2, -2), mk('c', 3, -3), mk('d', 4, -4), mk('e', 5, -5)], 12).get('a') === undefined, 'nobody with a negative call is a target'); }
+
+{ // the look-back's lists in the 12-team shape are the ones the record graded: same players, same results
+  const L = draftLists(R, 12), rec = M.record.find(r => r.season === 2026), on = (k, lo, hi) => R.filter(r => L.get(r.id) === k && r.price > lo * 12 && r.price <= hi * 12), avg = a => a.reduce((x, r) => x + r.vs_price, 0) / a.length;
+  const same = (k, lo, hi, [mean, beat, n]) => { const a = on(k, lo, hi); return a.length === n && a.filter(r => r.vs_price > 0).length === beat && Math.abs(avg(a) - mean) < 0.03; };
+  ok(same('target', 0, 5, rec.target_early) && same('target', 5, 10, rec.target_mid) && same('avoid', 0, 5, rec.avoid_early) && same('avoid', 5, 10, rec.avoid_mid), 'the 2026 look-back flags the players the record graded', JSON.stringify([rec.target_early, rec.target_mid, rec.avoid_early, rec.avoid_mid]));
+  const d = R.filter(r => L.get(r.id) === 'dart'), a = dartsByAdp(R, 12);
+  ok(d.length === rec.dart[1] && d.filter(r => r.starter).length === rec.dart[0] && a.length === rec.dart[1] && a.filter(r => r.starter).length === rec.dart[2], 'dart throws and the next players by ADP: the same hits as the record', JSON.stringify([rec.dart, d.filter(r => r.starter).length, a.filter(r => r.starter).length]));
+  const st = p => B26.players.filter(r => r.pos === p && r.starter).length;
+  ok(st('QB') <= 12 && st('RB') <= 24 && st('WR') <= 30 && st('TE') <= 12 && st('RB') >= 20 && B26.players.filter(r => r.starter).every(r => r.gp >= 1), 'weekly starters: at most a league\'s worth, and nobody who never played', QB_TE.map(st).join());
+  ok([...L.keys()].every(id => canList(R.find(r => r.id === id))) && !B26.players.some(p => p.out && L.has(p.id)), 'nobody known to be out in Week 1 is flagged'); }
 
 // ---------- league shape for the simulations ----------
 ok(closestShape(shapes, S).includes('1 flex') && closestShape(shapes, { starterSlots: [{ slot: 'FLEX', count: 3, eligible: ['RB', 'WR', 'TE'] }] }).includes('3 flex'), 'the closer simulated league by flex spots');

@@ -17,25 +17,28 @@ from collections import defaultdict
 from datetime import datetime, timezone
 import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
-from preseason import POS, WEEKS, MAXADP, SIGNALS, FLOP, ODDS, ranges, fit, predict, price_curves, odds_features, odds, board_entry
+from preseason import POS, WEEKS, MAXADP, SIGNALS, FLOP, ODDS, ranges, fit, predict, price_curves, waiver_levels, odds_features, odds, board_entry
 import history, simulate
 
 ROOT = history.ROOT
 FIRST, LAST_FIT, TEST = 2012, 2025, 2026      # 2026 was run once, after everything else was settled (report)
 RECORD_FROM = 2016                            # the page's track record: each season called from the seasons before it only (four at least)
-STARTERS = dict(QB=12, RB=24, WR=30, TE=12)   # a weekly starter: his roster spot scored at least what the last 12-team starter's did
+STARTERS = dict(QB=12, RB=24, WR=30, TE=12)   # a weekly starter: his roster spot scored at least what the last 12-team starter's did (mark_starters)
 POOLS = (('early', 0, 60), ('mid', 60, 120))  # rounds 1-5 and 6-10 of a 12-team draft
 LIST_SHARE = 0.2                              # lists: the top / bottom fifth of each pool by call (15% and 25% did about as well)
 DARTS = dict(QB=3, RB=5, WR=5, TE=3)          # dart throws in a 12-team league, by position, from pick 121 on
 SHUFFLES = 200        # luck check on the calls: results dealt out at random this many times, then called and graded the same way
 RANDOM_ORDERS = 20    # luck check on the order: drafts by the same moves given to other players
 
-def mark_starters(rows):
+def mark_starters(rows, totals):
+    """starter: his roster spot gave a weekly starter's points (STARTERS) and more than a waiver player would have. Without
+    the second part, a tight end who never played counts in a year like 2026, when the 12th best was no better than waivers."""
     for y in {r['season'] for r in rows}:
+        level = waiver_levels(totals, y)
         for p in POS:
             t = [r for r in rows if r['season'] == y and r['pos'] == p]
             cut = sorted((r['spot_ppr'] for r in t if r['adp'] <= 250), reverse=True)[STARTERS[p] - 1]
-            for r in t: r['starter'] = r['spot_ppr'] >= cut
+            for r in t: r['starter'] = r['spot_ppr'] >= cut and r['spot_ppr'] > level[p] + 1e-9
 
 def set_calls(rows, seasons, train, key):
     """Each season's calls from the training rows train(season) gives."""
@@ -132,12 +135,23 @@ def random_calls(rows, i):
         c = [r['earlier'] for r in g]; rng.shuffle(c); out.update(zip(map(id, g), c))
     return out
 
+def look_back(rows, model, coef):
+    """The TEST season's board as it would have stood at kickoff, with what each player then did. A player known to be out
+    by Week 1 gets no call. starter: he gave a weekly starter's points (what a dart throw is graded on)."""
+    out = []
+    for r in sorted((r for r in rows if r['season'] == TEST), key=lambda r: r['adp']):
+        e = board_entry(r, model, coef, look=True)
+        if r['out']: e.update(out=True, call=0.0, reasons=[])
+        if r['starter']: e['starter'] = True
+        out.append(e)
+    return out
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--raw', required=True); ap.add_argument('--stats-dir', required=True); ap.add_argument('--cache', default='/tmp/preseason-cache')
     a = ap.parse_args()
     rows, totals = history.build(a.raw, a.stats_dir, a.cache)
-    mark_starters(rows)
+    mark_starters(rows, totals)
     ok = usable(rows); fitted = [r for r in ok if r['season'] <= LAST_FIT]
     seasons = range(FIRST, LAST_FIT + 1); recent = range(RECORD_FROM, LAST_FIT + 1)
     for s in [*recent, TEST]: peek_check(rows, totals, s)
@@ -213,12 +227,7 @@ def main():
                models=models, curves=curves, odds=coef, check=check, odds_check=odds_check, record=record, plans=plans, late=late, typical=typical)
     json.dump(out, open(os.path.join(ROOT, 'data/preseason_model.json'), 'w'), separators=(',', ':'))
     look = os.path.join(ROOT, 'data/preseason/2026.json'); old = json.load(open(look)) if os.path.exists(look) else {}
-    # a player known to be out by Week 1 gets no call on the look-back either
-    entries = []
-    for r in sorted((r for r in rows if r['season'] == TEST), key=lambda r: r['adp']):
-        e = board_entry(r, models[str(TEST)], coef[str(TEST)], look=True)
-        if r['out']: e.update(out=True, call=0.0, reasons=[])
-        entries.append(e)
+    entries = look_back(rows, models[str(TEST)], coef[str(TEST)])
     board = dict(season=TEST, built=built, kind='lookback', weeks=WEEKS, adp_source='Sleeper PPR ADP, frozen at kickoff', players=entries, kdst=old.get('kdst', []))
     os.makedirs(os.path.dirname(look), exist_ok=True); json.dump(board, open(look, 'w'), separators=(',', ':'))
     print('wrote data/preseason_model.json and data/preseason/2026.json;', len(entries), 'players')

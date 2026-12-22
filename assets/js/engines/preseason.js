@@ -77,17 +77,20 @@ export function tiers(list, depth = list.length, key = 'ppw') {
 export const LIST_SHARE = 0.2;                         // the backtest's: 15% and 25% did about as well
 export const TARGET_ROUNDS = 10, DART_FROM_ROUND = 11;
 export const DARTS = { QB: 3, RB: 5, WR: 5, TE: 3 };   // in a 12-team league, as backtested; scaled to the league
+/** Can he be on a list: a call and odds (the top 200), and not known to be out. */
+export const canList = r => !r.inj && !r.out && typeof r.beat === 'number';
+const lateByPos = (ranked, numTeams, sort) => QB_TE.flatMap(pos => ranked.filter(r => canList(r) && r.pos === pos && Math.ceil(r.price / numTeams) >= DART_FROM_ROUND)
+  .sort(sort).slice(0, Math.max(1, Math.round(DARTS[pos] * numTeams / 12))));
+/** What straight ADP would take instead of the dart throws, position by position: what that list is graded against. */
+export const dartsByAdp = (ranked, numTeams) => lateByPos(ranked, numTeams, (a, b) => a.price - b.price);
 export function draftLists(ranked, numTeams) {
-  const out = new Map(), rd = r => Math.ceil(r.price / numTeams), open = ranked.filter(r => !r.inj && !r.out && typeof r.beat === 'number');
+  const out = new Map(), rd = r => Math.ceil(r.price / numTeams), open = ranked.filter(canList);
   for (const [lo, hi] of [[1, 5], [6, TARGET_ROUNDS]]) {
     const pool = open.filter(r => rd(r) >= lo && rd(r) <= hi).sort((a, b) => b.call - a.call), n = Math.round(pool.length * LIST_SHARE);
     for (const r of pool.slice(0, n)) if (r.call > 0) out.set(r.id, 'target');
     for (const r of pool.slice(pool.length - n)) if (n && r.call < 0) out.set(r.id, 'avoid');
   }
-  for (const pos of QB_TE) {
-    const late = open.filter(r => r.pos === pos && rd(r) >= DART_FROM_ROUND).sort((a, b) => b.start - a.start || a.price - b.price);
-    for (const r of late.slice(0, Math.max(1, Math.round(DARTS[pos] * numTeams / 12)))) out.set(r.id, 'dart');
-  }
+  for (const r of lateByPos(ranked, numTeams, (a, b) => b.start - a.start || a.price - b.price)) out.set(r.id, 'dart');
   return out;
 }
 
