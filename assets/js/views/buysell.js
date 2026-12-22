@@ -1,8 +1,8 @@
 // Buy & Sell: Buy Low / Sell High boards from the Redraft Mispricing Score (engines/mispricing.js), each card with an
 // expandable Role Forecast and expected-points breakdown.
 import { h } from './dom.js?v=87b39916';
-import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=dca0dd0a';
-import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js?v=5ba32b13';
+import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=ce89fd6a';
+import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js?v=266fa8b8';
 
 export async function render(el) {
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Buy & Sell'));
@@ -60,7 +60,7 @@ export async function render(el) {
   el.append(sel || h('span'), boards,
     h('ul', { class: 'mt-4 text-xs text-slate-500 dark:text-slate-400 list-disc pl-5 space-y-0.5' },
       h('li', {}, `Score = his production percentile (the average of rest-of-season PPG and the Role Forecast) minus his market percentile, among ${res.scored.length} RBs, WRs and TEs. Boards show gaps of ${BOARD_CUT}+ points, ordered by value: the market value of a player at his production percentile minus his own. Backtest, 2021-2025, with FantasyPros' rest-of-season ranks standing in for the market: the strongest buys beat what their market rank usually scores by 0.9 points a game (58% beat it); the strongest sells fell short by 0.5 (42% beat it). A small edge, so treat it as a tiebreaker.`),
-      h('li', {}, `Role Forecast: the dynasty calculator's tested forecast of the next 4 games' PPR points from snap, rush, target and air-yard shares and PPG (held out: misses of RB 3.4, WR 3.2, TE 2.5 PPG). "Role rising / shrinking" = last 4 games ${ROLE_MOVE}+ points off his season on its 0-100 scale.`),
+      h('li', {}, `Role Forecast: PPR points a game expected over his next 4 games, the same number as on the Stats page: snap, rush, target and air-yard shares and PPG this season, plus last season, draft pick and NFL year (tested on 2020-2025, each season by a fit that never saw it: misses of RB 3.2, WR 2.9, TE 2.0 PPG). "Role rising / shrinking" = last 4 games ${ROLE_MOVE}+ points off his season on its 0-100 scale.`),
       h('li', {}, 'Expected PPG: ffopportunity expected points, moved to your catch, TE-premium, pass-TD and interception values; compared with actual points on the same scoring. TD flags: 2+ touchdowns off expected. Context only: in the same backtest neither one predicted who beat the market.'),
       ex.count ? h('li', {}, `Left off (${ex.count}): ${Object.entries(ex.why).map(([k, n]) => `${k} ${n}`).join(', ')}. QBs have no Role Forecast.`) : null));
   draw();

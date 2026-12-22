@@ -104,12 +104,15 @@ export function kdstStats(state) {
  *   ros    = the sum of weekly
  */
 // Next week (Dec 19 and 21; measured in docs/reports/accuracy.md):
-// - Sleeper's projected stat line in this league's scoring (data/sleeper_week.json), moved toward our weekly matchup
-//   model (data/proj.json: usage, Vegas, opponent, teammates out) by the model's own blend share per position:
-//     Sleeper(league) + share x (ours - Sleeper(same scoring as ours))
-//   the way the model was built and graded (average miss 4.65 PPR points on 2026 Weeks 1-12; Sleeper 4.70, ours alone
-//   4.81). Without Sleeper's line: ours, rescaled to the league by his rest-of-season stat line. Without either: his
-//   rest-of-season rate.
+// - (Dec 22) Sleeper's projected stat line in this league's scoring (data/sleeper_week.json) plus the points a learned mix of Sleeper and our weekly
+//   matchup model (data/proj.json: usage, Vegas, opponent, teammates out) adds or takes off: proj.json "m", in full PPR, made by
+//   scripts/proj/mix.py. The same number as Proj on the Stats page and on the dynasty site (projOf in stats.html): other scoring keeps the same
+//   points; for QBs where a passing TD pays 5+ they're scaled by Sleeper's 6-point number over its 4-point one, kept within 0.8-1.6. Tested on
+//   2022-2025, each season by a model fit on earlier ones: squared error below the blend it replaces in 4 of 4 seasons; close start / sit pairs
+//   57.3% right against the blend's 57.0% and Sleeper's 56.5% (2022-2026).
+// - No "m" for him (an older file, a failed step): the blend, Sleeper(league) + share x (ours - Sleeper(same scoring as ours)), share per position
+//   from the file (average miss 4.65 PPR points on 2026 Weeks 1-12; Sleeper 4.70, ours alone 4.81). Without Sleeper's line: ours, rescaled to
+//   the league by his rest-of-season stat line. Without either: his rest-of-season rate.
 // - Sleeper has him under a point (or not at all): its number stands. On Week 15, 99 such players our model gave 4.4
 //   points a game averaged 0.1.
 // - injury tags (data/depth.json): Out, IR, PUP, NFI, suspended or Doubtful = no points (Doubtful players played 1% of
@@ -155,7 +158,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
   const weekModel = inSeason && wk && wk.p && Number(wk.season) === Number(ros.season) && Number(wk.week) === w0;
   const slWeek = inSeason && sl && Number(sl.season) === Number(ros.season) ? sl.weeks?.[w0] || null : null;
   const lateOut = new Set((weekModel && wk.late_out) || []);
-  const qb6 = (settings.scoring?.pass_td ?? 4) >= 6;
+  const qb6 = (settings.scoring?.pass_td ?? 4) >= 5;   // (Dec 22) was 6: the Stats page's rule, so both read a 5-point league the same way
   if (inSeason) {
     for (const [id, p] of Object.entries(ros.players)) {
       const line = Object.fromEntries(ros.stats.map((s, i) => [s, p.pg[i] || 0]));
@@ -170,7 +173,12 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
         const same = six && v?.[1] != null ? QB6_SCORING : PPR_SCORING;   // the scoring our number is in
         const s = slWeek ? slWeek.p[id] : null, sLeague = s ? Math.max(0, statPts(slWeek.cols, s, settings.scoring)) : 0;
         const sPpr = s ? statPts(slWeek.cols, s, PPR_SCORING) : 0;
+        const m = weekModel && Number.isFinite(wk.m?.[id]) ? wk.m[id] : null;   // the learned mix: points to add to Sleeper's number
         if (slWeek && sPpr < SLEEPER_MIN) { weekly[w0] = sLeague; next = 'sleeper-out'; }
+        else if (slWeek && m != null) {
+          const k = p.pos === 'QB' && qb6 && sPpr > 0 ? Math.max(0.8, Math.min(1.6, statPts(slWeek.cols, s, QB6_SCORING) / sPpr)) : 1;
+          weekly[w0] = Math.max(0, statPts(slWeek.cols, s, settings.scoring) + k * m); next = 'mix';
+        }
         else if (slWeek && ours != null) { weekly[w0] = Math.max(0, sLeague + (wk.blend?.[p.pos] ?? 0) * (ours - statPts(slWeek.cols, s, same))); next = 'blend'; }
         else if (slWeek) { weekly[w0] = sLeague; next = 'sleeper'; }
         else if (ours != null) {

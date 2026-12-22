@@ -2,11 +2,11 @@
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect } from './dom.js?v=87b39916';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=dca0dd0a';
-import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../engines/leagueMath.js?v=24f2fc6a';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=ce89fd6a';
+import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../engines/leagueMath.js?v=dcd79ec8';
 import { optimalLineup } from '../engines/lineup.js?v=ccfdee7c';
-import { fantasyWeeks, weekSource } from '../engines/vorp.js?v=d3f648d4';
-import { notes } from './chart.js?v=a5e4215a';
+import { fantasyWeeks, weekSource } from '../engines/vorp.js?v=fe969df6';
+import { notes } from './chart.js?v=220048dd';
 
 const VIEW = 'rtc_league_view';
 const pctTxt = x => (x == null ? '—' : x >= 0.995 && x < 1 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);

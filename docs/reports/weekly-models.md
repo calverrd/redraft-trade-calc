@@ -1,0 +1,55 @@
+# Change report: the dynasty site's Dec 22 models here too (Dec 22, 2026)
+
+Status: built and tested on branch `weekly-models-dec22`; **not pushed** (waiting for the review pass and the owner's OK).
+
+**Owner's ask (Dec 22):** this site has the same projections, Schedule Edge, Role Forecast and usage score as the dynasty site, so carry the new models over and have both sites use the same thing.
+
+## What a visitor sees change
+
+| Page | Before | Now | Tested (each season by a fit on earlier ones) |
+| --- | --- | --- | --- |
+| Stats, Projections; next week on Cheat Sheet, League lineups, Waivers, trade values | Sleeper moved toward our model by one fixed share per position | Sleeper plus the points a learned mix adds or takes off | Close start / sit pairs right: 57.0% -> 57.3% (Sleeper 56.5%), better in 5 of 5 seasons, 2022-2026. A small step |
+| Stats, Role Forecast and 0-100 score; Buy & Sell cards; Waivers stashes | Last 4 games and season | Also last season, draft pick, NFL year and his newest games; the 0-100 score stays a read of this season | Average miss, next 4 games: RB 3.33 -> 3.21, WR 3.06 -> 2.92, TE 2.09 -> 1.97; 6 of 6 seasons |
+| Stats, Schedule Edge | Raw points allowed | Edge, the new default: adds last season, the betting market, home field and roofs. Raw FPA and PAE are one tap away | Order of the next 4 weeks: 0.092 -> 0.131, 12 of 12 seasons |
+| Kickers (Stats, Cheat Sheet, Waivers) | Implied points, dome | Also the point spread and outdoor games from Week 13 on | Better of two kickers: 56.3% -> 56.8%, 18 of 22 seasons; since 2018 +0.14, and in 2026 behind Sleeper so far (53.2% against 54.6%) |
+| Kicker and D/ST points in past games | Blocked kicks not counted as misses; safeties and fumbled-kick TDs charged to the defense | As Sleeper scores them | Points allowed the same in all 3,166 D/ST games since 2021, kicker points in 99.8% |
+
+Not touched: the rest-of-season model, trade values' method, Pre-Season, Draft, Keepers, the Weekly Report.
+
+## How it was carried over
+
+- `stats.html`: the Stats block is a copy of the dynasty page's (Dec 19). A three-way merge brought it up to the Dec 22 version: nine of ten copied blocks hadn't changed there; the tenth had six conflicts, all colours or
+  wording, settled in this site's favour.
+- `scripts/`: `build_proj.py`, `build_lines.py` and `kdst_log.py` were untouched copies and are replaced; `mix.py` and `mix_model.json` are new; `build_stats.py` was merged (no conflicts), this site's own parts kept.
+- `engines/vorp.js`: next week reads the mix (`m` in `data/proj.json`), else the old blend. Leagues where a passing TD pays 5 now count as 6-point ones do, as on the Stats page.
+- `engines/mispricing.js` and `scripts/build_usage.py`: the new Role Forecast, same weights as the page. "Role rising / shrinking" is unchanged.
+- `data/stats/2025.json`: last season's finished file, read by Schedule Edge only (800 KB, loaded when that view opens). The Season menu still lists this season only. Next season the 2026 file takes its place by itself.
+- `build-data.yml`: yesterday's `proj.json` and `lines.json` go in, so teams that have played keep their numbers and a line the source blanks keeps its last value.
+
+## Proof that the two sites agree
+
+The same data files through both sites' own page code: Role Forecast and score 540 players, Schedule Edge 2,176 team-weeks, kickers and defenses 96 team-games, Proj 3,306 rows in each of three scorings. **0 differences.** The
+season file the two builders make is byte for byte the same. New `tests/site/check_models.mjs` (19) keeps it that way: both forecasts against the fitted model, one set of weights, next week = Proj on the Stats page in five
+scorings, page = script for every kicker and defense left.
+
+## Buy & Sell: does the score take the new Role Forecast?
+
+Yes, by a rule filed before the run (`scripts/backtests/buysell_role_v3/`). A better forecast of points isn't automatically better at spotting market mistakes, since part of what's new in it (last season, draft pick) the
+market already knows. On 2021-2025, against the same stand-in for the market as the Dec 21 backtest: signal 0.197 -> 0.216 (+0.019 [+0.005, +0.033]), at least as good in 4 of 5 seasons. Among startable players only it's level
+(+0.004 [-0.019, +0.027]). The small edge the page describes stays a small edge.
+
+## After it goes live
+
+Schedule Edge and the kicker formula change at once. The mix and the new Role Forecast wait for the next **Build data** run (daily at 3:17 am Central, or by hand); until then the pages show the old numbers, by design.
+
+## Where I'd look hardest for my own error
+
+- Two sites, two copies of the code. A change to one has to be made in both; the tests here catch a formula that drifts from its fitted model, not a new model on the other site.
+- "Sleeper has him under a point: its number stands" is this site's own tested rule and still applies here, so a deep bench player can differ from the Stats page by a point or so.
+- The mix learned Sleeper's habits through 2025. If Sleeper changes its projections it goes stale; refit each January with the dynasty site's.
+
+## Checks
+
+Phase 1 146, Phase 2 155 (+6: the mix), Phase 3 57 (+4: the new forecast), Phase 4 63, Pre-Season engine 123, Keepers 54, browser 242, Stats page 30, draft 57, Pre-Season page 212, stamps 7, styles 6, models 19 (new), syntax,
+and every Python suite (new: test_mix 18, test_kdst 9, test_role_priors 3, test_dec22_fixes 7; test_build_usage +2). Browser, models and Phase 3 also on a copy with the next build's data files. Opened at 390 px on that
+copy: Projections and Schedule Edge, no page errors.

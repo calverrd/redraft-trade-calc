@@ -4,7 +4,11 @@
 // a forecast of the next four games' full-PPR points per game from snap share, rush share, target share, air-yard
 // share and PPR PPG, read over his last 4 games and over his season and blended. Fit there on 2016-2025; held out
 // by season it missed by RB 3.39, WR 3.16, TE 2.45 PPG and beat xFP/G fitted the same way at every position. RB / WR /
-// TE only (no QB version). The WR calibration curve (its J17) is staged off there, so it's left out here too.
+// TE only (no QB version).
+// (Dec 22) Version 3 when the usage file has "rf": the same shares and scoring over his last 4 games and season, how thin the season still
+// is, last season's points a game, NFL year, draft pick, and his last 1 and 2 games against his season; the 0-100 score leaves out
+// last season, year and pick. Same weights as stats.html (tests/site/check_models.mjs holds the two together). Each season 2020-2025 by
+// a fit that never saw it, every forecast from a player's first game: average miss RB 3.33 -> 3.21, WR 3.06 -> 2.92, TE 2.09 -> 1.97.
 //
 // Redraft Mispricing Score, per position: the player's average percentile on two production reads (rest-of-season PPG in
 // the league's scoring and the Role Forecast) minus his percentile on market value (FantasyCalc redraft). Positive = the
@@ -27,6 +31,30 @@ export const ROLE_W2 = {  // UTIL_W2: forecast = c + a v1(last 4) + b v1(season)
   TE: { a: 0.3579, b: 0.7084, c: -0.341, top: 15.05 }
 };
 
+// version 3 (dynasty-trade-calc RF3_W, its NUMBERS.md N166 / N167): f = the forecast, u = the 0-100 score; intercept first, then forecastInputs' order
+export const RF3_W = {
+  RB: { top: 20.75,
+    f: [0.51481, 0.047042, -0.076858, -3.2727, 9.3076, -3.2342, 16.705, -23.581, 18.568, 0.20957, 0.49013, 0.79472, 0.00020652, 0.10353, -5.5335, 3.0229, -16.7, 8.9376, 63.277, -55.662, -0.34883, -0.38579, 0.018063, 0.36683, 0.070951, 7.6637, 3.3042, -0.22359, -0.5319, -0.16259, 0.095436, -1.2342, 0.020682, 1.4465, 1.0519, 0.031405, 0.16056, 1.6119],
+    u: [0.87136, 0.052257, -0.098124, -2.7365, 9.953, 0.99783, 16.544, -27.112, 21.669, 0.25112, 0.47913, 1.4208, -0.025021, 0.16831, -10.402, 9.6696, -36.117, 30.418, 76.459, -70.188, -0.40004, -0.37107, 0.020592, 1.1866, 0.94195, 0.03074, 0.022897, 1.6112] },
+  WR: { top: 18.24,
+    f: [-0.19644, 0.016743, -0.026411, 38.562, -29.357, 5.3809, 11.103, -1.1763, -0.62573, 0.30457, 0.48132, 0.075011, 0.012342, 0.064849, -74.567, 65.326, -20.25, 7.0761, -3.7069, 6.4033, -0.78496, -0.093614, 0.0028651, 0.54109, 0.30714, 7.8022, 0.055123, 2.109, 0.071, -0.46173, 0.10821, -1.364, 0.0064062, 1.3563, 2.4628, 0.021391, 0.93803, 0.86754],
+    u: [0.31355, 0.01583, -0.043165, 36.901, -25.706, 5.1334, 14.829, -0.59905, -0.19932, 0.31259, 0.50254, 0.83876, 0.010477, 0.1116, -72.56, 65.109, -22.744, 14.763, -4.806, 6.9191, -0.78349, -0.10147, 0.0057753, 1.2558, 2.3199, 0.0215, 0.93217, 0.6746] },
+  TE: { top: 15.05,
+    f: [0.10851, 0.022501, -0.029934, 28.556, -11.02, 3.0048, 26.857, 4.4255, 0.11647, 0.14216, 0.31694, -0.66312, -0.023429, 0.079282, -51.985, 64.322, -27.549, 7.9898, -1.4673, -4.9542, -0.10485, -0.37588, -0.015126, 0.53564, -0.88368, 10.146, 1.0973, -0.025862, -0.13248, -0.085561, 0.20063, -1.7092, 0.0071081, 1.6912, -0.69275, 0.016971, -0.072143, 2.9219],
+    u: [0.43461, 0.022728, -0.043124, 24.876, -9.6875, 2.8112, 29.471, 3.9689, 3.3811, 0.15003, 0.30931, -0.31188, -0.02658, 0.11697, -39.748, 75.788, -25.953, 12.67, 0.15469, -8.4781, -0.11722, -0.33894, 0.0064557, 1.7601, -1.0737, 0.017497, -0.028133, 2.7591] } };
+export const RF3_THIN = 4;   // thin = 4 / (games + 4): 0.8 after one game, 0.5 after 4, 0.2 after 16
+
+/** Version 3's inputs from one usage row: {f, u}. m = [snap %, rush share, target share, air-yard share, PPR PPG]; l2 / l1 = [snap %, rush share,
+ *  target share] over his last 2 games / last game; rf = [last season's PPR PPG or null, NFL season, draft pick (262 = undrafted)]. */
+export function forecastInputs(u) {
+  const t = RF3_THIN / (u.s.g + RF3_THIN), raw = [0, 1, 2, 3, 4].flatMap(i => [u.l4.m[i] || 0, u.s.m[i] || 0]), now = [t, ...raw.map(x => x * t)];
+  const [py, yr, pick] = u.rf, no = py == null ? 1 : 0, yg = yr != null && yr <= 3 ? 1 : 0, lp = Math.log(pick || 262);
+  const past = [py || 0, (py || 0) * t, no, no * t, yg, yg * t, lp * yg, lp * yg * t, lp * no, lp * no * t];
+  const move = [u.l2, u.l1].flatMap(v => [0, 2, 1].map(i => (v[i] || 0) - (u.s.m[i] || 0)));   // snaps, targets, rushes
+  return { f: [...raw, ...now, ...past, ...move], u: [...raw, ...now, ...move] };
+}
+const dot = (w, x) => Math.max(0, x.reduce((a, v, i) => a + w[i + 1] * v, w[0]));
+
 // Thresholds, each with its source:
 export const MIN_GAMES = 4;          // the forecast's last-4-games read needs 4 games
 export const ROLE_MOVE = 8;          // role rising / falling: last-4 read vs season read, 8+ points on the 0-100 scale
@@ -46,8 +74,9 @@ export function roleForecast(pos, u) {
   if (!ROLE_W[pos] || !u || u.s.g < MIN_GAMES) return null;
   const B = ROLE_W2[pos];
   const last = v1(pos, u.l4.m), season = v1(pos, u.s.m);
-  const pred = Math.max(0, B.c + B.a * last + B.b * season);
-  return { pred, score: Math.max(0, Math.min(100, 100 * pred / B.top)), move: 100 * (last - season) / ROLE_W[pos].top };
+  const old = Math.max(0, B.c + B.a * last + B.b * season), move = 100 * (last - season) / ROLE_W[pos].top;
+  if (Array.isArray(u.rf) && u.l2 && u.l1) { const x = forecastInputs(u), R = RF3_W[pos]; return { pred: dot(R.f, x.f), score: Math.min(100, 100 * dot(R.u, x.u) / R.top), move, old, v: 3 }; }
+  return { pred: old, score: Math.max(0, Math.min(100, 100 * old / B.top)), move, old, v: 2 };
 }
 
 // Box-score columns (usage.json "box") -> Sleeper scoring keys, as dynasty-trade-calc's STATS_LINEAR. Per-game

@@ -1,7 +1,7 @@
 // Phase 3 gate, offline, on made-up data: node tests/engines/check_phase3.mjs
 // Free agents exclude every rostered and IR player; Buy / Sell scores are finite and sort cleanly; the Role Forecast
 // port, league scoring of box totals, expected points and the FAAB rule.
-import { roleForecast, boxPoints, expectedPpg, mispricing, usageFor, ROLE_W, ROLE_W2, MIN_GAMES, BOARD_CUT, TD_FLAG } from '../../assets/js/engines/mispricing.js';
+import { roleForecast, forecastInputs, boxPoints, expectedPpg, mispricing, usageFor, ROLE_W, ROLE_W2, RF3_W, MIN_GAMES, BOARD_CUT, TD_FLAG } from '../../assets/js/engines/mispricing.js';
 import { freeAgents, waiverBoards, FAAB_PCT_PER_POINT } from '../../assets/js/engines/waivers.js';
 import { buildValueTable } from '../../assets/js/engines/trade.js';
 import { DEFAULT_SETTINGS, buildProjections, computeVorp } from '../../assets/js/engines/vorp.js';
@@ -25,6 +25,13 @@ const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
   ok(ROLE_W.WR.w[2] === 21.65826 && ROLE_W2.TE.b === 0.7084 && ROLE_W.RB.top === 20.89, 'weights are the dynasty site\'s N59 / N60 values');
   ok(roleForecast('QB', { s: { g: 10, m: s }, l4: { g: 4, m: l } }) === null && roleForecast('RB', { s: { g: MIN_GAMES - 1, m: s }, l4: { g: 3, m: l } }) === null && roleForecast('WR', null) === null, 'no forecast for QBs, under 4 games, or no usage');
   ok(roleForecast('TE', { s: { g: 5, m: [0, 0, 0, 0, 0] }, l4: { g: 4, m: [0, 0, 0, 0, 0] } }).pred >= 0, 'forecast never below 0');
+  // (Dec 22) the third version, when the usage row has last season / NFL season / draft pick and his last 2 games and last game (tests/site/check_models.mjs checks it against the fitted model)
+  const u3 = { s: { g: 10, m: s }, l4: { g: 4, m: l }, l2: [85, 0.62, 0.13], l1: [60, 0.4, 0.1], rf: [14.2, 2, 40] }, r3 = roleForecast('RB', u3), dot = (w, x) => x.reduce((a, v, i) => a + w[i + 1] * v, w[0]), x = forecastInputs(u3);
+  ok(r3.v === 3 && x.f.length === 37 && x.u.length === 27 && near(r3.pred, dot(RF3_W.RB.f, x.f)) && near(r3.score, 100 * dot(RF3_W.RB.u, x.u) / 20.75) && near(r3.move, rf.move) && near(r3.old, want), 'third version: 37 inputs for the forecast, 27 for the score; role rising / shrinking as before');
+  ok(near(x.f[1], 70) && near(x.f[0], 80) && near(x.f[10], 4 / 14) && near(x.f.at(-6), 85 - 70) && near(x.f.at(-5), 0.13 - 0.1) && near(x.f.at(-3), 60 - 70), 'and they are in the order the weights were fit in');
+  const no = f => roleForecast('RB', { ...u3, rf: f });
+  ok(near(no([null, 1, 5]).score, r3.score) && Math.abs(no([null, 1, 5]).pred - r3.pred) > 0.2, "last season, year and pick move the forecast, never the 0-100 score");
+  ok(roleForecast('RB', { ...u3, l1: undefined }).v === 2, 'an older usage file: the second version');
 }
 
 // ---------- league scoring of box totals, expected points ----------

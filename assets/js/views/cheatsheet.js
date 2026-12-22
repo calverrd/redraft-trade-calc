@@ -1,8 +1,8 @@
 // Cheat Sheet (owner, Dec 19): every position side by side, ranked by this league's projections, rest of season or one
 // week, with each player marked as yours (blue ✓), the compared team's or a free agent (green +), or another team's.
 import { h, segBtn as btn, segGroup as group, teamSelect } from './dom.js?v=87b39916';
-import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=dca0dd0a';
-import { weekSource } from '../engines/vorp.js?v=d3f648d4';
+import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=ce89fd6a';
+import { weekSource } from '../engines/vorp.js?v=fe969df6';
 import { cheatSheet, CHEAT_POS } from '../engines/cheatsheet.js?v=cb2967af';
 
 const S = { mode: 'ros', week: null, vs: 'free', hide: false, pos: 'All' };

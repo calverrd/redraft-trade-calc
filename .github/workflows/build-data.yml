@@ -88,7 +88,9 @@ jobs:
         if: success() || failure()
         continue-on-error: true
         run: |
-          mkdir -p /tmp/projout && cp data/proj.json /tmp/projout/ 2>/dev/null || true
+          # yesterday's proj.json: teams that have played this week keep their numbers; yesterday's lines.json: a line the source blanks keeps its
+          # last posted value (both Dec 22, as on the dynasty site)
+          mkdir -p /tmp/projout; cp data/proj.json data/lines.json /tmp/projout/ 2>/dev/null || true
           # each runs whatever happened to the other (Gemini, Dec 19); the step fails if either did
           err=0
           python3 scripts/proj/build_proj.py /tmp/nflverse_raw /tmp/projout/proj.json && cp /tmp/projout/proj.json data/proj.json || err=1

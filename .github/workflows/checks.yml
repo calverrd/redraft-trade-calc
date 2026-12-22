@@ -31,5 +31,6 @@ jobs:
       - run: node tests/site/check_css.mjs
       - run: pip install numpy pandas scikit-learn scipy
       - run: for t in tests/proj/test_*.py; do python3 "$t" || exit 1; done
+      - run: node tests/site/check_models.mjs   # needs pandas: it runs scripts/proj/kdst_log.py beside the page
       - run: python3 tests/report/test_report_redraft.py
       - run: python3 tests/preseason/test_preseason.py

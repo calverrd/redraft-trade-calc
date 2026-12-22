@@ -1,0 +1,102 @@
+// One set of weekly numbers on both sites (Dec 22 2026): node tests/site/check_models.mjs
+// Runs stats.html's own script in a sandbox (no browser) and checks
+//   1. Role Forecast and the 0-100 score: stats.html's usageScore equals the fitted model on 60 player-weeks (fixtures/role_v3.json, written with the
+//      dynasty site's lab), and engines/mispricing.js gives the same two numbers from the usage row scripts/build_usage.py makes; same weights in both files;
+//   2. Schedule Edge: seEdges equals the fitted model for every offense, position and week (fixtures/sched_edge_v2.json); without last season's file it's off;
+//   3. next week's points: engines/vorp.js (Cheat Sheet, lineups, Waivers, trade values) equals Proj on the Stats page, in PPR, half PPR, TE premium and a
+//      6-point league; a file with no "m" falls back to the old blend on both;
+//   4. kickers and defenses: the page's projection equals scripts/proj/kdst_log.py's, which data/kdst.json is made with, for every team-game left.
+// Break tests that must fail: another weight, another mix rule.
+import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import { execFileSync } from 'node:child_process';
+import { RF3_W, RF3_THIN, ROLE_W, ROLE_W2, roleForecast } from '../../assets/js/engines/mispricing.js';
+import { buildProjections, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..'), rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
+let pass = 0; const fails = [];
+const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${extra !== '' ? ` (${extra})` : ''}`); };
+
+// stats.html's script, with files read from the repo and no screen to draw on
+const html = fs.readFileSync(path.join(ROOT, 'stats.html'), 'utf8'), js = html.slice(html.indexOf('<script>\n') + 9, html.lastIndexOf('</script>'));
+const doc = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, documentElement: { classList: { contains: () => false, toggle() {}, add() {} }, style: {} }, body: { classList: { toggle() {} } } };
+const sb = { document: doc, location: { origin: 'http://x', search: '' }, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console: { log() {}, warn() {}, error() {} }, setTimeout: () => 0, clearTimeout() {},
+  fetch: u => { const f = path.join(ROOT, String(u).split('?')[0].replace(/^\.\//, '')); return Promise.resolve(/^https?:/.test(String(u)) || !fs.existsSync(f) ? { ok: false, status: 404, json: () => Promise.reject(new Error('404')) } : { ok: true, json: async () => JSON.parse(fs.readFileSync(f, 'utf8')) }); } };
+sb.window = Object.assign(sb, { innerWidth: 1280, addEventListener() {}, postMessage() {} }); sb.window.parent = sb.window;
+const ctx = vm.createContext(sb); vm.runInContext(js, ctx, { timeout: 10000 });
+const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(${s})`)), give = (k, v) => { sb[k] = JSON.parse(JSON.stringify(v)); };
+
+// ---------- 1. Role Forecast and the score ----------
+{
+  const FX = rd('tests/site/fixtures/role_v3.json').rows, KEYS = ['snpp', 'rsh', 'tsh', 'aysh'];
+  // a game's points as receiving yards, so the page scores them itself
+  give('__fx', FX.map(x => ({ ...x, h: x.h.map(g => ({ w: g.w, snpp: g.snpp, rsh: g.rsh, tsh: g.tsh, aysh: g.aysh, cy: g.pts * 10, tgt: g.touch ? 1 : 0, car: 0, att: 0 })) })));
+  const page = J('__fx.map(x => { const u = usageScore(x.pos, x.h, x.h, x.rf); return { v: u.v, proj: u.proj, score: u.score, role: u.score * RF3_W[x.pos].top / 100 }; })');
+  const gap = (k, w) => Math.max(...page.map((r, i) => Math.abs(r[k] - FX[i][w])));
+  ok(FX.length === 60 && page.every(r => r.v === 3) && gap('proj', 'proj') < 0.005, "page: the forecast equals the fitted model's on 60 player-weeks", gap('proj', 'proj'));
+  ok(gap('role', 'role') < 0.005, "page: the 0-100 score equals the fitted model's", gap('role', 'role'));
+  ok(JSON.stringify(J('RF3_W')) === JSON.stringify(RF3_W) && J('RF3_THIN') === RF3_THIN, 'the forecast has the same weights in stats.html and engines/mispricing.js');
+  ok(JSON.stringify(J('UTIL_W')) === JSON.stringify(ROLE_W) && JSON.stringify(J('UTIL_W2')) === JSON.stringify(ROLE_W2), 'and so does its second version (role rising / shrinking, and files without "rf")');
+  const mean = (h, k) => h.reduce((a, g) => a + (k === 'ppr' ? g.pts : g[k]), 0) / h.length, m = h => [...KEYS, 'ppr'].map(k => mean(h, k)), mv = h => ['snpp', 'rsh', 'tsh'].map(k => mean(h, k));
+  const row = x => ({ s: { g: x.h.length, m: m(x.h) }, l4: { g: Math.min(4, x.h.length), m: m(x.h.slice(-4)) }, l2: mv(x.h.slice(-2)), l1: mv(x.h.slice(-1)), rf: x.rf });
+  const long = FX.map((x, i) => [x, i]).filter(([x]) => x.h.length >= 4), eng = long.map(([x]) => roleForecast(x.pos, row(x)));
+  const g2 = Math.max(...eng.map((r, k) => Math.max(Math.abs(r.pred - page[long[k][1]].proj), Math.abs(r.score - page[long[k][1]].score))));
+  ok(long.length >= 20 && eng.every(r => r.v === 3) && g2 < 1e-6, `Buy & Sell and Waivers read the same forecast as the Stats page (${long.length} player-weeks)`, g2);
+  const x0 = long[0][0], old = roleForecast(x0.pos, { ...row(x0), rf: undefined });
+  ok(old.v === 2 && Math.abs(old.pred - J(`usageScore('${x0.pos}', __fx[${long[0][1]}].h, __fx[${long[0][1]}].h).proj`)) < 1e-9, 'a usage file without "rf": the second version, as on the Stats page');
+  ok(long.some(([x], k) => Math.abs(eng[k].pred - eng[k].old) > 0.5), 'break test: the two versions differ, so the checks above can tell them apart');
+}
+
+// ---------- 2. Schedule Edge ----------
+{
+  const FX = rd('tests/site/fixtures/sched_edge_v2.json');
+  const mk = (rows, season, weeks) => { const by = {}; rows.forEach(([w, tm, opp, pos, pts]) => { (by[`${tm}|${pos}`] ||= { gid: `${tm}${pos}`, n: `${tm} ${pos}`, pos, sl: '', rows: [] }).rows.push({ w, tm, opp, cy: pts * 10 }); }); return { season, weeks, players: Object.values(by) }; };
+  give('__now', mk(FX.now, 2026, FX.t - 1)); give('__last', mk(FX.last, 2025, 18)); give('__lines', { season: 2026, built: 'fixture', g: FX.lines });
+  const R = J(`(() => { LINES.data = __lines; LINES.cache = null; STATS.files[2025] = __last; SF.cache = {}; const o = {}; ['QB', 'RB', 'WR', 'TE'].forEach(p => { o[p] = seEdges(__now, STATS_STD_SC, p, ${FX.t}).by; }); return o; })()`);
+  const tk = J(`Object.fromEntries(${JSON.stringify([...new Set(FX.want.map(x => x[1]))])}.map(t => [t, teamKey(t)]))`);
+  const gaps = FX.want.map(([w, tm, pos, e]) => [Math.abs((R[pos][`${tk[tm]}|${w}`] || {}).e - e), `${pos} ${tm} W${w}`]).sort((a, b) => b[0] - a[0]);
+  ok(gaps.length === 464 && gaps[0][0] < 0.005, 'Schedule Edge: the rating equals the fitted model on 464 offense-games', gaps[0]);
+  ok(ev(`(() => { delete STATS.files[2025]; STATS.fail[2025] = Date.now(); Object.keys(SE2_CACHE).forEach(k => delete SE2_CACHE[k]); return seEdges(__now, STATS_STD_SC, 'WR', ${FX.t}) === null; })()`), "without last season's file it stays off (the page then sorts by points allowed)");
+  const last = rd('data/stats/2025.json'); ok(last.final && last.season === 2025 && Object.keys(last.players).length > 400, "data/stats/2025.json: last season's finished file is here for it");
+  ok(!rd('data/stats/index.json').seasons.some(s => s.season === 2025), 'and the Season menu still lists this season only');
+  ev('LINES.data = null; LINES.cache = null; SF.cache = {}; delete STATS.fail[2025];');
+}
+
+// ---------- 3. next week's points: the engine against Proj on the Stats page ----------
+{
+  const COLS = ['pass_yd', 'pass_td', 'pass_int', 'rush_yd', 'rush_td', 'rec', 'rec_yd', 'rec_td', 'fum_lost'], S = { 1: ['QB', [251, 1.7, 0.8, 18, 0.2, 0, 0, 0, 0.2]], 2: ['WR', [0, 0, 0, 2, 0, 5.9, 78, 0.5, 0.1]], 3: ['TE', [0, 0, 0, 0, 0, 4.8, 51, 0.4, 0]], 4: ['RB', [0, 0, 0, 68, 0.6, 2.9, 21, 0.1, 0.1]], 5: ['WR', [0, 0, 0, 0, 0, 3.1, 40, 0.2, 0]] };
+  const P = { 1: [19.4, 22.8], 2: [13.1], 3: [11.6], 4: [14.2], 5: [8.8] }, blend = { QB: 0.6, RB: 0.25, WR: 0.3, TE: 0.45 }, m = { 1: 2.1, 2: -2.4, 3: 1.5, 4: -1.3 };   // 5: no mix for him
+  const STATS_ = ['pass_att', 'pass_yd', 'pass_td', 'pass_int', 'carries', 'rush_yd', 'rush_td', 'targets', 'rec', 'rec_yd', 'rec_td', 'fum_lost', 'two_pt'];
+  const ros = { season: 2026, asofWeek: 15, stats: STATS_, byes: {}, lastGame: {}, players: Object.fromEntries(Object.entries(S).map(([id, [pos]]) => [id, { pos, team: 'KC', avail: 0.9, pg: STATS_.map(() => 1), games: [16, 17, 18] }])) };
+  const PPR = { pass_yd: 0.04, pass_td: 4, pass_int: -2, rush_yd: 0.1, rush_td: 6, rec: 1, rec_yd: 0.1, rec_td: 6, fum_lost: -2 };
+  const LG = { 'full PPR': PPR, 'half PPR': { ...PPR, rec: 0.5 }, '1.5 TEP': { ...PPR, bonus_rec_te: 0.5 }, '6-point passing TDs': { ...PPR, pass_td: 6, pass_int: -4 }, '5-point passing TDs': { ...PPR, pass_td: 5 } };
+  const raw = Object.fromEntries(Object.entries(S).map(([id, [pos, v]]) => { const st = Object.fromEntries(COLS.map((c, i) => [c, v[i]])); st.pts_ppr = COLS.reduce((a, c, i) => a + (c === 'pass_int' ? -1 : PPR[c]) * v[i], 0); if (pos === 'TE') st.bonus_rec_te = st.rec; return [id, { stats: st, player: { position: pos }, team: 'KC', opponent: 'DEN' }]; }));
+  const run = (doc, sc) => { give('__doc', doc); give('__sl', raw); give('__sc', sc);
+    const a = J('(() => { PROJ.doc = __doc; PROJ.sl = __sl; return Object.keys(__sl).map(i => [i, projOf(i, __sc).v]); })()');
+    const cols = [...COLS, 'bonus_rec_te'], slp = Object.fromEntries(Object.entries(S).map(([id, [pos, v]]) => [id, [...v, pos === 'TE' ? v[5] : 0]]));
+    const b = buildProjections({ ros, settings: { ...DEFAULT_SETTINGS, scoring: sc }, news: { week: doc, sleeper: { season: 2026, weeks: { 16: { cols, p: slp } } }, depth: { inj: {} } } });
+    return a.map(([i, v]) => [i, v, b.players[i].weekly[16], b.players[i].next]); };
+  const doc = { season: 2026, week: 16, blend, p: P, m, mix: { form: 'test' }, teams: ['KC', 'DEN'] };
+  for (const [lab, sc] of Object.entries(LG)) { const r = run(doc, sc), bad = r.filter(([, v, w]) => Math.abs(v - w) > 0.0501); ok(!bad.length && r.slice(0, 4).every(x => x[3] === 'mix') && r[4][3] === 'blend', `${lab}: the engine's next week = Proj on the Stats page (rounded to 0.1)`, JSON.stringify(r)); }
+  const { m: _, mix: __, ...noMix } = doc; { const r = run(noMix, PPR); ok(r.every(([, v, w, n]) => Math.abs(v - w) <= 0.0501 && n === 'blend'), 'a file with no mix: the old blend on both', JSON.stringify(r)); }
+  { const a = run(doc, PPR), b = run(noMix, PPR); ok(a.slice(0, 4).every((x, i) => Math.abs(x[2] - b[i][2]) > 0.1), 'break test: the mix and the old blend differ for each of the four'); }
+  ev('PROJ.doc = null; PROJ.sl = null;');
+}
+
+// ---------- 4. kickers and defenses: page = scripts/proj/kdst_log.py, on the repo's own files ----------
+{
+  ev('LINES.err = 0; LINES.loading = false;'); await ev('(async () => { await statsLoad(); await statsLoad(STATS.index.current); linesLoad(); })()');
+  for (let i = 0; i < 200 && !ev('!!LINES.data'); i++) await new Promise(r => setTimeout(r, 25));
+  const season = J('STATS.index.current'), lines = rd('data/lines.json'), left = [...new Set(lines.g.filter(g => g[6] == null).map(g => g[0]))].sort((a, b) => a - b);
+  if (!left.length || Number(lines.season) !== season) ok(true, '');
+  else {
+    const py = `import sys, json, importlib.util\nsys.argv = ['kdst_log.py', '/none', 'data']\ns = importlib.util.spec_from_file_location('m', 'scripts/proj/kdst_log.py'); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\nprint(json.dumps({w: m.ours(${season}, w) for w in ${JSON.stringify(left)}}))`;
+    const K = JSON.parse(execFileSync('python3', ['-c', py], { cwd: ROOT, maxBuffer: 16 << 20 }).toString());
+    const page = J(`(() => { const F = STATS.files[${season}], K = kProjector(F, K_STD_SC, false), D = dstProjector(F, DEF_STD_SC, false, linesIdx()), o = {};
+      LINES.data.g.filter(g => ${JSON.stringify(left)}.includes(g[0])).forEach(g => [[g[1], g[2]], [g[2], g[1]]].forEach(([t, u]) => { const k = K.projOf(teamKey(t), teamKey(u), g[0]), d = D.projOf(teamKey(t), teamKey(u), g[0]); o[g[0] + '|' + t] = [k && k.pj, d && d.pj]; })); return o; })()`);
+    const rows = Object.entries(page).map(([k, v]) => { const [w, t] = k.split('|'); return [k, v, (K[w] || {})[t]]; }), bad = rows.filter(([, v, s]) => !s || !v || Math.abs(v[0] - s[0]) > 0.00501 || Math.abs(v[1] - s[1]) > 0.00501);
+    ok(rows.length >= 24 && !bad.length, `kickers and defenses: page = script for all ${rows.length} team-games left`, JSON.stringify(bad.slice(0, 3)));
+  }
+}
+
+console.log(`\n${pass} passed, ${fails.length} failed`);
+for (const f of fails) console.log('FAIL:', f);
+process.exit(fails.length ? 1 : 0);

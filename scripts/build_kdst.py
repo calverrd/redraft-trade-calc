@@ -7,11 +7,14 @@ Usage: python3 scripts/build_kdst.py RAW_DIR STATS_JSON OUT [PLAYERS_JSON]
   STATS_JSON build_stats.py's file for the season (its "k" and "def" blocks: team kicking and defense by game)
 
 The projection is dynasty-trade-calc's Schedule Edge K / D/ST model, run through its own port, scripts/proj/kdst_log.py
-(copied unchanged from dynasty-trade-calc; its ours() function), in standard scoring:
+(copied unchanged from dynasty-trade-calc; its ours() function; the same formulas as stats.html), in standard scoring:
   D/ST game = avg + 0.172 (own - avg) + 0.15 opp_effect - s (0.406 (opp_implied - league_implied) + 0.062), s = avg / 6.16
-  K game    = avg + 0.396 (own - avg) + s (0.155 (implied - league_implied) + 0.573 dome - 0.28),           s = avg / 7.81
+  K game    = avg + 0.191 (own - avg) + 0.076 (implied - league_implied) + 0.069 spread + 0.367 fixed dome - 0.346 outdoors from Week 13 on - 0.071
+              (Dec 22, second version: the point spread and the cold are new. Fit on 2000-2025; each season 2004-2025 by weights fit on earlier ones it
+              put the better of two kickers first 56.8% of the time, from 56.3%, ahead in 18 of 22 seasons; since 2018 the gain is small, +0.14 points)
 Implied team totals come from the posted betting line in nflverse's schedule (build_lines.py), or, for weeks with no
-line yet, from each team's last 6 posted lines ("est"). Backtested there on 2023-2025; graded live there by kdst_log.py.
+line yet, from each team's last 6 posted lines ("est"). Backtested there on 2018-2025: ahead of Sleeper's in 7 of 8 seasons at both positions; in 2026
+so far defenses are ahead (61.7% of pairs right against 60.8%) and kickers behind (53.2% against 54.6%). Graded live there by kdst_log.py.
 
 Each team's kicker = the kicker who kicked for it in its latest game (nflverse weekly stats), as a Sleeper id: from
 DynastyProcess's id table, else this site's data/players.json (its gsis id, then a unique kicker name on that team). A team whose

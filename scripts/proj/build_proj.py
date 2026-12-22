@@ -15,6 +15,10 @@ Targets: PPR points; for QBs also 6-point passing TD scoring.
 Late news (patch 106): a player Questionable on the final injury report whom Sleeper lists Out / Doubtful / IR / Sus at
 run time counts as out (no projection; his teammates get his share). The Sunday runs after inactives post use this.
 
+The shown number (Dec 22 2026, mix.py): Sleeper and ours mixed, then a small learned correction (and, only if CONSENSUS_ON, the expert consensus
+in the mix). Written as "m", the points to add to Sleeper's own number; the fixed-weight blend stays in the file ("p", "blend") as the
+fallback and the yardstick.
+
 Usage: python scripts/proj/build_proj.py RAW_DIR data/proj.json   (downloads nflverse files into RAW_DIR)
   PROJ_SLEEPER_PLAYERS=<file>: read Sleeper's players file from disk (tests); PROJ_LOCAL_IDS=1: keep a saved id file.
 """
@@ -60,6 +64,13 @@ RANGES_ON = BUNDLE_ON and not os.environ.get("PROJ_RANGES_OFF")   # NUMBERS N137
 # scripts/backtests/priors_check/. The .fillna(8.0) below is never reached (only these four positions are kept).
 POS_PRIOR = {"QB": 15.5, "RB": 8.5, "WR": 8.5, "TE": 6.5}
 BLEND = {"QB": 0.6, "RB": 0.25, "WR": 0.3, "TE": 0.45}   # our share of the blend (rest = Sleeper), fit on 2025
+# (Dec 22 2026) the learned mix, mix.py / mix_model.json (NUMBERS N161-N163; scripts/backtests/stack_lab). MIX_ON = False (or PROJ_MIX_OFF=1): no
+# "m" in the file and the page shows the fixed-weight blend, as before.
+MIX_ON = not os.environ.get("PROJ_MIX_OFF")
+# The expert consensus ranks inside the mix: OFF. On Dec 18 2026 the owner set that feed (fetch_fp_ecr.py) as comparison only, so it stays out of
+# the shown number until he says yes. Tested both ways (stack_lab): on, the gain over the old blend about doubles (-0.28 against -0.14
+# squared error, 2022-2025). To turn it on: True here, and the consensus wording in index.html (AB_GRADES, ABOUT_R). PROJ_CONSENSUS=1: tests.
+CONSENSUS_ON = False or os.environ.get("PROJ_CONSENSUS") == "1"
 os.makedirs(RAW, exist_ok=True)
 
 
@@ -152,6 +163,53 @@ def offseason_skip(g_cur):
             and not os.environ.get("PROJ_OFFSEASON"))
 
 
+def log_lines(log, snap, kept):
+    """Append this run's lines to lines-log.csv. kept = 1: fill_games used the last posted line, so it isn't a fresh one (Dec 21 2026,
+    Fable). A log from before the column gets it first, as 0 (nothing was ever filled then), so every row has the same fields."""
+    if os.path.exists(log):
+        with open(log) as f:
+            old = f.read().splitlines()
+        if old and "kept" not in old[0].split(","):
+            tmp = log + ".tmp"
+            with open(tmp, "w") as f:
+                f.write("\n".join([old[0] + ",kept"] + [r + ",0" for r in old[1:] if r]) + "\n")
+            os.replace(tmp, log)
+    snap = snap.assign(kept=[int(f"{int(r.week)}|{r.home_team}|{r.away_team}" in kept) for r in snap.itertuples()])
+    snap.to_csv(log, mode="a", header=not os.path.exists(log), index=False)
+
+
+def fill_games(games, path, season):
+    """(Dec 21 2026, Fable) Fills blank lines of this season's unplayed games, in place, from the last posted ones in data/lines.json (the
+    twin of keep_posted in build_lines.py; kept here because labs and the leak test run copies of this file on their own). The whole old
+    line, never half of each. Returns the filled games."""
+    try:
+        old = json.load(open(path))
+    except (OSError, ValueError):
+        return []
+    if old.get("season") != season:
+        return []
+    was = {(r[0], r[1], r[2]): r for r in old.get("g") or [] if r[3] is not None and r[4] is not None}
+    done = []
+    for i, r in games[(games.season == season) & games.home_score.isna() & (games.spread_line.isna() | games.total_line.isna())].iterrows():
+        o = was.get((int(r.week), r.home_team, r.away_team))
+        if o:
+            games.loc[i, ["spread_line", "total_line"]] = [float(o[3]), float(o[4])]; done.append(f"{o[0]}|{o[1]}|{o[2]}")
+    return done
+
+
+def fill_roofs(games, season):
+    """(Dec 22 2026) nflverse posts "open" / "closed" for a retractable roof only once the game is over, so an upcoming game there came with a
+    blank roof and read as outdoors, while the model learned those stadiums as indoors (closed 5 times in 6 since 2021). In those
+    games our number ran 0.55 points low for QBs and 0.37 for WRs (2020-2026; -0.10 and -0.01 with the roof known). A blank roof at
+    a home team whose last two seasons of home games were mostly posted open / closed now counts as closed (NUMBERS N165). In place; returns the games filled."""
+    past = games[games.season.between(season - 2, season) & games.roof.notna()]
+    share = past.roof.isin(["open", "closed"]).groupby(past.home_team).mean()
+    retract = set(share[share > 0.5].index)   # by stadium: ARI, ATL, DAL, HOU, IND today; the odd neutral-site game doesn't make a team one
+    blank = (games.season == season) & games.home_score.isna() & games.roof.isna() & games.home_team.isin(retract)
+    games.loc[blank, "roof"] = "closed"
+    return [f"{int(r.week)}|{r.home_team}" for r in games[blank].itertuples()]
+
+
 def main():
     games = pd.read_csv(get(GAMES_URL, "games.csv", fresh=True), low_memory=False)
     games = games[games.game_type == "REG"].copy()
@@ -160,6 +218,15 @@ def main():
     if offseason_skip(g_cur):
         print(f"Offseason ({cur} schedule, no game played): nothing written (PROJ_OFFSEASON=1 to build anyway)")
         return
+    # (Dec 21 2026, Fable) nflverse blanks lines for a while on some Sundays; a team with no line gets no projection (the
+    # implied_team_total filter on `test` below), so an unplayed game keeps the last line data/lines.json has
+    kept = fill_games(games, os.path.join(os.path.dirname(OUT), "lines.json"), cur)
+    if kept:
+        print(f"  lines blank at the source, last posted ones used: {', '.join(kept)}")
+    roofs = fill_roofs(games, cur)
+    if roofs:
+        print(f"  retractable roofs not posted yet, counted as closed: {len(roofs)} games")
+    g_cur = games[games.season == cur]
     unplayed = g_cur[g_cur.home_score.isna()]
     if unplayed.empty:
         print("Regular season over; nothing to project.")
@@ -365,6 +432,9 @@ def main():
     played = (df.attempts + df.carries + df.targets > 0) | (df.ppr != 0)
     train = df[(df.fut == 0) & played & df.implied_team_total.notna() & (df.season >= FIRST_TRAIN)]
     test = df[(df.fut == 1) & df.implied_team_total.notna()].copy()
+    noline = sorted(df[(df.fut == 1) & df.implied_team_total.isna()].team.unique())
+    if noline:
+        print(f"::warning::No betting line for {', '.join(noline)}: no projections of ours for them this run")
 
     # fit settings and the 50/50 average: NUMBERS.md N5 (bigger boosting and boosting alone were tried; the rest wasn't, R4)
     def fit(tr, te, feats, y):
@@ -447,11 +517,15 @@ def main():
             v.append(round(float(r.proj6), 2))
         P[r.sleeper_id] = v
     sl_feed = fetch_sleeper(cur, wk)
-    R, R_INFO = build_ranges(test, train, predict_ppr, sl_feed, games, cur)
+    MX, MIX_INFO = build_mix(test, sl_feed, games, ids, cur, wk, teams_todo)
+    R, R_INFO = build_ranges(test, train, predict_ppr, sl_feed, games, cur, MX)
     doc = {"season": cur, "week": wk, "built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
            "blend": BLEND, "teams": sorted(teams_todo),   # teams still to play this week (others' players are locked)
            "note": "ours: [PPR, QB 6-pt-TD points]; the page blends with Sleeper's projection",
            "p": P}
+    if MX is not None:
+        # points to add to Sleeper's full-PPR number (QBs at -2 an interception) for the shown projection; the page adds it to Sleeper's live number
+        doc["m"], doc["mix"] = {r.sid: round(float(r.delta), 2) for r in MX.itertuples()}, MIX_INFO
     if wx_meta:
         doc["wx"] = wx_meta
     if R:
@@ -465,33 +539,48 @@ def main():
     if len(P) < 9 * len(teams_todo):
         print(f"Only {len(P)} players projected for {len(teams_todo)} teams; not writing.")
         sys.exit(1)
-    # (patch 106, Gemini) later in the week only the teams still to play are projected. Keep the earlier run's numbers
-    # for the teams that have already played (or are playing) this week, so the page's Ours column doesn't empty out
-    # for them. Only players on a team outside teams_todo are carried: anyone on a team still to play who dropped out of
-    # this run (ruled out, say) stays out. doc["teams"] still lists only the teams still to play, and the snapshot
-    # below gets this run's own players only.
-    out_doc = doc
     try:
         prev = json.load(open(OUT)) if os.path.exists(OUT) else None
     except Exception:  # noqa: BLE001
         prev = None
-    if prev and prev.get("season") == cur and prev.get("week") == wk and isinstance(prev.get("p"), dict):
-        rt = recent[["player_id", "team"]].merge(sl, left_on="player_id", right_on="gsis_id", how="inner")
-        team_of = {str(a): b for a, b in zip(rt.sleeper_id, rt.team) if isinstance(a, str)}
-        keep = {sid: v for sid, v in prev["p"].items() if sid not in P and team_of.get(sid) and team_of[sid] not in teams_todo}
-        if keep:
-            out_doc = {**doc, "p": {**keep, **P}, "carried": len(keep)}
-            if isinstance(prev.get("r"), dict) and "r" in doc:
-                out_doc["r"] = {**{k: v for k, v in prev["r"].items() if k in keep}, **doc["r"]}
-            print(f"  kept {len(keep)} players from teams already under way this week")
-    write_json_atomic(OUT, out_doc)
+    rt = recent[["player_id", "team"]].merge(sl, left_on="player_id", right_on="gsis_id", how="inner")
+    team_of = {str(a): b for a, b in zip(rt.sleeper_id, rt.team) if isinstance(a, str)}
+    feed_team = {str(x["player_id"]): TEAM_FIX.get(x.get("team") or "", x.get("team") or "") for x in sl_feed if x.get("player_id")}
+    write_json_atomic(OUT, carry_over(doc, prev, team_of, feed_team, set(teams_todo)))
     # line snapshot for this run (closing lines vs run-day lines, checked next offseason)
     log = os.path.join(os.path.dirname(OUT), "lines-log.csv")
     snap = todo[["season", "week", "home_team", "away_team", "spread_line", "total_line"]].copy()
     snap.insert(0, "run", doc["built"])
-    snap.to_csv(log, mode="a", header=not os.path.exists(log), index=False)
+    log_lines(log, snap, kept)
     print(f"Wrote {OUT}: {len(P)} players, {cur} week {wk}")
-    snapshot(doc, todo, sl_feed)
+    snapshot(doc, todo, sl_feed, MX)
+
+
+def carry_over(doc, prev, team_of, feed_team, teams_todo):
+    """(patch 106, Gemini) Later in the week only the teams still to play are projected. Keep the earlier run's numbers for the teams that have
+    already played (or are playing) this week, so the page's Ours column doesn't empty out for them. Only players on a team outside teams_todo are
+    carried: anyone on a team still to play who dropped out of this run (ruled out, say) stays out. doc["teams"] still lists only the teams still to
+    play, and the snapshot gets this run's own players only.
+
+    (Dec 22, outside review) "m" too, the points the shown number adds to Sleeper's: without it a played team went back to the fixed blend at the
+    next run, off the number it showed before kickoff and off the centre of its own ranges. It is kept even when this run made no mix of its own (then
+    the file has "m" for those players and no "mix", and the page says so), and for players with no number of ours, who are found by Sleeper's team."""
+    if not (prev and prev.get("season") == doc["season"] and prev.get("week") == doc["week"] and isinstance(prev.get("p"), dict)):
+        return doc
+    played = lambda t: bool(t) and t not in teams_todo
+    out = dict(doc)
+    keep = {sid: v for sid, v in prev["p"].items() if sid not in doc["p"] and played(team_of.get(sid))}
+    if keep:
+        out["p"], out["carried"] = {**keep, **doc["p"]}, len(keep)
+        if isinstance(prev.get("r"), dict) and "r" in doc:
+            out["r"] = {**{k: v for k, v in prev["r"].items() if k in keep}, **doc["r"]}
+    now = doc.get("m") or {}
+    mix = {sid: v for sid, v in (prev.get("m") or {}).items() if sid not in now and (sid in keep or (sid not in doc["p"] and played(team_of.get(sid) or feed_team.get(sid))))}
+    if mix:
+        out["m"] = {**mix, **now}
+    if keep or mix:
+        print(f"  kept {len(keep)} players from teams already under way this week, {len(mix)} with their mix")
+    return out
 
 
 SLEEPER = "https://api.sleeper.com/projections/nfl/{s}/{w}?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE"
@@ -499,7 +588,58 @@ QB6 = {"pass_yd": 0.04, "pass_td": 6, "pass_int": -4, "rush_yd": 0.1, "rush_td":
 TEAM_FIX = {"LAR": "LA"}   # Sleeper code -> nflverse code
 
 
-def build_ranges(test, train, predict_ppr, sl_feed, games, cur):
+def consensus_ranks(ids, cur, wk, teams):
+    """This week's expert consensus position ranks, {Sleeper id: (average rank, spread)}, and its scrape date. {} on any trouble, or while the list is
+    still last week's (it turns over midweek)."""
+    try:
+        import fetch_fp_ecr as FE
+        import mix as MX
+        # PROJ_CONSENSUS_FILE: a saved copy (tests)
+        path = os.environ.get("PROJ_CONSENSUS_FILE") or get(FE.URL, "fp_latest_weekly.csv", optional=True, fresh=True)
+        rows = FE.parse(open(path, encoding="utf-8").read()) if path else []
+        key = FE.week_from_games(rows, open(os.path.join(RAW, "games.csv"), encoding="utf-8").read())
+        m = ids[["fantasypros_id", "sleeper_id"]].apply(pd.to_numeric, errors="coerce").dropna().astype(int).astype(str)
+        got = MX.consensus(rows, key, cur, wk, dict(zip(m.fantasypros_id, m.sleeper_id)), teams)
+        print(f"  consensus ranks: list is for {key}, {len(got)} players used, scraped {rows[0]['scrape_date'] if rows else None}")
+        return got, (rows[0]["scrape_date"] if rows and got else None)
+    except Exception as e:  # noqa: BLE001
+        print(f"  consensus ranks: not used ({type(e).__name__}: {str(e)[:160]})")
+        return {}, None
+
+
+def build_mix(test, sl_feed, games, ids, cur, wk, teams):
+    """The shown number (mix.py), one row a player, and the facts the page prints about it; (None, None) when it can't be built, and the page
+    falls back to the fixed-weight blend."""
+    if not MIX_ON:
+        return None, None
+    try:
+        import mix as MX
+        model = MX.load_model()
+        lines = MX.sleeper_lines(sl_feed)
+        lines = {k: v for k, v in lines.items() if TEAM_FIX.get(v["team"], v["team"]) in teams}   # teams still to play
+        if model is None or not lines:
+            return None, None
+        gone, blank, n_in = MX.check_inputs(model, test)
+        if gone:   # an input renamed or dropped here would be filled with its usual value, and the correction would drift without a word
+            print(f"  mix: {len(gone)} of its {n_in} builder inputs aren't in this build ({', '.join(gone[:8])}); not used")
+            return None, None
+        print(f"  mix: all {n_in} builder inputs present" + (f"; blank for everyone this run: {', '.join(blank)}" if blank else ""))
+        ranks, scraped = consensus_ranks(ids, cur, wk, teams) if CONSENSUS_ON else ({}, None)
+        D = MX.shown(test, lines, ranks, model, BLEND)
+        if len(D) < 5 * len(teams):   # NUMBERS N163: a healthy run has 13-14 Sleeper-projected players a team
+            print(f"  mix: only {len(D)} players for {len(teams)} teams; not used")
+            return None, None
+        mv = (D.shown - D.today).abs()
+        info = {"form": model["form"], "trained": model["trained"], "players": int(len(D)), "consensus": bool(CONSENSUS_ON),
+                "ranked": int(D.consensus.notna().sum()), "scraped": scraped}
+        print(f"  mix: {len(D)} players, {str(info['ranked']) + ' with a consensus rank' if CONSENSUS_ON else 'consensus off'}; moves the blend by {mv.mean():.2f} on average, {int((mv >= 1).sum())} by 1+ point")
+        return D, info
+    except Exception as e:  # noqa: BLE001
+        print(f"  mix: skipped ({type(e).__name__}: {str(e)[:200]}); the page keeps the fixed-weight blend")
+        return None, None
+
+
+def build_ranges(test, train, predict_ppr, sl_feed, games, cur, mx=None):
     """P20 / P50 / P80 for this week's players around the shown number, plus the K / D/ST band constants
     (scripts/proj/ranges.py; Stage 3 range lab). Returns (ranges by Sleeper id, info) or (None, None): any failure
     skips the ranges and leaves the projections as they are."""
@@ -521,6 +661,9 @@ def build_ranges(test, train, predict_ppr, sl_feed, games, cur):
         s = t.sleeper_id.map(slp)
         # the shown number in full PPR: Sleeper + BLEND x (ours - Sleeper), ours alone where Sleeper has none
         c = np.where(s.notna(), s + t.position.map(BLEND) * (t.proj - s), t.proj).astype(float)
+        if mx is not None:   # (Dec 22) the learned mix is the shown number: ranges centre on it
+            x = t.sleeper_id.map(dict(zip(mx.sid, mx.shown))).astype(float)
+            c = np.where(x.notna(), x, c)
         Pq = RG.player_ranges(hist, t, c)
         R = {sid: [round(float(a), 1), round(float(b), 1), round(float(d), 1), round(float(ce), 2)]
              for sid, (a, b, d), ce in zip(t.sleeper_id, Pq, c)}
@@ -554,7 +697,7 @@ def fetch_sleeper(season, week):
         return []
 
 
-def snapshot(doc, todo, sl=None):
+def snapshot(doc, todo, sl=None, mx=None):
     """Freeze this run's projections for the live scorecard (scripts/proj/scorecard.py): ours + Sleeper's projection
     and injury status per player, appended to data/projlog/<season>-w<week>.json. The scorecard grades each team
     from its last snapshot before kickoff, and the week's first snapshot separately (weekday vs closing lines).
@@ -566,25 +709,35 @@ def snapshot(doc, todo, sl=None):
         st, pl = x.get("stats") or {}, x.get("player") or {}
         if x.get("player_id") and st.get("pts_ppr") is not None:
             q6 = sum(v * float(st.get(k) or 0) for k, v in QB6.items())
+            # (Dec 20, Fable review 5) last field: Sleeper's projected interceptions, so the scorecard can grade a QB's
+            # Sleeper PPR at -2 per interception as the page does (R30-02); pts_ppr counts -1
             S[str(x["player_id"])] = [round(float(st["pts_ppr"]), 2), round(q6, 2) if pl.get("position") == "QB" else None,
-                                      pl.get("injury_status") or "", TEAM_FIX.get(x.get("team") or "", x.get("team") or ""), pl.get("position") or ""]
+                                      pl.get("injury_status") or "", TEAM_FIX.get(x.get("team") or "", x.get("team") or ""), pl.get("position") or "",
+                                      round(float(st.get("pass_int") or 0), 3) if pl.get("position") == "QB" else None]
     rows = {}
+    SH = {} if mx is None else {r.sid: [round(float(r.shown), 2), None if pd.isna(r.consensus) else round(float(r.consensus), 2)] for r in mx.itertuples()}
     # (patch 106, Gemini) late_out players too: Sleeper's feed has dropped them and they have no projection of ours, so
     # without a row here Streamers' "If he sits" would fall back to the depth chart's morning status (Questionable)
     for sid in set(doc["p"]) | set(S) | set(doc.get("late_out") or []):
         o = doc["p"].get(sid) or [None]
-        s_ = S.get(sid) or [None, None, "", "", ""]
+        s_ = S.get(sid) or [None, None, "", "", "", None]
         # (patch 106) status from this run's players file when it loaded: the projections feed's copy lags, and Sleeper
         # drops a ruled-out player's projection row entirely, which left his status blank (Thursday Dec 10, NE's Kyle
         # Williams after the inactives). Else the projections feed's copy, as before.
         st = SL_STATUS_SID.get(sid, s_[2]) if SL_STATUS_SID else s_[2]   # (Gemini) absent from the file (e.g. a FB): keep the feed's
-        rows[sid] = [o[0], o[1] if len(o) > 1 else None, s_[0], s_[1], st, s_[3], s_[4]]
+        rows[sid] = [o[0], o[1] if len(o) > 1 else None, s_[0], s_[1], st, s_[3], s_[4], s_[5]]
+        if mx is not None:   # (Dec 22) fields 9-10: the shown number (mix.py, full PPR) and the consensus' points, for the scorecard
+            rows[sid] += SH.get(sid, [None, None])
     d = os.path.join(os.path.dirname(OUT), "projlog")
     os.makedirs(d, exist_ok=True)
     f = os.path.join(d, f"{doc['season']}-w{doc['week']:02d}.json")
     log = json.load(open(f)) if os.path.exists(f) else {"season": doc["season"], "week": doc["week"], "blend": doc["blend"],
                                                           "fields": ["ours_ppr", "ours_qb6", "sleeper_ppr", "sleeper_qb6", "status", "team", "pos"], "snaps": []}
-    log["snaps"].append({"run": doc["built"], "teams": doc["teams"], "p": rows})
+    # (Dec 20) older snapshots in the same file keep 7 fields; the scorecard reads the 8th only when it's there
+    log["fields"] = ["ours_ppr", "ours_qb6", "sleeper_ppr", "sleeper_qb6", "status", "team", "pos", "sleeper_pass_int", "shown_ppr", "consensus_ppr"]
+    # (Dec 20, Fable review 5) which model made this run: its training window (N1) and commit
+    model = {"first_train": FIRST_TRAIN, "sha": (os.environ.get("GITHUB_SHA") or "")[:7] or None}
+    log["snaps"].append({"run": doc["built"], "teams": doc["teams"], "model": model, "p": rows})
     write_json_atomic(f, log)
     print(f"  snapshot {doc['built']}: {len(rows)} players ({len(S)} with Sleeper) -> {f}")
 

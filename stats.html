@@ -8,7 +8,8 @@
 <title>Stats</title>
 <!-- stats.html (redraft-trade-calc, Dec 19 2026): the dynasty calculator's Stats tab (Players, Schedule Edge, Usage Chart,
      Projections), cut out of its hub page into a page of its own and shown in this site's Stats tab (views/stats.js).
-     Copied from dynasty-trade-calc index.html (commit e9be521), lines:
+     Copied from dynasty-trade-calc index.html (commit e9be521, Dec 18; brought up to its Dec 22 version, branch models-dec22, with a three-way
+     merge: only the last block below had changed there), lines:
      61-66  CSS: Stats table
      71-72  CSS: heat cells
      315-361  CSS: Stats tab, New look
@@ -22,7 +23,9 @@
      7990-7991  team code aliases
      9149-9165  depth charts (data/depth-chart.json)
      9539-9557  Sleeper names (data/sleeper-names.json)
-     11136-12986  the Stats tab: Players, Schedule Edge, Usage Chart, Projections
+     11136-12986  the Stats tab: Players, Schedule Edge, Usage Chart, Projections (lines 11368-13380 of the Dec 22 version)
+     So Proj, K and D/ST projections, the Role Forecast and usage score, and Schedule Edge are the same formulas on both sites
+     (tests/site/check_models.mjs checks each against the numbers it was tested with).
      The dynasty code is unchanged apart from: colours (blue to Claude orange), the "+ Calc" button and KTC / FantasyCalc
      Split column (left out), and the hooks into the dynasty hub, which the shim script below stands in for (league,
      owners, values, player card). Every change is marked "(redraft-trade-calc)". -->
@@ -88,7 +91,7 @@
     body { margin: 0; }
     html.in-frame #view-stats > div:first-child { border: 0; background: transparent; padding: 0; }
 </style>
-<link rel="stylesheet" href="./assets/css/tailwind.css?v=4f93d32f">
+<link rel="stylesheet" href="./assets/css/tailwind.css?v=0fef6f18">
 </head>
 <body class="text-[#111827] dark:text-[#e5e7eb]">
 <main class="p-2 sm:p-3">
@@ -398,7 +401,7 @@
       try {
         const d = await (await fetch(`data/stats/${y}.json`, { cache: 'no-cache' })).json();
         const players = [];
-        Object.entries(d.players).forEach(([gid, pl]) => players.push({ gid, n: pl.n, pos: pl.pos, sl: pl.sl || '', rows: pl.rows.map(r => statsRowObj(d.cols, r)) }));
+        Object.entries(d.players).forEach(([gid, pl]) => players.push({ gid, n: pl.n, pos: pl.pos, sl: pl.sl || '', rf: Array.isArray(pl.rf) ? pl.rf : null, rows: pl.rows.map(r => statsRowObj(d.cols, r)) }));
         // expected points (xFP, nflverse ffopportunity) can publish a week after the box scores: rows past the last
         // week that has any xFP are marked, so xFP/G and ± xFP average only the weeks that have it
         // rush share per row: his carries / his team's carries that week (summed over every player in the file)
@@ -453,7 +456,7 @@
     // PPG from snap share, rush share, target share, air-yard share and PPR points per game, fit on 2016-2025 rolling
     // 4-game windows (ridge, offline fit). Scaled so 100 = the 99th-percentile forecast at the position.
     // Held-out R^2 for next-4 PPG beat PPG alone: RB 0.54 vs 0.50, WR 0.54 vs 0.49, TE 0.50 vs 0.42.
-    const USAGE_TIP = 'Role Forecast, next 4 games (0–100): a forecast of his PPR PPG over the next four games. Since Dec 8 it blends two reads of the same inputs (snap share, rush share, target share, air-yard share and PPR points per game): his last 4 games and his season so far, with the season counting about two thirds (RB, TE) to three quarters (WR). Tested on seasons it was not fit on, it missed by 3.39 PPG for RBs, 3.16 for WRs and 2.45 for TEs, against 3.44 / 3.24 / 2.50 for the last-4-games version, and did better in 8–9 of 10 seasons. Not a pure opportunity measure (his PPG is about a third of it); ± xFP is the opportunity read. The ≈ number beside it is the PPR PPG it points to; on a game row it is the forecast as it stood after that game. Rough guide (PPR PPG): RB 60 ≈ 12, 80 ≈ 17 · WR 60 ≈ 11, 80 ≈ 15 · TE 60 ≈ 9, 80 ≈ 12. The Weekly Report keeps the last-3-games role score: a jump of 8+ makes him a role riser.';
+    const USAGE_TIP = 'Role Forecast. The 0–100 score reads his role this season: snap share, rush share, target share, air-yard share and PPR points a game, over his last 4 games and his whole season, and whether his last game or two moved away from it. The ≈ number is the PPR PPG we expect over his next four games: the same inputs plus last season\'s PPG, his draft pick and his NFL year, which count most while the season is young. Tested on 2020–2025, each season by a fit that never saw it, the ≈ number missed by 3.21 PPG for RBs, 2.92 for WRs and 1.97 for TEs, against 3.33 / 3.06 / 2.09 for the version before, closer in 6 of 6 seasons. Not a pure opportunity measure (his own scoring is part of it); ± xFP is the opportunity read. On a game row, both as they stood after that game. Past seasons show the version before. Rough guide (PPR PPG): RB 60 ≈ 12, 80 ≈ 17 · WR 60 ≈ 11, 80 ≈ 15 · TE 60 ≈ 9, 80 ≈ 12. The Weekly Report keeps the last-3-games role score: a jump of 8+ makes him a role riser.';
     const UTIL_W = { RB: { b0: 1.6999, w: [0.03253, 6.84395, 12.65552, 0.15887, 0.33757], top: 20.89 },
       WR: { b0: 0.6621, w: [0.03233, 13.87153, 21.65826, -1.26954, 0.33745], top: 18.21 },
       TE: { b0: 0.4853, w: [0.0296, 27.69977, 22.58976, 7.82827, 0.17684], top: 14.97 } };
@@ -476,11 +479,47 @@
       const x = [m('snpp'), m('rsh'), m('tsh'), m('aysh'), ppr];
       return M.b0 + M.w.reduce((t, w, i) => t + w * x[i], 0);
     }
-    // hist (his games this season through the window's last week) makes it v2; without it, v1 over the rows given
-    function usageScore(pos, rows, hist) {
+    // (Dec 22) Role Forecast v3 and the usage score, on one definition of a game (1+ offensive snap, or something in the box score). Two reads of the same
+    // season: f = the forecast (≈ PPG): snap, rush, target and air-yard share and PPR points a game over his last 4 games and his season, how thin
+    // the season still is, last season's points a game, NFL year and draft pick, and his last 1 and 2 games against his season; u = the
+    // 0-100 score: the same without last season, year and pick, so it stays a read of this season's role. Ridge fits on 2013-2025
+    // (weights in rfInputs' order, intercept first; scripts/backtests/role_v3/role_export.py; NUMBERS N166-N167). Each season 2020-2025 by a fit that never
+    // saw it: average miss RB 3.33 -> 3.21, WR 3.06 -> 2.92, TE 2.09 -> 1.97, better in 6 of 6 seasons at each; 2026 Weeks 1-15 the
+    // same way. top = v2's, so a 65 still means the same PPG (about 1% of forecasts reach 100).
+    // It needs "rf" on the player ([last season's PPR points a game or null, NFL season, draft pick]; build_stats.py), so season files built before that,
+    // and all past seasons until they're rebuilt, stay on v2, which was fit on those files.
+    const RF3_W = {
+      RB: { top: 20.75,
+        f: [0.51481, 0.047042, -0.076858, -3.2727, 9.3076, -3.2342, 16.705, -23.581, 18.568, 0.20957, 0.49013, 0.79472, 0.00020652, 0.10353, -5.5335, 3.0229, -16.7, 8.9376, 63.277, -55.662, -0.34883, -0.38579, 0.018063, 0.36683, 0.070951, 7.6637, 3.3042, -0.22359, -0.5319, -0.16259, 0.095436, -1.2342, 0.020682, 1.4465, 1.0519, 0.031405, 0.16056, 1.6119],
+        u: [0.87136, 0.052257, -0.098124, -2.7365, 9.953, 0.99783, 16.544, -27.112, 21.669, 0.25112, 0.47913, 1.4208, -0.025021, 0.16831, -10.402, 9.6696, -36.117, 30.418, 76.459, -70.188, -0.40004, -0.37107, 0.020592, 1.1866, 0.94195, 0.03074, 0.022897, 1.6112] },
+      WR: { top: 18.24,
+        f: [-0.19644, 0.016743, -0.026411, 38.562, -29.357, 5.3809, 11.103, -1.1763, -0.62573, 0.30457, 0.48132, 0.075011, 0.012342, 0.064849, -74.567, 65.326, -20.25, 7.0761, -3.7069, 6.4033, -0.78496, -0.093614, 0.0028651, 0.54109, 0.30714, 7.8022, 0.055123, 2.109, 0.071, -0.46173, 0.10821, -1.364, 0.0064062, 1.3563, 2.4628, 0.021391, 0.93803, 0.86754],
+        u: [0.31355, 0.01583, -0.043165, 36.901, -25.706, 5.1334, 14.829, -0.59905, -0.19932, 0.31259, 0.50254, 0.83876, 0.010477, 0.1116, -72.56, 65.109, -22.744, 14.763, -4.806, 6.9191, -0.78349, -0.10147, 0.0057753, 1.2558, 2.3199, 0.0215, 0.93217, 0.6746] },
+      TE: { top: 15.05,
+        f: [0.10851, 0.022501, -0.029934, 28.556, -11.02, 3.0048, 26.857, 4.4255, 0.11647, 0.14216, 0.31694, -0.66312, -0.023429, 0.079282, -51.985, 64.322, -27.549, 7.9898, -1.4673, -4.9542, -0.10485, -0.37588, -0.015126, 0.53564, -0.88368, 10.146, 1.0973, -0.025862, -0.13248, -0.085561, 0.20063, -1.7092, 0.0071081, 1.6912, -0.69275, 0.016971, -0.072143, 2.9219],
+        u: [0.43461, 0.022728, -0.043124, 24.876, -9.6875, 2.8112, 29.471, 3.9689, 3.3811, 0.15003, 0.30931, -0.31188, -0.02658, 0.11697, -39.748, 75.788, -25.953, 12.67, 0.15469, -8.4781, -0.11722, -0.33894, 0.0064557, 1.7601, -1.0737, 0.017497, -0.028133, 2.7591] } };
+    const RF3_THIN = 4;   // NUMBERS N167: thin = 4 / (games + 4): 0.8 after one game, 0.5 after 4, 0.2 after 16
+    function rfInputs(pos, h, rf) {
+      const n = h.length, t = RF3_THIN / (n + RF3_THIN), mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+      const V = {}; ['snpp', 'rsh', 'tsh', 'aysh', 'ppr'].forEach(k => { V[k] = h.map(r => (k === 'ppr' ? statsPoints(r, pos, STATS_STD_SC) : Number(r[k]) || 0)); });
+      const raw = ['snpp', 'rsh', 'tsh', 'aysh', 'ppr'].flatMap(k => [mean(V[k].slice(-4)), mean(V[k])]), now = [t, ...raw.map(x => x * t)];
+      const py = rf[0], no = py == null ? 1 : 0, yg = rf[1] != null && rf[1] <= 3 ? 1 : 0, lp = Math.log(rf[2] || 262);
+      const past = [py || 0, (py || 0) * t, no, no * t, yg, yg * t, lp * yg, lp * yg * t, lp * no, lp * no * t];
+      const move = [2, 1].flatMap(m => ['snpp', 'tsh', 'rsh'].map(k => mean(V[k].slice(-m)) - mean(V[k])));
+      return { f: [...raw, ...now, ...past, ...move], u: [...raw, ...now, ...move] };
+    }
+    const rfDot = (w, x) => Math.max(0, x.reduce((t, v, i) => t + w[i + 1] * v, w[0]));
+    // v2 on every game: the forecast the finish-range table (data/finish-ranges.json) is read at, as before v3. Reading it on games with a touch only, the kind
+    // its 2016-2025 files have, was tried Dec 22 and taken back out: on seasons it never saw the top-24 odds went from right to 3 points high. NUMBERS N168
+    const rfComp = (pos, h) => { const B = UTIL_W2[pos]; return h.length ? Math.max(0, B.c + B.a * usagePred1(pos, h.slice(-4)) + B.b * usagePred1(pos, h)) : null; };
+    // hist (his games this season through the window's last week) makes it the forecast after that week: v3 with rf, else v2; without hist, v1 over the rows given.
+    // proj = ≈ PPG, projRaw = the same before the staged J17 curve (v2 only), comp = the forecast the finish-range table is read at
+    function usageScore(pos, rows, hist, rf) {
       const M = UTIL_W[pos]; if (!M || !rows.length) return null;
       const B = UTIL_W2[pos], h = hist && hist.length ? hist.slice().sort((a, b) => a.w - b.w) : null;
-      if (B && h) { const pred = B.c + B.a * usagePred1(pos, h.slice(-4)) + B.b * usagePred1(pos, h); return { score: Math.max(0, Math.min(100, 100 * pred / B.top)), proj: Math.max(0, pos === 'WR' && JAN.j17 ? rfWrQ(pred) : pred), projRaw: Math.max(0, pred), v: 2 }; }
+      if (h && Array.isArray(rf) && RF3_W[pos]) { const R = RF3_W[pos], x = rfInputs(pos, h, rf), p = rfDot(R.f, x.f);
+        return { score: Math.min(100, 100 * rfDot(R.u, x.u) / R.top), proj: p, projRaw: p, comp: rfComp(pos, h), v: 3 }; }
+      if (B && h) { const pred = B.c + B.a * usagePred1(pos, h.slice(-4)) + B.b * usagePred1(pos, h); return { score: Math.max(0, Math.min(100, 100 * pred / B.top)), proj: Math.max(0, pos === 'WR' && JAN.j17 ? rfWrQ(pred) : pred), projRaw: Math.max(0, pred), comp: Math.max(0, pred), v: 2 }; }
       const pred = usagePred1(pos, rows);
       return { score: Math.max(0, Math.min(100, 100 * pred / M.top)), proj: Math.max(0, pred), v: 1 };
     }
@@ -522,7 +561,7 @@
       a.tprr = a.rt ? a.tgt / a.rt : 0; a.yprr = a.rt ? a.cy / a.rt : 0; a.tps = a.snp ? a.tgt / a.snp : 0;
       a.cmpatt = a.att ? `${a.cmp}/${a.att}` : '';
       a.rshp = perG('rsh') * 100;
-      const us = usageScore(pos, rows, usageHist(pl, rows)); a.usage = us ? us.score : null; a.usageProj = us ? us.proj : null; a.usageProjRaw = us ? (us.projRaw ?? us.proj) : null;
+      const us = usageScore(pos, rows, usageHist(pl, rows), pl && pl.rf); a.usage = us ? us.score : null; a.usageProj = us ? us.proj : null; a.usageProjRaw = us ? (us.projRaw ?? us.proj) : null; a.usageComp = us ? (us.comp ?? a.usageProjRaw) : null;
       // ± column = ± xFP at every position (Dec 2026 audit): the Role Forecast leans on trailing PPG (about 38% of its
       // RB / WR weight), so a PPG-minus-forecast gap shrinks every top scorer toward the mean and isn't an opportunity
       // read. The forecast stays in its own column.
@@ -541,7 +580,7 @@
       if (none('wopr')) a.wopr = null;
       if (none('rt')) { a.rt = a.tprr = a.yprr = null; }
       if (none('snp') && none('snpp')) { a.snp = a.snpp = a.tps = null; }
-      if (none('snpp') || none('tsh')) { a.usage = a.usageProj = a.usageProjRaw = null; }
+      if (none('snpp') || none('tsh')) { a.usage = a.usageProj = a.usageProjRaw = a.usageComp = null; }
       return a;
     }
     // (Dec 11) a negative stat (rushing yards, aDOT) reads with a true minus, as the site's other numbers do
@@ -610,13 +649,14 @@
       fetch('./data/lines.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => {
         LINES.data = d || { g: [] }; LINES.loading = false; LINES.cache = null;
         try { if (STV.sub === 'proj') renderProj(); else if (STV.sub === 'stream') renderStream(); } catch (e) { /* not ready */ }
+        if (st.tab === 'scout') { try { renderScoutTab(); } catch (e) { console.error(e); } }   // (Dec 22) the waiver chips' schedule rank reads the lines
         muRedrawX();
       });
     }
     function linesIdx() {
       if (!LINES.data) return null;
       if (LINES.cache) return LINES.cache;
-      const G = (LINES.data.g || []).map(a => ({ w: a[0], h: teamKey(a[1]), a: teamKey(a[2]), sp: a[3], tot: a[4], dome: a[5] === 'dome' || a[5] === 'closed' }));
+      const G = (LINES.data.g || []).map(a => ({ w: a[0], h: teamKey(a[1]), a: teamKey(a[2]), sp: a[3], tot: a[4], dome: a[5] === 'dome', out: a[5] === 'outdoors' }));   // (Dec 22) dome / out: known before kickoff (kickers only). A retractable roof is neither: no credit either way (NUMBERS N144)
       const posted = G.filter(g => g.sp != null && g.tot != null).sort((x, y) => x.w - y.w);
       const per = {};   // team -> [{imp, opp}] in week order
       posted.forEach(g => { const hi = (g.tot + g.sp) / 2, ai = g.tot - hi; (per[g.h] = per[g.h] || []).push({ imp: hi, opp: ai }); (per[g.a] = per[g.a] || []).push({ imp: ai, opp: hi }); });
@@ -629,8 +669,8 @@
         let hi, ai, src = 'line';
         if (g.sp != null && g.tot != null) { hi = (g.tot + g.sp) / 2; ai = g.tot - hi; }
         else { hi = lgi + (off[g.h] || 0) + (def[g.a] || 0) + 0.8; ai = lgi + (off[g.a] || 0) + (def[g.h] || 0) - 0.8; src = 'est'; }
-        by[`${g.h}|${g.w}`] = { imp: hi, opp: ai, src, dome: g.dome, sp: g.sp, tot: g.tot, home: true };
-        by[`${g.a}|${g.w}`] = { imp: ai, opp: hi, src, dome: g.dome, sp: g.sp == null ? null : -g.sp, tot: g.tot, home: false };
+        by[`${g.h}|${g.w}`] = { imp: hi, opp: ai, src, dome: g.dome, out: g.out, sp: g.sp, tot: g.tot, home: true };
+        by[`${g.a}|${g.w}`] = { imp: ai, opp: hi, src, dome: g.dome, out: g.out, sp: g.sp == null ? null : -g.sp, tot: g.tot, home: false };
       });
       return (LINES.cache = { by, lgi });
     }
@@ -646,16 +686,19 @@
       });
     }
     // Kicking matchups: per defense, K points its opponents' kickers scored (fpa) and above their own averages (pae)
-    // K projection (Dec 2026): pts = avg + 0.396 (own - avg) + s (0.155 (implied team total - league implied) + 0.573 dome
-    // - 0.28), own = the team's kicking points a game pulled toward average with 8 games of weight, s = league / standard
-    // average (7.81). 2016-2025 weekly ranking 0.17 vs 0.10 for pace alone; the dome term adds 0.007 (better in 95% of
-    // season bootstraps). Wind isn't known before kickoff in the lines file, so it's left out. Used by Schedule Edge K
-    // and Stats → Projections K.
+    // K projection, second version (Dec 22 2026; scripts/backtests/kdst_v2, NUMBERS N172-N173): pts = avg + own (own - avg) + s (imp (his team's implied points
+    // - the league's) + sp x points his team is favored by (implied points minus the opponent's) + dome in a fixed dome + cold outdoors from Week 13 on + c0),
+    // own = the team's kicking points a game pulled toward average with 8 games of weight, s = this league's K average over the same games' standard-scoring
+    // average (1 in standard scoring). Fit on 2000-2025. Against the first version (0.396 own, 0.155 implied, 0.573 dome; no spread), each season by a fit on
+    // earlier ones, the better of two kickers 56.8% vs 56.3% over 2004-2025, ahead in 18 of 22 seasons; 2018-2025 alone 56.2% vs 56.1%, 6 of 8. The spread is what
+    // was missing: a favorite's kicker gets more tries than his team's expected points alone say. Opponent, kicker accuracy, fourth-down habits, red-zone stalls and
+    // Sleeper's or the experts' numbers in the mix added nothing. kdst_log.py ours() is the same formula. Used by Schedule Edge K and Stats -> Projections K.
+    const K2_W = { own: 0.1914, imp: 0.0756, sp: 0.069, dome: 0.3668, cold: -0.3464, c0: -0.0714 }, K2_COLD_WK = 13;
     function kProjector(F, sc, last4) {
-      const M = sfKModel(F, sc), LX = linesIdx(), lgK = M.lgAvg, s = lgK / 7.81, own = {};
+      const M = sfKModel(F, sc), LX = linesIdx(), lgK = M.lgAvg, k = F.k || [], std = k.length ? k.reduce((a, r) => a + kPoints(r, K_STD_SC), 0) / k.length : 0, s = std > 0 ? lgK / std : 1, own = {};
       Object.entries(M.byO).forEach(([t, L]) => { const u = (last4 ? L.slice().sort((a, b) => a.w - b.w).slice(-4) : L); own[t] = (u.reduce((a, g) => a + g.pts, 0) + 8 * lgK) / (u.length + 8); });
       const projOf = (tm, opp, w) => { if (own[tm] == null) return null; const ln = LX && LX.by[`${tm}|${w}`];
-        return { pj: lgK + 0.396 * (own[tm] - lgK) + (ln ? s * (0.155 * (ln.imp - LX.lgi) + 0.573 * (ln.dome ? 1 : 0) - 0.28) : 0), ln }; };
+        return { pj: lgK + K2_W.own * (own[tm] - lgK) + (ln ? s * (K2_W.imp * (ln.imp - LX.lgi) + K2_W.sp * (ln.imp - ln.opp) + (ln.dome ? K2_W.dome : 0) + (ln.out && w >= K2_COLD_WK ? K2_W.cold : 0) + K2_W.c0) : 0), ln }; };
       return { M, own, lgK, projOf };
     }
     function sfKModel(F, sc) {
@@ -730,7 +773,11 @@
     // NUMBERS.md N89
     const SE_LINE = { QB: [0.118, 0.469], RB: [0.225, 0.273], WR: [0.162, 0.617], TE: [0.180, 0.265] };
     const SE_SLOPE = { QB: 0.278, RB: 0.300, WR: 0.228, TE: 0.223 };   // no line: points allowed alone, next game
-    let SF = { pos: 'QB', preset: null, from: 1, to: 17, metric: 'fpa', form: 'full', dir: 'easy', dsort: 'proj', mine: false, all: false, open: null, cache: { key: '', d: null } };
+    let SF = { pos: 'QB', preset: null, from: 1, to: 17, metric: 'edge', form: 'full', dir: 'easy', dsort: 'proj', mine: false, all: false, open: null, cache: {} };
+    // (Dec 22) metric: 'edge' (default, QB / RB / WR / TE: seEdges, or the line formula for one week with posted lines) · 'fpa' raw points allowed · 'pae'. D/ST and K have
+    // no edge of their own (they sort by projected points), so 'edge' reads as raw points allowed there
+    const sfKey = () => (SF.metric === 'pae' ? 'pae' : 'fpa');
+    const SE2_GAP = { QB: 2.1, RB: 2.8, WR: 3.5, TE: 1.2 };   // real points a game between the 8 easiest and 8 hardest next-4-week schedules, 2014-2025, by fits that never saw the season (NUMBERS N171)
     const SF_POS = ['QB', 'RB', 'WR', 'TE'];
     const SF_PILLS = ['QB', 'RB', 'WR', 'TE', 'DST', 'K'];
     // (Dec 17, swarm Pass 2; owner: D/ST missing from Schedule Edge on phone and desktop) every pill in every league. Dec 9's
@@ -747,7 +794,7 @@
     }
     function sfModel(F, sc) {
       const key = `${F.season}|${F.weeks}|${JSON.stringify(sc)}|${P.length}`;
-      if (SF.cache.key === key) return SF.cache.d;
+      const hit = SF.cache[F.season]; if (hit && hit.key === key) return hit.d;   // (Dec 22) one entry per season: Schedule Edge rates this season's and last season's defenses
       const games = new Map();   // "TM|w" -> { tm, opp, w, pts: {QB,RB,WR,TE} }
       F.players.forEach(pl => pl.rows.forEach(r => {
         const tm = teamKey(r.tm), opp = teamKey(r.opp), k = `${tm}|${r.w}`;
@@ -768,15 +815,66 @@
         SF_POS.forEach(x => {
           const others = (off[g.tm][x] || []).filter(e => e.w !== g.w);
           const exp = others.length ? others.reduce((a, e) => a + e.pts, 0) / others.length : lgAvg[x];
-          (d[x] = d[x] || []).push({ w: g.w, fpa: g.pts[x], pae: g.pts[x] - exp });
+          (d[x] = d[x] || []).push({ w: g.w, o: g.tm, fpa: g.pts[x], pae: g.pts[x] - exp });
         });
       });
       Object.values(def).forEach(d => SF_POS.forEach(x => (d[x] || []).sort((a, b) => a.w - b.w)));
-      SF.cache = { key, d: { def, weeks: F.weeks, lgAvg } };
-      return SF.cache.d;
+      SF.cache[F.season] = { key, d: { def, weeks: F.weeks, lgAvg } };
+      return SF.cache[F.season].d;
+    }
+    // (Dec 22) Schedule Edge v2: one fitted rating in place of raw points allowed, for every window except a single week with posted lines (SE_LINE stays
+    // there). e = points a game the offense's position group should score above (+) or below its own average:
+    //   the points this defense allows above average x n / (n + 4), and what it allowed last season x 4 / (n + 4)   (n = its games so far)
+    //   + how the market rates it (its opponents' implied totals over its last 6 lines) + home + roof + the spread from both teams' recent lines;
+    //   where the game has a posted line: his team's implied total against its usual, and the posted spread, in place of the two market estimates.
+    // Two things matter in how it's built: a defense's ratings leave out its games against this offense (they'd be the offense's own average turned upside down),
+    // and market rating, home, roof and spread are the coming game minus the average of the games the offense has already played (its average
+    // already has those in it). Fit on 2002-2025, PPR; 2014-2025 by fits that never saw the season: rank correlation over the next 4 weeks 0.092 ->
+    // 0.131, better in 12 of 12 seasons; 1-3 weeks ahead 0.087 -> 0.121, 11 of 12; 2026 the same way (0.103 -> 0.186).
+    // scripts/backtests/sched_edge_v2 (se_final.py writes these); NUMBERS N169-N170. Order: allowed, last season, market rating | implied total, [spread], home, roof, [spread]
+    const SE2_W = {
+      none: { QB: [0.2158, 0.2609, 0.2212, 1.0037, 0.8147, -0.0392], RB: [0.3227, 0.3335, 0.1874, 1.2254, 0.563, 0.0703], WR: [0.2732, 0.2749, 0.1757, 0.7514, 1.878, -0.092], TE: [0.2048, 0.3003, 0.1257, 0.2784, -0.0302, -0.0133] },   // allowed, last season, market rating, home, roof, estimated spread
+      line: { QB: [0.2479, 0.3, 0.1895, -0.008, 0.6214, 0.642], RB: [0.3421, 0.3714, 0.1521, 0.0699, 0.7473, 0.467], WR: [0.2431, 0.2789, 0.2573, -0.0293, 0.2975, 1.4623], TE: [0.1897, 0.2373, 0.141, -0.0112, 0.0923, -0.0524] } };   // allowed, last season, implied total, spread, home, roof
+    const SE2_PULL = 4, SE2_LINES = 6;   // NUMBERS N170: games of pull toward last season / average; posted lines behind a market rating
+    const SE2_CACHE = {};
+    // pos ratings for every game of the season as of week t (its first unplayed week): { by: 'TM|week' -> { e, line } }; null while the lines or last season's file
+    // are loading, or when either is missing (the page then sorts by raw points allowed, as before)
+    function seEdges(F, sc, pos, t) {
+      const L = LINES.data; if (!L) { linesLoad(); return null; }
+      if (!(L.g || []).length || Number(L.season) !== Number(F.season)) return null;
+      const Fp = STATS.files[F.season - 1]; if (!Fp) { statsLoad(F.season - 1); return null; }
+      const key = `${F.season}|${F.weeks}|${t}|${L.built}|${JSON.stringify(sc)}|${P.length}`;
+      if (SE2_CACHE[pos] && SE2_CACHE[pos].key === key) return SE2_CACHE[pos].d;
+      const M = sfModel(F, sc), Mp = sfModel(Fp, sc), lg = M.lgAvg[pos], mean = a => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
+      const tot = {}, vs = {}, last = {}, add = (o, k, v) => { const x = (o[k] = o[k] || { s: 0, n: 0 }); x.s += v; x.n++; };
+      Object.entries(M.def).forEach(([d, bp]) => (bp[pos] || []).forEach(g => { add(tot, d, g.fpa); add(vs, `${d}|${g.o}`, g.fpa); }));
+      Object.entries(Mp.def).forEach(([d, bp]) => { const A = bp[pos] || []; if (A.length) last[d] = mean(A.map(g => g.fpa)) - Mp.lgAvg[pos]; });
+      const games = L.g.flatMap(a => { const h = teamKey(a[1]), v = teamKey(a[2]), ok = a[3] != null && a[4] != null, hi = ok ? (a[4] + a[3]) / 2 : null, vi = ok ? a[4] - hi : null, roof = a[5] === 'dome' || a[5] === 'closed' ? 1 : 0;
+        return [{ w: a[0], tm: h, opp: v, home: 0.5, roof, imp: hi, oimp: vi }, { w: a[0], tm: v, opp: h, home: -0.5, roof, imp: vi, oimp: hi }]; });
+      const past = games.filter(g => g.w < t), lined = past.filter(g => g.imp != null).sort((x, y) => x.w - y.w);
+      if (!lined.length) return null;   // Week 1: no line, no game to rate anyone on
+      const lgi = mean(lined.map(g => g.imp)), byTm = {}, pastTm = {};
+      lined.forEach(g => (byTm[g.tm] = byTm[g.tm] || []).push(g)); past.forEach(g => (pastTm[g.tm] = pastTm[g.tm] || []).push(g));
+      const l6 = tm => (byTm[tm] || []).slice(-SE2_LINES), offR = tm => (byTm[tm] ? mean(l6(tm).map(g => g.imp)) - lgi : 0), defR = tm => (byTm[tm] ? mean(l6(tm).map(g => g.oimp)) - lgi : 0);
+      const mkt = (d, o) => { const q = l6(d).filter(g => g.opp !== o); return q.length ? mean(q.map(g => g.oimp)) - lgi : 0; };   // defense d by the market, without its games against o
+      const est = (tm, opp) => offR(tm) - defR(tm) - (offR(opp) - mkt(opp, tm));                                                       // the spread its recent lines point to
+      const allow = (d, o) => { const a = tot[d] || { s: 0, n: 0 }, b = vs[`${d}|${o}`] || { s: 0, n: 0 }, n = a.n - b.n; return [n > 0 ? ((a.s - b.s) / n - lg) * n / (n + SE2_PULL) : 0, (last[d] || 0) * SE2_PULL / (n + SE2_PULL)]; };
+      const seen = {}, use = tm => seen[tm] || (seen[tm] = (q => ({ mkt: mean(q.map(g => mkt(g.opp, tm))), est: mean(q.map(g => est(tm, g.opp))), home: mean(q.map(g => g.home)), roof: mean(q.map(g => g.roof)),
+        sp: mean(q.filter(g => g.imp != null).map(g => g.imp - g.oimp)), imp: byTm[tm] ? mean(byTm[tm].map(g => g.imp)) : null }))(pastTm[tm] || []));   // what his season so far has averaged
+      const dot = (w, x) => w.reduce((s, b, i) => s + b * x[i], 0), by = {};
+      for (let w = 1; w <= 18; w++) {
+        const wk = games.filter(g => g.w === w); if (!wk.length) continue;
+        const posted = wk.filter(g => g.imp != null && use(g.tm).imp != null), withLine = posted.length >= wk.length / 2;   // a lone early line can't set that week's average
+        const X = wk.map(g => { const u = use(g.tm), a = allow(g.opp, g.tm), hr = [g.home - u.home, g.roof - u.roof];
+          return { g, none: dot(SE2_W.none[pos], [...a, mkt(g.opp, g.tm) - u.mkt, ...hr, est(g.tm, g.opp) - u.est]), line: withLine && g.imp != null && u.imp != null ? dot(SE2_W.line[pos], [...a, g.imp - u.imp, g.imp - g.oimp - u.sp, ...hr]) : null }; });
+        const m0 = mean(X.map(x => x.none)), m1 = mean(X.filter(x => x.line != null).map(x => x.line));   // against the week's other teams: 0 = an average matchup
+        X.forEach(x => { by[`${x.g.tm}|${w}`] = x.line != null ? { e: x.line - m1, line: true } : { e: x.none - m0, line: false }; });
+      }
+      SE2_CACHE[pos] = { key, d: { by } };
+      return SE2_CACHE[pos].d;
     }
     // Schedule Edge rank for the next 4 weeks, by NFL team, for one position (used by the Waiver Scanner).
-    // Same math as the Schedule Edge table: season ratings in the current metric, opponents averaged, byes skipped, 1 = easiest.
+    // Same math as the Schedule Edge table: the Edge (seEdges), or the season's raw points allowed / PAE when that's the metric picked there; games averaged, byes skipped, 1 = easiest.
     const SE_CACHE = {};   // (Dec 17, swarm Pass 2) one entry per position: the Waiver Scanner's All view alternates positions, and one shared slot rebuilt the model on almost every call
     function schedEdgeNext4(pos) {
       if (!['QB', 'RB', 'WR', 'TE'].includes(pos)) return null;
@@ -791,18 +889,19 @@
       if (!futW.length) return null;
       const lo = Math.min(...futW), hi = Math.min(18, lo + 3);
       const { sc } = statsScoringNow();
-      const key = `${cur}|${F.weeks}|${pos}|${SF.metric}|${lo}|${sched.length}|${JSON.stringify(sc)}|${P.length}`;
+      const E2 = SF.metric === 'edge' ? seEdges(F, sc, pos, lo) : null;
+      const key = `${cur}|${F.weeks}|${pos}|${SF.metric}|${E2 ? 'v2' : ''}|${LINES.data ? LINES.data.built : ''}|${lo}|${sched.length}|${JSON.stringify(sc)}|${P.length}`;
       if (SE_CACHE[pos] && SE_CACHE[pos].key === key) return SE_CACHE[pos].d;
       const M = sfModel(F, sc), rate = {};
-      Object.entries(M.def).forEach(([d, bp]) => { const L = bp[pos] || []; if (L.length) rate[d] = L.reduce((a, e) => a + e[SF.metric], 0) / L.length; });
+      Object.entries(M.def).forEach(([d, bp]) => { const L = bp[pos] || []; if (L.length) rate[d] = L.reduce((a, e) => a + e[sfKey()], 0) / L.length; });
       const out = {};
       const teams = [...new Set(sched.flatMap(g => [teamKey(g.home), teamKey(g.away)]))].filter(Boolean);
       const scored = teams.map(tm => {
         let sum = 0, n = 0;
-        sched.forEach(g => { const w = Number(g.week); if (w < lo || w > hi) return; const h = teamKey(g.home), a = teamKey(g.away); const opp = h === tm ? a : a === tm ? h : null; if (opp && rate[opp] != null) { sum += rate[opp]; n++; } });
+        sched.forEach(g => { const w = Number(g.week); if (w < lo || w > hi) return; const h = teamKey(g.home), a = teamKey(g.away); const opp = h === tm ? a : a === tm ? h : null; if (!opp) return; const v = E2 ? (E2.by[`${tm}|${w}`] || {}).e : rate[opp]; if (v != null) { sum += v; n++; } });
         return { tm, n, avg: n ? sum / n : null };
       }).filter(r => r.n).sort((a, b) => b.avg - a.avg);
-      scored.forEach((r, i) => { out[r.tm] = { rk: i + 1, nT: scored.length, n: r.n, lo, hi }; });
+      scored.forEach((r, i) => { out[r.tm] = { rk: i + 1, nT: scored.length, n: r.n, lo, hi, e: E2 ? r.avg : null }; });
       SE_CACHE[pos] = { key, d: out };
       return out;
     }
@@ -811,7 +910,7 @@
       if (!r) return '';
       const good = r.rk <= 8, bad = r.rk > r.nT - 8;
       const cls = good ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : bad ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300' : 'bg-[#eef0f4] dark:bg-[#232933] text-[#5d6672] dark:text-[#98a2ae]';
-      const tip = `Schedule Edge, Weeks ${r.lo}–${r.hi}: ${p.team}'s ${p.pos} schedule ranks #${r.rk} of ${r.nT} (1 = easiest; ${SF.metric === 'pae' ? 'PAE' : 'Raw FPA'}, season form, ${r.n} game${r.n === 1 ? '' : 's'})`;
+      const tip = `Schedule Edge, Weeks ${r.lo}–${r.hi}: ${p.team}'s ${p.pos} schedule ranks #${r.rk} of ${r.nT} (1 = easiest; ${r.e != null ? `about ${r.e < -0.05 ? '−' : '+'}${Math.abs(r.e).toFixed(1)} points a game for its ${p.pos}s together against their own average` : `${SF.metric === 'pae' ? 'PAE' : 'Raw FPA'}, season form`}, ${r.n} game${r.n === 1 ? '' : 's'})`;
       return ` <span class="inline-block ml-1 px-1.5 rounded font-semibold whitespace-nowrap ${cls}" title="${esc(tip)}">Sched #${r.rk}</span>`;
     }
     // Starters at a position for every NFL team (Schedule Edge rows): RBs in depth.json order (RB1 + handcuff),
@@ -898,16 +997,17 @@
       if (SF.preset == null && SF.from === 1 && SF.to === 17) SF.preset = 'next4';
       if (SF.preset && PRE[SF.preset]) [SF.from, SF.to] = PRE[SF.preset];
       const lo = Math.min(SF.from, SF.to), hi = Math.max(SF.from, SF.to);
+      const byEdge = !isTP && SF.metric === 'edge', form = byEdge ? 'full' : SF.form;   // the Edge has its own window (the season, pulled toward last season)
       // defense ratings at this position
       const rate = {};
       Object.entries(M.def).forEach(([d, byPos]) => {
-        const L = (byPos[pos] || []), use = SF.form === 'last4' ? L.slice(-4) : L;
+        const L = (byPos[pos] || []), use = form === 'last4' ? L.slice(-4) : L;
         if (!use.length) return;
-        rate[d] = { v: use.reduce((a, e) => a + e[SF.metric], 0) / use.length, n: use.length };
+        rate[d] = { v: use.reduce((a, e) => a + e[sfKey()], 0) / use.length, n: use.length };
       });
-      // expected-points edge (QB / RB / WR / TE): raw points allowed in the same form window, whatever the metric
+      // the edge's season points allowed (QB / RB / WR / TE), whatever the metric or form picked
       const rateF = {}, lgF = (M.lgAvg && M.lgAvg[pos]) || 0;
-      if (!isTP) Object.entries(M.def).forEach(([d, byPos]) => { const L = (byPos[pos] || []), use = SF.form === 'last4' ? L.slice(-4) : L; if (use.length) rateF[d] = use.reduce((a, e) => a + e.fpa, 0) / use.length; });
+      if (!isTP) Object.entries(M.def).forEach(([d, byPos]) => { const L = (byPos[pos] || []); if (L.length) rateF[d] = L.reduce((a, e) => a + e.fpa, 0) / L.length; });
       const ord = Object.keys(rate).sort((a, b) => rate[a].v - rate[b].v);   // lowest allowed = toughest = rank 1
       ord.forEach((d, i) => { rate[d].rk = i + 1; });
       const nD = ord.length;
@@ -946,9 +1046,14 @@
       // each offense's average implied total over this season's posted lines before the first week shown
       const avgImp = {};
       if (!isTP && LX) teams.forEach(tm => { const v = []; for (let w = 1; w < lo; w++) { const x = LX.by[`${tm}|${w}`]; if (x && x.src === 'line') v.push(x.imp); } if (v.length) avgImp[tm] = v.reduce((a, b) => a + b, 0) / v.length; });
+      // (Dec 22) the fitted rating (seEdges); one week whose lines are posted keeps the line formula, which it didn't clearly beat; points allowed alone when
+      // last season's file or the lines aren't there
+      const lined1 = !isTP && lo === hi && !!LX && teams.some(tm => { const x = LX.by[`${tm}|${lo}`]; return x && x.src === 'line' && avgImp[tm] != null; });
+      const E2 = !isTP && !lined1 ? seEdges(F, sc, pos, thisW) : null;
       const edgeOf = (tm, opp, w) => {
         if (isTP || rateF[opp] == null) return null;
-        const dv = rateF[opp] - lgF, x = LX && LX.by[`${tm}|${w}`];
+        if (E2) { const q = E2.by[`${tm}|${w}`]; return q ? { e: q.e, ln: q.line ? LX.by[`${tm}|${w}`] : null } : null; }
+        const dv = rateF[opp] - lgF, x = lined1 ? LX.by[`${tm}|${w}`] : null;
         if (x && x.src === 'line' && avgImp[tm] != null) return { e: SE_LINE[pos][0] * dv + SE_LINE[pos][1] * (x.imp - avgImp[tm]), ln: x };
         return { e: SE_SLOPE[pos] * dv, ln: null };
       };
@@ -968,11 +1073,10 @@
         if (isK) { const ko = synced ? kOwn(tm) : null, o = ko ? ko.o : null, pjs = cells.filter(c => c.pj != null); return { tm, cells, avg: n ? sum / n : null, n, proj: pjs.length ? pjs.reduce((a, c) => a + c.pj, 0) : null, pg: own[tm], bye: byeOf(tm), own: o, ks: kOf(tm), mine: synced && o === ME ? [{ name: ko.k.name }] : [], avail: synced && !o, fa: [] }; }
         return { tm, cells, avg: n ? sum / n : null, n, edge: eN ? eSum / eN : null, lnN, bye: byeOf(tm), mine: mineBy[tm] || [], fa: (faBy[tm] || []).sort((a, b) => (V[b.id] || 0) - (V[a.id] || 0)).slice(0, 3) };
       });
-      // one week with posted lines (This week): sort by the expected-points edge, which includes the line; longer
-      // windows keep the plain rating (nothing tested beat it there)
-      const byLine = !isTP && lo === hi && rows.some(r => r.lnN);
+      // sorted by the number the metric names: the Edge (default since Dec 22), or the plain rating
+      const byLine = lined1 && rows.some(r => r.lnN);
       const byProj = isTP && SF.dsort === 'proj';
-      const key = r => (byProj ? (r.proj ?? -1e9) : byLine ? (r.edge ?? -1e9) : r.avg);
+      const key = r => (byProj ? (r.proj ?? -1e9) : byEdge ? (r.edge ?? -1e9) : r.avg);
       rows.sort((a, b) => (a.n === 0) - (b.n === 0) || (SF.dir === 'easy' ? key(b) - key(a) : key(a) - key(b)) || a.tm.localeCompare(b.tm));
       rows.forEach((r, i) => { r.rank = r.n ? i + 1 : null; });
       const list = SF.mine && synced ? rows.filter(r => r.mine.length) : SF.avail && synced && isTP ? rows.filter(r => r.avail) : rows;
@@ -980,20 +1084,23 @@
       const avgT = heatScale(rows.filter(r => r.n).map(r => r.avg));
       const fmt1 = v => { const a = Math.abs(v).toFixed(1); return a === '0.0' ? '0.0' : `${v > 0 ? '+' : '−'}${a}`; };   // (ST-06) zero prints 0.0, not +0.0 / −0.0
       const valTxt = v => (SF.metric === 'pae' ? fmt1(v) : v.toFixed(1));
-      const formTxt = SF.form === 'last4' ? 'last 4 games' : 'season';
+      const formTxt = form === 'last4' ? 'last 4 games' : 'season';
       const lnTxt = c => !c.ln ? '' : c.ln.src === 'line' ? ` · line: ${c.ln.sp > 0 ? 'favored by ' + c.ln.sp : c.ln.sp < 0 ? 'underdog by ' + (-c.ln.sp) : 'pick\'em'}, O/U ${c.ln.tot}, implied ${c.ln.imp.toFixed(1)}–${c.ln.opp.toFixed(1)}` : ` · no line yet: estimated ${c.ln.imp.toFixed(1)}–${c.ln.opp.toFixed(1)} from team ratings (recent lines)`;
       const tipOf = c => c.bye ? `Week ${c.w}: bye` : isK ? `Week ${c.w}: ${c.away ? '@' : 'vs '}${c.opp}${c.r ? ` · #${c.r.rk} defense vs K · ${SF.metric === 'pae' ? `${fmt1(c.r.v)} PAE` : `${c.r.v.toFixed(1)} K pts allowed`} a game (${formTxt}, ${c.r.n} game${c.r.n === 1 ? '' : 's'}; ${nD} = easiest)` : ''}${c.pj != null ? ` · projected ${c.pj.toFixed(1)} pts` : ''}${lnTxt(c)}${c.ln && c.ln.dome ? ' · dome' : ''}` : !c.r ? `Week ${c.w}: ${c.away ? '@' : 'vs '}${c.opp} (no ${isDst ? 'D/ST' : pos} data yet)` : isDst ?
         `Week ${c.w}: ${c.away ? '@' : 'vs '}${c.opp} · #${c.r.rk} offense vs D/ST · ${SF.metric === 'pae' ? `${fmt1(c.r.v)} PAE` : `${c.r.v.toFixed(1)} D/ST pts allowed`} a game (${formTxt}, ${c.r.n} game${c.r.n === 1 ? '' : 's'}; ${nD} = easiest)${c.pj != null ? ` · projected ${c.pj.toFixed(1)} pts` : ''}${lnTxt(c)}` :
         `Week ${c.w}: ${c.away ? '@' : 'vs '}${c.opp}. ${c.opp} allows ${SF.metric === 'pae' ? `${fmt1(c.r.v)} ${pos} pts vs expectation` : `${c.r.v.toFixed(1)} ${pos} pts`} a game (${formTxt}, ${c.r.n} game${c.r.n === 1 ? '' : 's'}); rank ${c.r.rk} of ${nD} (${nD} = easiest)`;
       const pjAll = byProj ? rows.flatMap(r => r.cells.filter(c => c.pj != null).map(c => c.pj)) : [], pjHeat = pjAll.length ? heatScale(pjAll) : null;
       const cellHtml = c => c.bye ? `<div class="text-[10px] font-bold ${MUTED}">BYE</div>` : byProj && c.pj != null ? `<div class="text-[10px] font-bold leading-tight">${c.away ? '@' : ''}${c.opp}</div><div class="text-[9px] leading-tight tabular-nums">${c.ln && c.ln.src === 'est' ? '~' : ''}${c.pj.toFixed(1)}</div>` : !c.r ? `<div class="text-[10px]">${c.away ? '@' : ''}${c.opp}</div>` :
-        `<div class="text-[10px] font-bold leading-tight">${c.away ? '@' : ''}${c.opp}</div><div class="text-[9px] leading-tight tabular-nums">${c.r.rk} · ${valTxt(c.r.v)}</div>`;
+        `<div class="text-[10px] font-bold leading-tight">${c.away ? '@' : ''}${c.opp}</div><div class="text-[9px] leading-tight tabular-nums">${c.r.rk} · ${byEdge && c.edge != null ? fmt1(c.edge) : valTxt(c.r.v)}</div>`;
       // (Dec 10) the expected-points edge: under each team's rating, in the cell tooltips, and the sort for one lined week
       const edgeT = heatScale(rows.filter(r => r.edge != null).map(r => r.edge));
       const edgeTip = r => `About ${fmt1(r.edge)} ${pos} points a game for ${r.tm}'s ${pos}s together, against their own average${r.lnN ? ' (with the betting line where one is posted)' : ''}. A starter usually gets a share of that, not all of it.`;
-      const edgeTxt = r => (!isTP && r.edge != null ? `${fmt1(r.edge)} pts` : '');
+      const edgeTxt = r => (!isTP && r.edge != null && !byEdge ? `${fmt1(r.edge)} edge` : byEdge && r.n ? `${valTxt(r.avg)} avg` : '');   // the small number: the edge, or (sorted by it) the opponents' rating
+      const mainTxt = r => (byEdge && r.edge != null ? fmt1(r.edge) : valTxt(r.avg));                                                             // the big number is always the one it's sorted by
+      const smallTip = r => (byEdge ? `Average ${SF.metric === 'pae' ? 'PAE' : `${pos} points`} its opponents allow (${formTxt})` : edgeTip(r));
+      const cellT = byEdge ? heatScale(rows.flatMap(r => r.cells.filter(c => c.edge != null).map(c => c.edge))) : null;
       const tipX = c => tipOf(c) + (!isTP && c.edge != null ? ` · expected ${fmt1(c.edge)} pts for the ${pos} group vs its own average${c.eln ? `, with the line (implied ${c.eln.imp.toFixed(1)})` : ''}` : '');
-      const heatCell = c => (byProj && c.pj != null && pjHeat ? ` data-heat${heatStyle(pjHeat(c.pj))}` : c.r ? ` data-heat${heatStyle((c.r.rk - 1) / Math.max(1, nD - 1))}` : '');
+      const heatCell = c => (byProj && c.pj != null && pjHeat ? ` data-heat${heatStyle(pjHeat(c.pj))}` : c.r ? ` data-heat${heatStyle(cellT && c.edge != null ? cellT(c.edge) : (c.r.rk - 1) / Math.max(1, nD - 1))}` : '');
       const pill = (attr, val, on, label) => `<button type="button" ${attr}="${val}" class="px-2.5 py-1.5 font-semibold cursor-pointer ${on ? 'acc text-white' : ''}" aria-pressed="${on}">${label}</button>`;
       const grp = (inner, lbl) => `<div class="inline-flex rounded-lg border border-[#d6dbe3] dark:border-[#2e3540] overflow-hidden bg-[#f6f7f9] dark:bg-[#0f1216]" role="group" aria-label="${lbl}">${inner}</div>`;
       const wkOpts = sel => Array.from({ length: 18 }, (_, i) => `<option value="${i + 1}" ${i + 1 === sel ? 'selected' : ''}>Wk ${i + 1}</option>`).join('');
@@ -1043,15 +1150,15 @@
           ${grp(sfPills().map(x => pill('data-sfpos', x, SF.pos === x, x === 'DST' ? 'D/ST' : x)).join(''), 'Position')}
           ${grp([['this', 'This week'], ['next3', 'Next 3'], ['next4', 'Next 4'], ['ros', 'Rest of season'], ['playoffs', 'Playoffs']].map(([k, l]) => pill('data-sfpre', k, SF.preset === k, l)).join(''), 'Week window')}
           <label class="inline-flex items-center gap-1"><select id="sfFrom" aria-label="From week" class="${selCls}">${wkOpts(lo)}</select>→<select id="sfTo" aria-label="To week" class="${selCls}">${wkOpts(hi)}</select></label>
-          ${grp(pill('data-sfmetric', 'fpa', SF.metric === 'fpa', 'Raw FPA') + pill('data-sfmetric', 'pae', SF.metric === 'pae', 'PAE'), 'Metric')}
-          ${grp(pill('data-sfform', 'full', SF.form === 'full', 'Season') + pill('data-sfform', 'last4', SF.form === 'last4', 'Last 4'), 'Defense form')}
+          ${grp((isTP ? '' : pill('data-sfmetric', 'edge', byEdge, 'Edge')) + pill('data-sfmetric', 'fpa', sfKey() === 'fpa' && !byEdge, 'Raw FPA') + pill('data-sfmetric', 'pae', SF.metric === 'pae', 'PAE'), 'Metric')}
+          ${byEdge ? '' : grp(pill('data-sfform', 'full', SF.form === 'full', 'Season') + pill('data-sfform', 'last4', SF.form === 'last4', 'Last 4'), 'Defense form')}
           ${isTP ? grp(pill('data-sfdsort', 'proj', SF.dsort === 'proj', 'Projected pts') + pill('data-sfdsort', 'matchup', SF.dsort === 'matchup', 'Matchup only'), 'Sort by') : ''}
           ${grp(pill('data-sfdir', 'easy', SF.dir === 'easy', isTP && SF.dsort === 'proj' ? 'Best first' : 'Easiest first') + pill('data-sfdir', 'tough', SF.dir === 'tough', isTP && SF.dsort === 'proj' ? 'Worst first' : 'Toughest first'), 'Sort')}
           ${synced ? grp(pill('data-sfmine', '1', SF.mine, isDst ? 'My D/ST' : isK ? 'My K' : 'My players') + (isTP ? pill('data-sfavail', '1', SF.avail, 'Available') : ''), 'Roster filter') : ''}
         </div>
         ${isDst ? `<div class="text-[11px] font-semibold text-[#A04628] dark:text-[#E08A6A]">${SF.dsort === 'proj' ? `Sorted by projected D/ST points, a total for Weeks ${lo}–${hi} (a bye counts 0): each game = the betting line (the opponent's implied team total, the strongest D/ST signal) plus the defense's own points a game (${formTxt}) and that opponent's effect, both pulled toward average. ${lnNote}` : 'Sorted by matchup only (how generous the opponents are), ignoring how good each defense is and the betting lines. "Projected pts" adds them in.'}</div>` : ''}
-        ${isK ? `<div class="text-[11px] font-semibold text-[#A04628] dark:text-[#E08A6A]">${SF.dsort === 'proj' ? `Sorted by projected kicker points, a total for Weeks ${lo}–${hi} (a bye counts 0): each game = his team's implied points from the betting line (the main kicker signal), a small dome bonus, and the team's kicking points a game (${formTxt}) pulled toward average. ${lnNote}` : 'Sorted by matchup only (kicking points the opposing defenses allow), ignoring the team\'s own offense and the betting lines. "Projected pts" adds them in.'}</div>` : ''}
-        <div class="text-[11px] ${MUTED}">${isK ? `Weeks ${lo}–${hi} · K · rows are kickers by team; ${byProj ? 'cells: opponent and projected points (~ = no line yet, estimated)' : `cells grade the defense they face: ${SF.metric === 'pae' ? 'K points above expectation that defense allows' : 'K points that defense allows per game'}, ${formTxt}; opponent, rank (1 toughest · ${nD} easiest)`}, ${ksc.label}. Data through Week ${M.weeks}.` : isDst ? `Weeks ${lo}–${hi} · D/ST · rows are defenses to stream; cells grade the offense they face: ${SF.metric === 'pae' ? 'D/ST points above expectation that offense gives up (what each defense scored against it, minus that defense\'s average in its other games)' : 'D/ST points that offense gives up per game'}, ${formTxt} offense, ${dsc.label}. Cells: opponent, offense rank (1 toughest · ${nD} easiest), ${SF.metric === 'pae' ? 'PAE' : 'points'}. Data through Week ${M.weeks}.` : `Weeks ${lo}–${hi} · ${pos} · ${SF.metric === 'pae' ? `points above expectation allowed (what an offense scores at ${pos} vs that defense, minus its average in other games)` : `raw ${pos} points allowed per game`}, ${formTxt} defense, in ${statsScoringNow().league ? 'your league\'s' : 'standard PPR'} scoring. Cells: opponent, defense rank (1 toughest · ${nD} easiest), ${SF.metric === 'pae' ? 'PAE' : 'points allowed'}. The small number by each team ("+1.2 pts") is about how many points a game its ${pos}s together should score above their own average${byLine ? '; this week it includes the betting line (implied team total vs its usual), and the list is sorted by it' : ''}: easy and hard schedules usually differ by a point or two for the whole group, less for one starter. Data through Week ${M.weeks}.${small ? ' <b>Small sample:</b> only ' + M.weeks + ' week' + (M.weeks === 1 ? '' : 's') + ' played.' : ''}${po.start && !synced ? ' Playoffs = Weeks 15–17 (sync a league for its own).' : ''}`}</div>`;
+        ${isK ? `<div class="text-[11px] font-semibold text-[#A04628] dark:text-[#E08A6A]">${SF.dsort === 'proj' ? `Sorted by projected kicker points, a total for Weeks ${lo}–${hi} (a bye counts 0): each game = the betting line (how much his team is favored by and its implied points, the main kicker signals), a small dome bonus or late-season outdoor cut, and the team's kicking points a game (${formTxt}) pulled toward average. ${lnNote}` : 'Sorted by matchup only (kicking points the opposing defenses allow), ignoring the team\'s own offense and the betting lines. "Projected pts" adds them in.'}</div>` : ''}
+        <div class="text-[11px] ${MUTED}">${isK ? `Weeks ${lo}–${hi} · K · rows are kickers by team; ${byProj ? 'cells: opponent and projected points (~ = no line yet, estimated)' : `cells grade the defense they face: ${SF.metric === 'pae' ? 'K points above expectation that defense allows' : 'K points that defense allows per game'}, ${formTxt}; opponent, rank (1 toughest · ${nD} easiest)`}, ${ksc.label}. Data through Week ${M.weeks}.` : isDst ? `Weeks ${lo}–${hi} · D/ST · rows are defenses to stream; cells grade the offense they face: ${SF.metric === 'pae' ? 'D/ST points above expectation that offense gives up (what each defense scored against it, minus that defense\'s average in its other games)' : 'D/ST points that offense gives up per game'}, ${formTxt} offense, ${dsc.label}. Cells: opponent, offense rank (1 toughest · ${nD} easiest), ${SF.metric === 'pae' ? 'PAE' : 'points'}. Data through Week ${M.weeks}.` : byEdge ? `Weeks ${lo}–${hi} · ${pos} · <b>Edge</b> = points a game a team's ${pos}s together should score above or below their own average, in ${statsScoringNow().league ? 'your league\'s' : 'standard PPR'} scoring, from ${byLine ? 'the points the defense allows and the betting line (implied team total against its usual). Easy and hard matchups usually differ by a point or two for the whole group' : `${E2 ? 'what each defense allows (this season and last), how the betting market rates the matchup, home or away, and playing indoors, all against the games the team has already played. In past seasons the 8 easiest next-4-week schedules beat the 8 hardest by about ' + SE2_GAP[pos].toFixed(1) + ' points a game for the whole group' : `the points each defense allows this season alone (${F.weeks < 1 || thisW <= 1 ? 'no games to go on yet' : 'last season\'s ratings or the betting lines haven\'t loaded'}). Easy and hard schedules usually differ by a point or two for the whole group`}`}, less for one starter. Cells: opponent, defense rank (1 toughest · ${nD} easiest), edge. Data through Week ${M.weeks}.${small ? ' <b>Small sample:</b> only ' + M.weeks + ' week' + (M.weeks === 1 ? '' : 's') + ' played.' : ''}${po.start && !synced ? ' Playoffs = Weeks 15–17 (sync a league for its own).' : ''}` : `Weeks ${lo}–${hi} · ${pos} · ${SF.metric === 'pae' ? `points above expectation allowed (what an offense scores at ${pos} vs that defense, minus its average in its other games)` : `raw ${pos} points allowed per game`}, ${formTxt} defense, in ${statsScoringNow().league ? 'your league\'s' : 'standard PPR'} scoring. Cells: opponent, defense rank (1 toughest · ${nD} easiest), ${SF.metric === 'pae' ? 'PAE' : 'points allowed'}. The small number by each team is its Edge: about how many points a game its ${pos}s together should score above or below their own average. Data through Week ${M.weeks}.${small ? ' <b>Small sample:</b> only ' + M.weeks + ' week' + (M.weeks === 1 ? '' : 's') + ' played.' : ''}${po.start && !synced ? ' Playoffs = Weeks 15–17 (sync a league for its own).' : ''}`}</div>`;
       let body;
       if (phone) {
         body = `<div class="space-y-2">${show.map(r => `<div class="rounded-lg border border-[#e3e6eb] dark:border-[#2a3039] p-2">
@@ -1059,7 +1166,7 @@
               <span class="w-6 text-xs font-bold tabular-nums ${MUTED}">${r.rank ?? '—'}</span>
               <span class="font-extrabold text-sm">${r.tm}</span>${myBadge(r)}
               <span class="text-[10px] ${MUTED}">${r.bye ? `Wk ${r.bye} bye` : ''}</span>
-              ${byProj && r.proj != null ? `<span class="ml-auto text-[10px] ${MUTED}">matchup ${r.n ? valTxt(r.avg) : '—'}</span><span class="px-1.5 rounded text-xs font-bold tabular-nums acc text-white" title="Projected ${isK ? 'kicker' : 'D/ST'} points, Weeks ${lo}–${hi}">${r.proj.toFixed(1)}</span>` : `${edgeTxt(r) ? `<span class="ml-auto text-[10px] tabular-nums ${MUTED}" title="${esc(edgeTip(r))}">${edgeTxt(r)}</span>` : ''}<span class="${edgeTxt(r) ? '' : 'ml-auto '}px-1.5 rounded text-xs font-bold tabular-nums"${r.n ? ` data-heat${heatStyle(byLine && r.edge != null ? edgeT(r.edge) : avgT(r.avg))}` : ''}>${r.n ? valTxt(r.avg) : 'BYE'}</span>`}
+              ${byProj && r.proj != null ? `<span class="ml-auto text-[10px] ${MUTED}">matchup ${r.n ? valTxt(r.avg) : '—'}</span><span class="px-1.5 rounded text-xs font-bold tabular-nums acc text-white" title="Projected ${isK ? 'kicker' : 'D/ST'} points, Weeks ${lo}–${hi}">${r.proj.toFixed(1)}</span>` : `${edgeTxt(r) ? `<span class="ml-auto text-[10px] tabular-nums ${MUTED}" title="${esc(smallTip(r))}">${edgeTxt(r)}</span>` : ''}<span class="${edgeTxt(r) ? '' : 'ml-auto '}px-1.5 rounded text-xs font-bold tabular-nums"${byEdge && r.edge != null ? ` title="${esc(edgeTip(r))}"` : ''}${r.n ? ` data-heat${heatStyle(byEdge && r.edge != null ? edgeT(r.edge) : avgT(r.avg))}` : ''}>${r.n ? mainTxt(r) : 'BYE'}</span>`}
             </button>
             ${showRoster ? `<div class="mt-0.5 pl-8 text-[11px] leading-snug space-y-0.5">${rosterOf(r).map(x => `<div class="flex items-baseline justify-between gap-2 min-w-0"><span class="truncate min-w-0">${x.nm}</span><span class="shrink-0 max-w-[45%] truncate text-right">${x.own}</span></div>`).join('')}</div>` : myNames(r) ? `<div class="mt-0.5 pl-8 text-[11px] leading-snug">${myNames(r)}</div>` : ''}
             ${NLON() ? (r.cells.length <= 4 ? `<div class="mt-1.5 grid gap-1" style="grid-template-columns:repeat(${r.cells.length},minmax(0,1fr))">` : '<div class="mt-1.5 flex gap-1 overflow-x-auto">') : '<div class="mt-1.5 flex flex-wrap gap-1">'}${r.cells.map(c => `<div class="${NLON() ? (r.cells.length <= 4 ? 'px-1 py-1' : 'shrink-0 min-w-[3.5rem] px-1 py-1') : 'min-w-[3rem] px-1 py-0.5'} rounded text-center" title="${esc(tipX(c))}"${heatCell(c)}><div class="text-[8px] ${MUTED}">Wk ${c.w}</div>${cellHtml(c)}</div>`).join('')}</div>
@@ -1068,11 +1175,11 @@
       } else {
         const sticky = 'sticky z-10 bg-white dark:bg-[#171b21]';
         body = `<div class="overflow-x-auto rounded-lg border border-[#e3e6eb] dark:border-[#2a3039]"><table class="text-xs border-collapse">
-          <thead><tr class="text-[10px] uppercase tracking-wider ${MUTED}"><th class="${sticky} left-0 text-left px-2 py-1.5 ${showRoster ? 'w-[9.5rem] min-w-[9.5rem] max-w-[9.5rem]' : 'min-w-[7.5rem]'}">Team</th><th class="${sticky} px-1.5 text-right w-10" style="left:${7.5 + RW}rem">Rank</th><th class="${sticky} px-1.5 text-right w-14 ${isTP ? '' : 'border-r border-[#e3e6eb] dark:border-[#2a3039]'}" style="left:${10 + RW}rem" title="${isTP ? 'Matchup: average opponent rating' : 'Average opponent rating; under it, expected points a game for the team\'s whole position group vs its own average'}">${isTP ? 'Matchup' : 'Avg'}</th>${isTP ? `<th class="${sticky} px-1.5 text-right w-14 border-r border-[#e3e6eb] dark:border-[#2a3039]" style="left:${13.5 + RW}rem" title="Projected ${isK ? 'kicker' : 'D/ST'} points over the window (betting lines + own pace)">Proj</th>` : ''}${Array.from({ length: hi - lo + 1 }, (_, i) => `<th class="px-1 text-center min-w-[3.5rem]">Wk ${lo + i}</th>`).join('')}${showRoster ? `<th class="text-left px-2 py-1.5 min-w-[8rem] border-l border-[#e3e6eb] dark:border-[#2a3039]" title="The fantasy team that rosters each player (FA = free agent)">Roster</th>` : ''}</tr></thead>
+          <thead><tr class="text-[10px] uppercase tracking-wider ${MUTED}"><th class="${sticky} left-0 text-left px-2 py-1.5 ${showRoster ? 'w-[9.5rem] min-w-[9.5rem] max-w-[9.5rem]' : 'min-w-[7.5rem]'}">Team</th><th class="${sticky} px-1.5 text-right w-10" style="left:${7.5 + RW}rem">Rank</th><th class="${sticky} px-1.5 text-right w-14 ${isTP ? '' : 'border-r border-[#e3e6eb] dark:border-[#2a3039]'}" style="left:${10 + RW}rem" title="${isTP ? 'Matchup: average opponent rating' : byEdge ? 'Expected points a game for the team\'s whole position group against its own average (the list is sorted by it); under it, the average rating of its opponents' : 'Average opponent rating; under it, expected points a game for the team\'s whole position group vs its own average'}">${isTP ? 'Matchup' : byEdge ? 'Edge' : 'Avg'}</th>${isTP ? `<th class="${sticky} px-1.5 text-right w-14 border-r border-[#e3e6eb] dark:border-[#2a3039]" style="left:${13.5 + RW}rem" title="Projected ${isK ? 'kicker' : 'D/ST'} points over the window (betting lines + own pace)">Proj</th>` : ''}${Array.from({ length: hi - lo + 1 }, (_, i) => `<th class="px-1 text-center min-w-[3.5rem]">Wk ${lo + i}</th>`).join('')}${showRoster ? `<th class="text-left px-2 py-1.5 min-w-[8rem] border-l border-[#e3e6eb] dark:border-[#2a3039]" title="The fantasy team that rosters each player (FA = free agent)">Roster</th>` : ''}</tr></thead>
           <tbody>${list.map(r => `<tr class="border-t border-[#eef0f4] dark:border-[#232933]">
             ${showRoster ? `<td class="${sticky} left-0 px-2 py-1 align-top w-[9.5rem] min-w-[9.5rem] max-w-[9.5rem]"><div class="h-5 flex items-center"><button type="button" data-sfteam="${r.tm}" class="font-extrabold cursor-pointer hover:underline">${r.tm}</button>${myBadge(r)}</div>${isDst ? '' : rosterOf(r).map(x => `<div class="h-[18px] leading-[18px] text-[11px] truncate">${x.nm}</div>`).join('')}<div class="text-[10px] ${MUTED}">${r.bye ? `Wk ${r.bye} bye` : ''}</div></td>` : `<td class="${sticky} left-0 px-2 py-1"><button type="button" data-sfteam="${r.tm}" class="font-extrabold cursor-pointer hover:underline">${r.tm}</button>${myBadge(r)}${myNames(r) ? `<div class="text-[11px] max-w-[13rem] leading-snug">${myNames(r)}</div>` : ''}<div class="text-[10px] ${MUTED}">${r.bye ? `Wk ${r.bye} bye` : ''}</div></td>`}
             <td class="${sticky} px-1.5 text-right tabular-nums font-bold" style="left:${7.5 + RW}rem">${r.rank ?? '—'}</td>
-            <td style="left:${10 + RW}rem" class="${sticky} px-1.5 text-right tabular-nums font-bold ${isTP ? '' : 'border-r border-[#e3e6eb] dark:border-[#2a3039]'}"><span class="px-1 rounded"${r.n ? ` data-heat${heatStyle(byLine && r.edge != null ? edgeT(r.edge) : avgT(r.avg))}` : ''}>${r.n ? valTxt(r.avg) : 'BYE'}</span>${edgeTxt(r) ? `<div class="text-[9px] font-normal ${MUTED}" title="${esc(edgeTip(r))}">${edgeTxt(r)}</div>` : ''}</td>${isTP ? `<td style="left:${13.5 + RW}rem" class="${sticky} px-1.5 text-right tabular-nums font-extrabold border-r border-[#e3e6eb] dark:border-[#2a3039]" title="${r.pg != null ? `${r.tm} ${isK ? 'K' : 'D/ST'} scores ${r.pg.toFixed(1)} a game (${formTxt}, pulled toward average)` : ''}">${r.proj != null ? r.proj.toFixed(1) : '—'}</td>` : ''}
+            <td style="left:${10 + RW}rem" class="${sticky} px-1.5 text-right tabular-nums font-bold ${isTP ? '' : 'border-r border-[#e3e6eb] dark:border-[#2a3039]'}"><span class="px-1 rounded"${byEdge && r.edge != null ? ` title="${esc(edgeTip(r))}"` : ''}${r.n ? ` data-heat${heatStyle(byEdge && r.edge != null ? edgeT(r.edge) : avgT(r.avg))}` : ''}>${r.n ? mainTxt(r) : 'BYE'}</span>${edgeTxt(r) ? `<div class="text-[9px] font-normal ${MUTED}" title="${esc(smallTip(r))}">${edgeTxt(r)}</div>` : ''}</td>${isTP ? `<td style="left:${13.5 + RW}rem" class="${sticky} px-1.5 text-right tabular-nums font-extrabold border-r border-[#e3e6eb] dark:border-[#2a3039]" title="${r.pg != null ? `${r.tm} ${isK ? 'K' : 'D/ST'} scores ${r.pg.toFixed(1)} a game (${formTxt}, pulled toward average)` : ''}">${r.proj != null ? r.proj.toFixed(1) : '—'}</td>` : ''}
             ${r.cells.map(c => `<td class="px-1 py-1 text-center" title="${esc(tipX(c))}"${heatCell(c)}>${cellHtml(c)}</td>`).join('')}${showRoster ? `<td class="px-2 py-1 align-top min-w-[8rem] border-l border-[#e3e6eb] dark:border-[#2a3039]">${isDst ? `<div class="h-5 flex items-center text-[11px] truncate">${rosterOf(r)[0].own}</div>` : `<div class="h-5"></div>${rosterOf(r).map(x => `<div class="h-[18px] leading-[18px] text-[11px] truncate">${x.own}</div>`).join('')}`}</td>` : ''}</tr>${SF.open === r.tm && (synced || isDst) && detail(r) ? `<tr><td colspan="${(isTP ? 4 : 3) + (showRoster ? 1 : 0) + hi - lo + 1}" class="px-2 pb-2"><div class="sticky left-2 max-w-[24rem]">${detail(r)}</div></td></tr>` : ''}`).join('')}</tbody></table></div>`;
       }
       pane.innerHTML = controls + (!list.length && (SF.mine || SF.avail) ? `<div class="p-3 text-xs ${MUTED}">${isTP ? (SF.mine ? `You don't roster a ${isK ? 'kicker' : 'D/ST'}.` : `No available ${isK ? 'kicker' : 'D/ST'}.`) : `You don't roster a ${pos} on an NFL team.`}</div>` : body);
@@ -1154,7 +1261,7 @@
     // points read, same numbers as the Players table's ± xFP). Each entry: [key, label, one-line how-to-read].
     const UV_VIEWS = [
       ['xfp', 'xFP/G vs PPG', 'x = expected points a game from his carries and targets, y = points a game, both in your league\'s rec / TE premium / pass TD / INT values (the Players table\'s ± xFP). Below the diagonal = role ahead of points (due to score more the rest of the season), above = points ahead of role (due to score less). A points read.'],
-      ['role', 'Role Forecast vs PPG', 'x = the Role Forecast (snaps, rush share, target share, air-yard share and PPR PPG: the next-4-games forecast), y = PPR PPG. Above the diagonal = scoring ahead of what the role forecasts. About 38% of the forecast is his own PPG, so gaps here are smaller than on xFP/G.'],
+      ['role', 'Role Forecast vs PPG', 'x = the PPR PPG we expect over his next 4 games (the ≈ number in the Players table: his role, scoring, last season and draft pick), y = his PPR PPG. Above the diagonal = scoring more than we expect from here. His own PPG is a third to a half of the forecast by midseason, so gaps here are smaller than on xFP/G.'],
       ['wopr', 'WOPR vs PPG', 'WOPR = 1.5 × target share + 0.7 × air-yard share. With target share, the best early-season predictor of later PPG for WRs / TEs in the 2016–2025 backtest. Line = trend over every qualified player.'],
       ['tsh', 'Target share vs PPG', 'Share of team targets. Best predictor of rest-of-season PPG for WRs / TEs in the backtest; ignores how deep the targets are. Line = trend over every qualified player.'],
       ['split', 'Role split', 'What kind of role. WR / TE: target share vs air-yard share (dashed = WOPR 0.3 / 0.5 / 0.7). RB: share of his team\'s RB carries vs target share. QB: passing vs rushing xFP/G.'],
@@ -1210,7 +1317,7 @@
         hasEp: xr.some(r => r.rec_x != null || r.td_x != null),
       };
       const us = usageScore(pos, rows); a.role = us ? us.proj : null;                       // v1 over these weeks (role momentum compares windows)
-      const uf = usageScore(pos, rows, usageHist(pl, rows)); a.roleF = uf ? (uf.projRaw ?? uf.proj) : null;   // (J17: the chart keeps the raw forecast) v2: the forecast after the window's last week
+      const uf = usageScore(pos, rows, usageHist(pl, rows), pl && pl.rf); a.roleF = uf ? (uf.projRaw ?? uf.proj) : null;   // the forecast after the window's last week, as the Players table shows it (J17's curve stays off the chart)
       if (wk.length >= 2) { const v = wk.reduce((t, q) => t + (q.p - ppgL) ** 2, 0) / (wk.length - 1); a.sd = Math.sqrt(v); }
       const lo = wk.reduce((m, q) => (q.p < m.p ? q : m), wk[0]), hi = wk.reduce((m, q) => (q.p > m.p ? q : m), wk[0]);
       a.min = lo; a.max = hi; a.boom = wk.length ? 100 * wk.filter(q => q.p >= UV_BOOM[pos]).length / wk.length : 0;
@@ -1545,8 +1652,11 @@
     // ---- Weekly projections (Stats tab "Projections" view + Matchups) ----
     // data/proj.json (scripts/proj/build_proj.py, weekly Action): our PPR projection per Sleeper id ([PPR, QB 6-pt-TD]).
     // Sleeper's own projection is fetched live. Each player = Sleeper's projection in the league's scoring, moved toward
-    // ours by the position's blend share: final = Sleeper(league) + w × (ours − Sleeper(same scoring as ours)).
-    // Backtest, 2026 weeks 1-12 (blend shares fit on 2025): average miss 4.65 PPR points vs Sleeper 4.70, ours 4.81.
+    // the learned mix (Dec 22, scripts/proj/mix.py; proj.json "m" = points to add to Sleeper's number): Sleeper and ours, weighed by a model fit on
+    // 2018-2025. On 2022-2025 games it had not seen it beat the fixed blend below in 4 of 4 seasons (squared error -0.14, 95% range -0.19 to
+    // -0.08), and in 2026 Weeks 1-15 too (-0.16). Without "m" in the file (an older build, a failed step): the fixed blend, ours by the
+    // position's share: final = Sleeper(league) + w × (ours − Sleeper(same scoring as ours)).
+    // mix.consensus: the expert ranks are in the mix too (build_proj.CONSENSUS_ON; off until the owner says yes). The notes below say so when it's on.
     const PROJ = { doc: null, sl: null, wk: null, loading: false, err: '', pos: 'ALL', owner: 'all', q: '', show: 60, sort: 'v', dir: -1, cmp: [null, null], open: new Set() };   // sort: v / sl / oursSc / nm / own (Dec 8)
     const PROJ_POS = ['QB', 'RB', 'WR', 'TE'];
     // (Dec 9 audit A-03) Sleeper's current week, fetched once, so a weekly file that is behind it (a missed job) says so
@@ -1584,6 +1694,8 @@
       try { const el = document.getElementById('pmn'); if (st.pm && st.pm.nlTab === 'overview' && el && !el.classList.contains('hidden')) renderPmNl(); } catch (e) {}   // (Dec 17) an open card's Week N projection
     }
     const PROJ_BLEND = { QB: 0.6, RB: 0.25, WR: 0.3, TE: 0.45 };
+    const projCons = () => !!((PROJ.doc || {}).mix || {}).consensus;   // the expert consensus is in the mix (off by default)
+    const projRanked = () => (projCons() && Number(PROJ.doc.mix.ranked)) || 0;   // players with a consensus rank in this build (0 early in the week)
     // points from a Sleeper projection's stats in a scoring map (its stat keys are Sleeper's scoring keys)
     function projPts(stats, sc) {
       let t = 0; for (const k in sc) { const v = Number(stats[k]); if (v) t += sc[k] * v; }
@@ -1611,20 +1723,28 @@
         // (Dec 11, Fable R30-02) Our PPR number counts an interception -2 (nflverse); Sleeper's stored pts_ppr counts it
         // -1, so for QBs its side of the gap is pts_ppr - pass_int: same rule both sides (the 6-point branch already is).
         const slPpr = (Number(s.stats.pts_ppr) || 0) - (pos === 'QB' ? (Number(s.stats.pass_int) || 0) : 0);
-        if (o) { oSc = slv + (six ? o[1] - projPts(s.stats, PROJ_QB6) : o[0] - slPpr); v = slv + w * (oSc - slv); }
-        else v = slv;
+        if (o) oSc = slv + (six ? o[1] - projPts(s.stats, PROJ_QB6) : o[0] - slPpr);
+        // (Dec 22) "m" is in full PPR and added to Sleeper's live number, so late news in Sleeper's feed moves Proj in full. Other scoring keeps the
+        // same points, as our gap always did, except QBs where a passing TD pays 5+: scaled by Sleeper's 6-point number over its 4-point one
+        // (kept within 0.8-1.6; 2,644 QB weeks 2022-2026: a little closer than the old 6-point blend, bias -0.20 -> +0.11). NUMBERS N164
+        const mx = PROJ.doc.m && PROJ.doc.m[sid] != null ? Number(PROJ.doc.m[sid]) : null;
+        const qk = mx != null && pos === 'QB' && (Number(sc.pass_td) || 0) >= 5 && slPpr > 0 ? Math.max(0.8, Math.min(1.6, projPts(s.stats, PROJ_QB6) / slPpr)) : 1;
+        v = mx != null ? slv + qk * mx : oSc != null ? slv + w * (oSc - slv) : slv;
       } else {
         v = six ? o[1] : o[0]; oSc = v;
       }
       const inj = s && s.player && s.player.injury_status ? s.player.injury_status : '';
-      if (/^(Out|IR|Sus|PUP)/i.test(inj)) v = 0;
+      // (Dec 20, Fable review 5) Doubtful too: the builder drops him (RULED_OUT) and the rest of the page counts him out
+      // for the week (INJ_OUT_WK), so Proj no longer falls back to Sleeper's number alone
+      if (/^(Out|Doubtful|IR|Sus|PUP)/i.test(inj)) v = 0;
       return { v: Math.max(0, Math.round(v * 10) / 10), sl: slv == null ? null : Math.round(slv * 10) / 10, ours: o ? o[0] : null, oursSc: oSc == null ? null : Math.max(0, Math.round(oSc * 10) / 10), pos,
+        mixed: slv != null && !!PROJ.doc.m && PROJ.doc.m[sid] != null,   // his Proj is the learned mix (else the fixed blend, or one source alone)
         team: (s && s.team) || (muNameOf(sid) || {}).tm || '', opp: (s && s.opponent) || '', inj };
     }
-    // Stats → Projections K (Dec 2026): our kicker model (kProjector: betting line + dome + team kicking pace) for each
+    // Stats → Projections K (Dec 2026): our kicker model (kProjector: betting line + place + team kicking pace) for each
     // team's top kicker in Sleeper's K projections; Sleeper's own number beside it. Proj = ours: graded against Sleeper's
-    // archived K projections, 2023-2025 Weeks 4-18 (45 weeks, walk-forward fit): weekly rank 0.17 vs 0.11 (ours better
-    // in 99.7% of week bootstraps), better of two kickers 56.6% vs 53.9%, MAE 3.76 vs 3.77 (standard scoring).
+    // archived K projections, 2018-2025 Weeks 3+ (3,415 kicker games; scripts/backtests/kdst_v2/out/bench.txt, each season by a fit on earlier
+    // ones): weekly rank 0.16 vs 0.11, better of two kickers 56.0% vs 53.9%, miss 3.66 vs 3.72 (standard scoring).
     function projKRows(ksc, note) {
       const cur = STATS.index && STATS.index.current, F = cur && STATS.files[cur];
       linesLoad(); if (!F) { if (STATS.index) statsLoad(cur); else statsLoad(); }
@@ -1640,7 +1760,7 @@
         const v = /^(Out|IR|Sus|PUP)/i.test(inj) ? 0 : ours != null ? ours : slv;
         return { sid, nm: x.player ? `${x.player.first_name} ${x.player.last_name}` : sid, pos: 'K', team: tm, opp: x.opponent || '', inj, v: Math.max(0, Math.round(v * 10) / 10), sl: Math.round(slv * 10) / 10, ours, own: SID_OWNER[sid] ?? null, src: o && o.ln ? o.ln.src : null };
       }).filter(r => r.v > 0.5 || r.ours);
-      if (KP) note(`Proj = our kicker model: his team's implied points from the betting line, a dome bonus and the team's kicking pace. Graded against Sleeper's own kicker projections on 2023–2025 (Weeks 4–18, model fit only on earlier seasons): weekly ranking 0.17 vs Sleeper's 0.11, the better of two kickers 56.6% vs 53.9%, average miss 3.76 vs 3.77 points.`);
+      if (KP) note(`Proj = our kicker model: the betting line (how much his team is favored by and its implied points), a small dome bonus or late-season outdoor cut, and the team's kicking pace. Graded against Sleeper's own kicker projections on 2018–2025, each season by weights fit on earlier ones: the better of two kickers 56.0% vs 53.9%, better in 7 of 8 seasons; average miss 3.66 vs 3.72 points.`);
       return out;
     }
     // (Dec 18; owner: "why isn't my lffl league showing dst projections?") Stats → Projections D/ST view: one row per team
@@ -1705,7 +1825,7 @@
         const oa = a.oursSc ?? a.ours, ob = b.oursSc ?? b.ours;
         if (a.sl != null && b.sl != null && oa != null && ob != null) { const ds = a.sl - b.sl, dq = oa - ob;
           if (Math.abs(ds) >= 0.1 && Math.abs(dq) >= 0.1 && Math.sign(ds) !== Math.sign(dq)) { const sL = ds > 0 ? a : b, qL = dq > 0 ? a : b;
-            note += ` Sleeper and our model split: Sleeper has ${esc(sL.nm)} ahead by ${Math.abs(ds).toFixed(1)}, ours has ${esc(qL.nm)} ahead by ${Math.abs(dq).toFixed(1)}; Proj weighs ours ${[...new Set([a.pos, b.pos])].map(p => `${Math.round(100 * (((PROJ.doc || {}).blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}% at ${p}`).join(', ')}.`; } }
+            note += ` Sleeper and our model split: Sleeper has ${esc(sL.nm)} ahead by ${Math.abs(ds).toFixed(1)}, ours has ${esc(qL.nm)} ahead by ${Math.abs(dq).toFixed(1)}; Proj weighs ${a.mixed && b.mixed ? `both${projRanked() ? ' and the expert consensus' : ''}` : `ours ${[...new Set([a.pos, b.pos])].map(p => `${Math.round(100 * (((PROJ.doc || {}).blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}% at ${p}`).join(', ')}`}.`; } }
         const ps = [...new Set([a.pos, b.pos])].filter(p => PROJ_MISS[p]);
         if (ps.length) note += ` <span class="${sub}">For scale: a ${ps.map(p => `${p} projection misses by about ${PROJ_MISS[p].toFixed(1)} points`).join(' and a ')} a week on average (the blend, 2026 Weeks 1–12 backtest, PPR).</span>`;
       }
@@ -1735,6 +1855,7 @@
     // (ranges.py, proj.json r_info.kdst.DST; fit on 1999-2025). Standard DEF scoring only; no floor (a D/ST can score
     // below 0). Same look as the Projections drawer.
     const PROJ_SC_DEF = /^(pts_allow|yds_allow|def_|sack|int$|fum_rec|ff$|safe$|blk_kick)/;
+    const dstRangeQ = (c, k) => k.q.map(z => c.pj + Math.sqrt(Math.max(c.pj, 0) + 1) * z);   // (Dec 19) shared with the Range column
     function dstRangeHtml(c, dsc) {
       const d = PROJ.doc || {}, k = d.r_info && d.r_info.kdst && d.r_info.kdst.DST, f1 = x => (Math.round(x * 10) / 10).toFixed(1);
       const badge = `<div class="flex flex-wrap gap-1.5 text-[10px] ${MUTED}"><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">Built ${esc(projStamp(d.built) || '—')}</span></div>`;
@@ -1743,34 +1864,52 @@
       if (!c || c.pj == null) return msg('No projected game in this window, so there\'s no range.');
       if (!k || !Array.isArray(k.q)) { if (!PROJ.doc) projLoad(); return msg(PROJ.doc ? 'No D/ST range in this week\'s build.' : 'Loading the range…'); }
       if (!projScSame(dsc && dsc.sc, DEF_STD_SC, PROJ_SC_DEF)) return msg('D/ST ranges are built in standard DEF scoring; this league scores D/STs differently, so they\'re hidden here.');
-      const v = c.pj, q = k.q.map(z => v + Math.sqrt(Math.max(v, 0) + 1) * z);
+      const v = c.pj, q = dstRangeQ(c, k);
       const tile = (lab, x, cap) => `<div class="rounded-md bg-[#f6f7f9] dark:bg-[#0f1216] border border-[#e3e6eb] dark:border-[#2a3039] px-2 py-1 text-center"><div class="text-[10px] font-bold uppercase tracking-wider ${MUTED}">${lab}</div><div class="text-sm font-extrabold tabular-nums">${f1(x)}</div><div class="text-[10px] ${MUTED}">${cap}</div></div>`;
       return box(`<div class="text-[11px] font-bold">Week ${esc(c.w)} ${c.away ? '@' : 'vs'} ${esc(c.opp)}</div>
         <div class="grid grid-cols-3 gap-1.5">${tile('Floor · P20', q[0], '1 in 5 games below')}${tile('Median · P50', q[1], 'the middle game')}${tile('Ceiling · P80', q[2], '1 in 5 games above')}</div>
         <div class="text-[11px] ${MUTED}">Proj ${f1(v)} is the average game${q[1] < v ? ', so it sits above the median: a few big games pull the average up' : ''}. Standard DEF scoring; scaled band from ${esc((k.seasons || []).join('–'))} (${esc(k.rows)} team-games).</div>`);
     }
-    function projRangeHtml(r, sc, ksc, isKP) {
+    // (Dec 19) the range lookup, shared by the drawer and the Range column: { q: [P20, P50, P80], method } or { msg }
+    function projRangeQ(r, sc, ksc, isKP) {
       const d = PROJ.doc || {}, info = d.r_info || {}, f1 = x => (Math.round(x * 10) / 10).toFixed(1);
-      const badge = `<div class="flex flex-wrap gap-1.5 text-[10px] ${MUTED}"><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">Built ${esc(projStamp(d.built) || '—')}</span><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">${d.wx && d.wx.built ? `Weather ${d.wx.applied ? 'applied' : 'checked, not applied'} ${esc(projStamp(d.wx.built))}` : 'No weather adjustment'}</span></div>`;
-      const box = inner => `<div class="rounded-lg border border-[#e3e6eb] dark:border-[#2a3039] bg-[#f6f7f9] dark:bg-[#0f1216] p-2 space-y-1.5">${inner}${badge}</div>`;
-      const msg = t => box(`<div class="text-[11px] ${MUTED}">${t}</div>`);
-      if (/^(Out|IR|Sus|PUP)/i.test(r.inj || '')) return msg(`${esc(r.nm)} is ruled out (${esc(r.inj)}), so there's no range.`);
-      let q, method;
+      if (/^(Out|IR|Sus|PUP)/i.test(r.inj || '')) return { msg: `${esc(r.nm)} is ruled out (${esc(r.inj)}), so there's no range.` };
+      let q, method, scaled = null, vp = null;   // vp: his full-PPR Proj, looked up once (Dec 19, Gemini)
       if (isKP) {
         const k = info.kdst && info.kdst.K;
-        if (!k || !Array.isArray(k.q)) return msg('No kicker range in this week\'s build.');
-        if (!projScSame(ksc && ksc.sc, K_STD_SC, PROJ_SC_K)) return msg('Kicker ranges are built in standard kicker scoring; this league scores kickers differently, so they\'re hidden here.');
+        if (!k || !Array.isArray(k.q)) return { msg: 'No kicker range in this week\'s build.' };
+        if (!projScSame(ksc && ksc.sc, K_STD_SC, PROJ_SC_K)) return { msg: 'Kicker ranges are built in standard kicker scoring; this league scores kickers differently, so they\'re hidden here.' };
         q = k.q.map(x => Math.max(0, r.v * x)); method = 'flat band: Proj × the spread of past kicker weeks';
       } else {
         const rr = d.r && d.r[String(r.sid)];
-        if (!rr) return msg(d.r ? 'No range: he isn\'t in this run of our model (no game in the last four weeks on file, or no ID match), so Proj is Sleeper\'s number alone.' : 'No ranges in this week\'s build.');
-        if (!projScSame(sc, STATS_STD_SC, PROJ_SC_OFF, projScSkip(r.pos))) return msg(r.pos === 'QB' ? 'QB ranges are built in full PPR with 4-point passing TDs and −2 interceptions; this league scores passing differently, so they\'re hidden here.' : 'Ranges are built in full PPR; this league scores rushing or receiving differently, so they\'re hidden here.');
+        if (!rr) return { msg: d.r ? 'No range: he isn\'t in this run of our model (no game in the last four weeks on file, or no ID match), so Proj is Sleeper\'s number alone.' : 'No ranges in this week\'s build.' };
         q = rr.slice(0, 3); method = (info.method || {})[r.pos] === 'flat' ? 'flat band: Proj × the spread of past weeks at his position' : 'quantile model around Proj (usage, scoring spread, Vegas lines)';
-        if (Math.abs(r.v - rr[3]) >= 0.5) method += `; built around ${f1(rr[3])}, and Proj has moved to ${f1(r.v)} since (Sleeper's number changed)`;
+        // (Dec 19, owner: ranges were hidden in every league that isn't exactly full PPR) other scoring: the full-PPR
+        // range × this league's Proj / his full-PPR Proj. Checked on 2023-2025 (scripts/backtests/range_scoring_lab):
+        // half PPR and PPR + 6-point pass TDs + yardage bonuses + TE premium stay within 3 points of 20% / 20%; standard
+        // scoring runs a little low (24-27% of weeks under the floor for RB / WR / TE). NUMBERS N153.
+        if (!projScSame(sc, STATS_STD_SC, PROJ_SC_OFF, projScSkip(r.pos))) {
+          const ppr = projOf(r.sid, STATS_STD_SC); vp = ppr ? ppr.v : null;
+          if (!(vp >= PROJ_RNG_MINV) || !(r.v > 0)) return { msg: 'Ranges are built in full PPR, and his full-PPR projection is too small to scale to this league\'s scoring.' };
+          const k = r.v / vp; q = q.map(x => x * k); scaled = k;
+          method += `; scaled to this league's scoring: his full-PPR range × ${f1(r.v)} / ${f1(vp)}`;
+        }
+        const vNow = scaled ? vp : r.v;
+        if (Math.abs(vNow - rr[3]) >= 0.5) method += `; built around ${f1(rr[3])}, and Proj has moved to ${f1(vNow)} in full PPR since (Sleeper's number changed)`;
       }
+      return { q, method, scaled };
+    }
+    const PROJ_RNG_MINV = 0.5;   // hand-set: smallest full-PPR Proj a range is scaled from (NUMBERS N153)
+    function projRangeHtml(r, sc, ksc, isKP) {
+      const d = PROJ.doc || {}, f1 = x => (Math.round(x * 10) / 10).toFixed(1);
+      const badge = `<div class="flex flex-wrap gap-1.5 text-[10px] ${MUTED}"><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">Built ${esc(projStamp(d.built) || '—')}</span><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">${d.wx && d.wx.built ? `Weather ${d.wx.applied ? 'applied' : 'checked, not applied'} ${esc(projStamp(d.wx.built))}` : 'No weather adjustment'}</span></div>`;
+      const box = inner => `<div class="rounded-lg border border-[#e3e6eb] dark:border-[#2a3039] bg-[#f6f7f9] dark:bg-[#0f1216] p-2 space-y-1.5">${inner}${badge}</div>`;
+      const msg = t => box(`<div class="text-[11px] ${MUTED}">${t}</div>`);
+      const R = projRangeQ(r, sc, ksc, isKP); if (R.msg) return msg(R.msg);
+      const { q, method, scaled } = R;
       const tile = (lab, v, cap) => `<div class="rounded-md bg-white dark:bg-[#171b21] border border-[#e3e6eb] dark:border-[#2a3039] px-2 py-1 text-center"><div class="text-[10px] font-bold uppercase tracking-wider ${MUTED}">${lab}</div><div class="text-sm font-extrabold tabular-nums">${f1(v)}</div><div class="text-[10px] ${MUTED}">${cap}</div></div>`;
       return box(`<div class="grid grid-cols-3 gap-1.5">${tile('Floor · P20', q[0], '1 in 5 weeks below')}${tile('Median · P50', q[1], 'the middle week')}${tile('Ceiling · P80', q[2], '1 in 5 weeks above')}</div>
-        <div class="text-[11px] ${MUTED}">Proj ${f1(r.v)} is the average week${q[1] < r.v ? ', so it sits above the median: a few big games pull the average up' : ''}. ${isKP ? 'Standard kicker scoring' : 'Full PPR'}; ${esc(method)}.</div>`);
+        <div class="text-[11px] ${MUTED}">Proj ${f1(r.v)} is the average week${q[1] < r.v ? ', so it sits above the median: a few big games pull the average up' : ''}. ${isKP ? 'Standard kicker scoring' : scaled ? 'This league\'s scoring' : 'Full PPR'}; ${esc(method)}.</div>`);
     }
     function renderProj() {
       const pane = document.getElementById('projPane');
@@ -1808,7 +1947,7 @@
       const oursOf = r => (/^(Out|IR|Sus|PUP)/i.test(r.inj || '') ? null : (r.oursSc ?? r.ours)), ownN = r => r.own != null && T[r.own] ? T[r.own].n : '';
       // (Dec 11, Fable R28-02) say why Ours is blank: our model only projects players with a game in the last four
       // weeks that it can match to Sleeper's ID; then Proj is Sleeper's number alone
-      const noOursTip = r => (!isKP && !isDP && r.ours == null && !/^(Out|IR|Sus|PUP)/i.test(r.inj || '') ? ` title="No number of ours: he has no game in the last four weeks on file, or no ID match yet, so Proj is Sleeper's number alone"` : '');
+      const noOursTip = r => (!isKP && !isDP && r.ours == null && !/^(Out|IR|Sus|PUP)/i.test(r.inj || '') ? ` title="No number of ours: he has no game in the last four weeks on file, or no ID match yet, so Proj is Sleeper's number${(PROJ.doc.m || {})[r.sid] != null && projRanked() ? ', moved toward the expert consensus' : ' alone'}"` : '');
       const SK = { v: r => r.v, sl: r => r.sl, oursSc: oursOf, nm: r => r.nm, own: r => ownN(r) || null };
       if (PROJ.sort !== 'v' || PROJ.dir !== -1) { const f = SK[PROJ.sort] || SK.v, dr = PROJ.dir;
         rows.sort((a, b) => { const x = f(a), y = f(b); if (x == null || x === '') return (y == null || y === '') ? b.v - a.v : 1; if (y == null || y === '') return -1;
@@ -1827,20 +1966,46 @@
           ${ownOpts}
           <input id="projSearch" type="search" placeholder="Find a player…" value="${esc(PROJ.q)}" class="w-36 bg-[#f6f7f9] dark:bg-[#0f1216] border border-[#d6dbe3] dark:border-[#2e3540] rounded-lg px-2.5 py-1.5" />
         </div>
-        <div class="text-[11px] ${MUTED}"><b>Week ${d.week} projections</b>, ${isDP ? `${esc(dsc.label)}. ${kNote}` : isKP ? `${esc(ksc.label)}. ${kNote}` : `${league ? `${esc(league)} scoring` : 'full PPR (sync a league for its scoring)'}. ${hasOurs ? `Sleeper's projection moved toward ours (usage, recent scoring, Vegas lines, matchup, teammates out): ${PROJ_POS.map(p => `${p} ${Math.round(100 * ((d.blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}%`).join(', ')} ours. Backtest (2026 Weeks 1–12): misses 4.65 points per player vs Sleeper's 4.70 and ours alone 4.81, a 0.05-point edge, so about level with Sleeper so far. Sleeper and Ours (same scoring) show where they disagree.${d.built ? ` Built ${esc(d.built.slice(0, 10))}.` : ''}` : 'Our model\'s file isn\'t posted yet, so these are Sleeper\'s alone.'}`} Proj is shaded within each position (green = top of that position's startable group, red = bottom).${isDP ? '' : ' D/ST projections are under the D/ST pill and on Schedule Edge → D/ST.'}</div>
+        <div class="text-[11px] ${MUTED}"><b>Week ${d.week} projections</b>, ${isDP ? `${esc(dsc.label)}. ${kNote}` : isKP ? `${esc(ksc.label)}. ${kNote}` : `${league ? `${esc(league)} scoring` : 'full PPR (sync a league for its scoring)'}. ${hasOurs ? `${d.mix ? `Proj mixes Sleeper's projection and ours (usage, recent scoring, Vegas lines, matchup, teammates out)${projCons() ? `, plus the expert consensus rankings${projRanked() ? '' : ' once this week\'s are out (usually Wednesday or Thursday)'}` : ''}, weighed by a model. Tested on 2022–2026, each season by a model fit on earlier ones, it put ${projCons() ? '57.5' : '57.3'}% of close start / sit pairs in the right order, against Sleeper's 56.5% and the old fixed mix's 57.0%.` : `Sleeper's projection moved toward ours (usage, recent scoring, Vegas lines, matchup, teammates out): ${PROJ_POS.map(p => `${p} ${Math.round(100 * ((d.blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}%`).join(', ')} ours, about level with Sleeper alone in the backtest.${d.m && Object.keys(d.m).length ? ' That is every player still to play: this run made no new mix. Players whose games have started keep the number they had.' : ''}`} Sleeper and Ours (same scoring) show where they disagree.${d.built ? ` Built ${esc(d.built.slice(0, 10))}.` : ''}` : 'Our model\'s file isn\'t posted yet, so these are Sleeper\'s alone.'}`} Proj is shaded within each position (green = top of that position's startable group, red = bottom).${isDP ? '' : ' D/ST projections are under the D/ST pill and on Schedule Edge → D/ST.'}</div>
         ${NFL_NOW && NFL_NOW.season === Number(d.season) && NFL_NOW.week > Number(d.week) ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">These are Week ${esc(d.week)} projections, and Sleeper is on Week ${NFL_NOW && NFL_NOW.week}: the projections job hasn't run for this week yet.</div>` : ''}`;
       const th = 'px-2 py-1.5 text-left font-bold text-[10px] uppercase tracking-wider';
       // (Dec 18) D/ST rows open Schedule Edge's D/ST drawer; their roster tags show only where the league starts a D/ST
       const drawer = r => (isDP ? dstRangeHtml(r, dsc) : projRangeHtml(r, sc, ksc, isKP)), tagsOn = owners.length > 0 && (!isDP || dsc.startsDef);
+      // (Dec 19, owner) Range column, in the gap between Player and Proj from 768 px: each row's floor (P20) to ceiling
+      // (P80) as a line, the median (P50) as a tick and Proj (the average week) as a diamond, on one scale for the rows
+      // shown, so players compare at a glance. Same numbers and same hide rules as the drawer; a hidden row says why on hover.
+      const rngOf = r => { if (isDP) { const k = (((PROJ.doc || {}).r_info || {}).kdst || {}).DST;   // (Dec 19, Gemini) guarded like dstRangeHtml
+          if (!k || !Array.isArray(k.q) || r.pj == null) return { msg: 'No D/ST range in this week\'s build.' };
+          if (!projScSame(dsc && dsc.sc, DEF_STD_SC, PROJ_SC_DEF)) return { msg: 'D/ST ranges are built in standard DEF scoring; this league scores D/STs differently, so they\'re hidden here.' };
+          return { q: dstRangeQ(r, k) }; } return projRangeQ(r, sc, ksc, isKP); };
+      const shown = rows.slice(0, PROJ.show), RNG = new Map(shown.map(r => [String(r.sid), rngOf(r)]));
+      const rq = [...RNG.values()].filter(x => x.q), STEP = 5;   // hand-set: gridlines every 5 points (NUMBERS N152)
+      const sLo = rq.length ? Math.min(0, Math.floor(Math.min(...rq.map(x => x.q[0])) / STEP) * STEP) : 0;
+      const sHi = rq.length ? Math.max(sLo + STEP, Math.ceil(Math.max(...rq.map(x => x.q[2]), ...shown.filter(r => RNG.get(String(r.sid)).q).map(r => r.v)) / STEP) * STEP) : STEP;
+      const RW = 200, rx = v => (RW * (v - sLo) / (sHi - sLo)).toFixed(1), ticks = [];
+      for (let t = sLo; t <= sHi + 1e-9; t += STEP * (sHi - sLo > 40 ? 2 : 1)) ticks.push(t);
+      // drawn with currentColor and inline sizes, so it needs no classes beyond the page's own (light / dark follow the text colour)
+      const grid = ticks.map(t => `<line x1="${rx(t)}" x2="${rx(t)}" y1="0" y2="16" stroke="currentColor" stroke-opacity="0.25" stroke-dasharray="1 2" vector-effect="non-scaling-stroke"/>`).join('');
+      const rngCell = r => { const R = RNG.get(String(r.sid)) || {}, f1 = x => (Math.round(x * 10) / 10).toFixed(1);
+        if (!R.q) return `<td class="hidden md:table-cell px-2 py-1"><span class="text-[10px] ${MUTED}" title="${R.msg || ''}">—</span></td>`;
+        const [a, m, b] = R.q, tip = `Floor ${f1(a)} · median ${f1(m)} · ceiling ${f1(b)} (1 in 5 weeks below the floor, 1 in 5 above the ceiling) · ◆ Proj ${f1(r.v)}, the average week${R.scaled ? ' · scaled to this league\'s scoring from his full-PPR range' : ''}`;
+        const ln = (x1, x2, y1, y2, w, o) => `<line x1="${x1}" x2="${x2}" y1="${y1}" y2="${y2}" stroke="currentColor" stroke-opacity="${o}" stroke-width="${w}" vector-effect="non-scaling-stroke"/>`;
+        return `<td class="hidden md:table-cell px-2 py-1" data-projrng="${esc(String(r.sid))}" title="${tip}"><div class="relative h-4" role="img" aria-label="${tip}">
+          <svg viewBox="0 0 ${RW} 16" preserveAspectRatio="none" class="absolute inset-0 w-full h-full overflow-visible">${grid}${ln(rx(a), rx(b), 8, 8, 1.5, 0.55)}${ln(rx(a), rx(a), 4, 12, 1.5, 0.55)}${ln(rx(b), rx(b), 4, 12, 1.5, 0.55)}${ln(rx(m), rx(m), 1, 15, 2.5, 1)}</svg>
+          <span class="absolute top-1/2 leading-none text-[#A04628] dark:text-[#E08A6A]" style="left:${(100 * rx(r.v) / RW).toFixed(1)}%;transform:translate(-50%,-50%);font-size:10px">◆</span></div></td>`; };
+      const rngHead = `<th class="${th} hidden md:table-cell" style="width:36%;min-width:180px" title="Each player's week: the line runs from his floor (P20) to his ceiling (P80), the bold tick is his median week, the diamond is Proj (his average week). One scale for the rows shown.">
+          <div class="flex items-center justify-between gap-2"><span>Range</span><span class="normal-case font-semibold tracking-normal ${MUTED}">floor ├ median ┃ <span class="text-[#A04628] dark:text-[#E08A6A]">◆</span> Proj ┤ ceiling</span></div>
+          ${rq.length ? `<div class="relative h-3 mt-0.5 font-normal normal-case tracking-normal tabular-nums ${MUTED}">${ticks.map(t => `<span class="absolute" style="left:${(100 * rx(t) / RW).toFixed(1)}%;transform:translateX(-50%)">${t}</span>`).join('')}</div>` : ''}</th>`;
       const body = rows.slice(0, PROJ.show).map((r, i) => {
         const o = r.own != null && T[r.own] ? T[r.own].n : '';
         return `<tr class="border-t border-[#e3e6eb] dark:border-[#2a3039]">
           <td class="px-2 py-1 tabular-nums whitespace-nowrap ${MUTED}">${projRangeBtn(r)}${no[r.sid]}</td>
           <td class="px-2 py-1 sticky left-0 z-[1] bg-white dark:bg-[#171b21]">${(() => { const p = sid2p.get(String(r.sid)); return p ? `<button type="button" data-player="${p.id}" class="font-semibold text-left hover:underline cursor-pointer">${esc(r.nm)}</button>` : `<span class="font-semibold">${esc(r.nm)}</span>`; })()} <span class="text-[10px] ${MUTED}"><span title="${esc(r.pos)}${rk[r.sid]} by this week's projection">${esc(r.pos)}${rk[r.sid]}</span> · ${esc(r.team)}${r.opp ? `${r.away ? ' @ ' : ' vs '}${esc(r.opp)}` : ''}</span>${r.inj ? ` <span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300">${esc(r.inj)}</span>` : ''}</td>
+          ${rngCell(r)}
           <td class="px-2 py-1 text-right tabular-nums font-extrabold"><span class="inline-block min-w-[2.6rem] px-1.5 py-0.5 rounded-md"${projHeat(r)}>${r.v.toFixed(1)}</span></td>
           <td class="px-2 py-1 text-right tabular-nums ${MUTED}">${r.sl == null ? '—' : r.sl.toFixed(1)}</td>
           <td class="px-2 py-1 text-right tabular-nums ${MUTED}"${noOursTip(r)}>${oursOf(r) == null ? '—' : oursOf(r).toFixed(1)}</td>
-          <td class="px-2 py-1 truncate max-w-[9rem] ${o ? '' : MUTED}">${o ? esc(o) : (tagsOn ? 'FA' : '')}</td></tr>${PROJ.open.has(String(r.sid)) ? `<tr><td colspan="6" class="px-2 pb-2">${drawer(r)}</td></tr>` : ''}`;
+          <td class="px-2 py-1 truncate max-w-[9rem] ${o ? '' : MUTED}">${o ? esc(o) : (tagsOn ? 'FA' : '')}</td></tr>${PROJ.open.has(String(r.sid)) ? `<tr><td colspan="7" class="px-2 pb-2">${drawer(r)}</td></tr>` : ''}`;
       }).join('');
       const more = rows.length > PROJ.show ? `<button type="button" data-projmore="1" class="mt-2 px-3 py-1.5 rounded-lg border border-[#d6dbe3] dark:border-[#2e3540] text-xs font-semibold cursor-pointer">Show more (${rows.length - PROJ.show} left)</button>` : '';
       const NLp = NLON();
@@ -1861,8 +2026,8 @@
             <div class="pl-6 mt-0.5 text-[10.5px] ${MUTED} truncate">${esc(r.team)}${r.opp ? `${r.away ? ' @ ' : ' vs '}${esc(r.opp)}` : ''}${tagsOn ? ` · ${o ? esc(o) : 'FA'}` : ''} · Slp ${r.sl == null ? '—' : r.sl.toFixed(1)} / <span${noOursTip(r)}>Ours ${oursOf(r) == null ? '—' : oursOf(r).toFixed(1)}</span></div></div>
             <span class="shrink-0 flex items-center">${projRangeBtn(r, true)}<span class="min-w-[3rem] px-2 py-1 rounded-lg text-center text-xs font-extrabold tabular-nums"${projHeat(r)}>${r.v.toFixed(1)}</span></span></div>${PROJ.open.has(String(r.sid)) ? `<div class="px-1 pb-2">${drawer(r)}</div>` : ''}`; }).join('') || `<div class="p-4 text-xs ${MUTED}">No players match.</div>`}</div>` : '';
       pane.innerHTML = head + cmpBox + pjSort + pjRows + `<div class="${NLp ? 'pj-tbl ' : ''}overflow-x-auto"><table class="w-full text-xs"><thead><tr>
-          <th class="${th}">#</th>${sortTh('nm', 'Player', th + ' sticky left-0 z-[1] bg-white dark:bg-[#171b21]')}${sortTh('v', 'Proj', th + ' text-right', 'The blend of Sleeper\'s projection and ours')}${sortTh('sl', 'Sleeper', th + ' text-right', 'Sleeper\'s projection in this scoring')}${sortTh('oursSc', 'Ours', th + ' text-right', isDP ? 'Our D/ST projection, in this scoring' : isKP ? 'Our kicker model, in this scoring' : 'Our model alone, in this scoring (league extras like a TE premium follow Sleeper\'s catch projection)')}${owners.length ? sortTh('own', 'Roster', th) : `<th class="${th}">Roster</th>`}
-        </tr></thead><tbody>${body || `<tr><td colspan="6" class="p-4 ${MUTED}">No players match.</td></tr>`}</tbody></table></div>${more}`;
+          <th class="${th}">#</th>${sortTh('nm', 'Player', th + ' sticky left-0 z-[1] bg-white dark:bg-[#171b21]')}${rngHead}${sortTh('v', 'Proj', th + ' text-right', 'The blend of Sleeper\'s projection and ours')}${sortTh('sl', 'Sleeper', th + ' text-right', 'Sleeper\'s projection in this scoring')}${sortTh('oursSc', 'Ours', th + ' text-right', isDP ? 'Our D/ST projection, in this scoring' : isKP ? 'Our kicker model, in this scoring' : 'Our model alone, in this scoring (league extras like a TE premium follow Sleeper\'s catch projection)')}${owners.length ? sortTh('own', 'Roster', th) : `<th class="${th}">Roster</th>`}
+        </tr></thead><tbody>${body || `<tr><td colspan="7" class="p-4 ${MUTED}">No players match.</td></tr>`}</tbody></table></div>${more}`;
     }
     // ---- Stats tab, New look (Dec 8, Gemini's design): short tab labels on phones, a Filters toggle, a column-set switch
     // and player cards under 640 px (the table stays on desktop); the name opens his card, Log opens the weekly log.
@@ -2084,7 +2249,7 @@
       const usageCell = r => {
         const a = r.a;
         if (a.usage == null) return '<td class="px-2 py-1.5 text-right text-[#5d6672] dark:text-[#98a2ae]">—</td>';
-        const tip = `Role Forecast ${Math.round(a.usage)}: his role and scoring so far point to about ${a.usageProj.toFixed(1)} PPR PPG over the next four games (he's at ${a.uppr.toFixed(1)} PPR so far in this window)`;
+        const tip = `Role ${Math.round(a.usage)} of 100; about ${a.usageProj.toFixed(1)} PPR PPG expected over his next four games (he's at ${a.uppr.toFixed(1)} PPR in this window)`;
         return `<td class="px-2 py-1.5 text-right font-bold"${heat(r, 'usage')} title="${esc(tip)}">${statsFmt('usage', a.usage)}<span class="ml-1 text-[10px] font-normal text-[#5d6672] dark:text-[#98a2ae]">≈${a.usageProj.toFixed(1)}</span></td>`;
       };
       const logInner = r => {
@@ -2198,6 +2363,7 @@
         if (e.target.closest('[data-statsmore]')) { STV.show = Math.max(STV.show, window.innerWidth < 640 ? 0 : 150) + 50; renderStats(); }   // (Dec 5 audit) desktop already shows 150
       });
     }
+
     // ==== (redraft-trade-calc) start-up: the hub's wireStats / renderStats, then ask the Stats tab for the league ====
     wireStats();
     renderStats();

@@ -4,7 +4,7 @@
 // so it can show YOU / FA / team names and filter to your roster or free agents.
 import { h } from './dom.js?v=87b39916';
 import { load } from '../state/leagueState.js?v=8a835a73';
-import { myTeam } from '../model.js?v=dca0dd0a';
+import { myTeam } from '../model.js?v=ce89fd6a';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z]/g, '');
 

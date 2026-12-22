@@ -38,6 +38,11 @@ Seed files copied from `calverrd/dynasty-trade-calc` at commit `e9be521` (main, 
 
 - `newlook.js` storage keys renamed `dtc_*` -> `rtc_*`. Both sites would be served from the same origin (calverrd.github.io), where they share one `localStorage`, so the old names would have made the two sites share look and Glass settings. Its global objects keep their old names (`window.dtcLook`, `window.dtcGlass`); nothing here calls them yet.
 
+## Updated Dec 22, 2026 (docs/reports/weekly-models.md)
+
+From the dynasty repo's branch `models-dec22`: `stats.html`'s Stats block, `scripts/build_stats.py` (merged), `scripts/proj/build_proj.py`, `build_lines.py`, `kdst_log.py`, `README.md`, `mix.py`, `mix_model.json` (new),
+`data/stats/2025.json`, and `tests/proj/test_mix.py`, `test_role_priors.py`, `test_kdst.py`, `test_dec22_fixes.py` with their fixtures. A model change there has to be made here too.
+
 ## Notes
 
 - GitHub Pages on a free plan needs a public repo. Before going public, re-run the personal-info scan above.

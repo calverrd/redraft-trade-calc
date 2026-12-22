@@ -27,7 +27,7 @@ def ok(c, name):
 
 players = {}
 # two RBs on team AAA: 15 and 5 carries a game -> rush shares 0.75 / 0.25
-players["g1"] = {"n": "Back One", "pos": "RB", "sl": "1", "rows": [row(w, "AAA", car=15, ry=60, rtd=1 if w == 6 else 0, snpp=70, tgt=3, rec=2, cy=10, tsh=0.1, xfp=14, rec_x=2, td_x=0.5) for w in range(1, 7)]}
+players["g1"] = {"n": "Back One", "pos": "RB", "sl": "1", "rf": [12.5, 4, 33], "rows": [row(w, "AAA", car=15, ry=60, rtd=1 if w == 6 else 0, snpp=70 if w < 6 else 90, tgt=3, rec=2, cy=10, tsh=0.1 if w < 5 else 0.3, xfp=14, rec_x=2, td_x=0.5) for w in range(1, 7)]}
 players["g2"] = {"n": "Back Two", "pos": "RB", "sl": "2", "rows": [row(w, "AAA", car=5, ry=20, snpp=30, xfp=None if w == 6 else 4, td_x=0.1 if w < 6 else None) for w in range(1, 7)]}
 players["g3"] = {"n": "No Sleeper", "pos": "WR", "rows": [row(1, "BBB", tgt=5)]}   # no Sleeper id: left out
 for i in range(320):   # filler so the size check passes
@@ -37,7 +37,9 @@ ok(code == 0 and u is not None, "builds")
 p1, p2 = u["players"]["1"], u["players"]["2"]
 m = dict(zip(u["m"], p1["s"]["m"]))
 ok(abs(m["rsh"] - 0.75) < 1e-9 and abs(dict(zip(u["m"], p2["s"]["m"]))["rsh"] - 0.25) < 1e-9, "rush share = his carries / his team's carries that game")
-ok(abs(m["snpp"] - 70) < 1e-9 and abs(m["tsh"] - 0.1) < 1e-9, "snap % and target share averaged over his games")
+ok(abs(m["snpp"] - (5 * 70 + 90) / 6) < 1e-4 and abs(m["tsh"] - (4 * 0.1 + 2 * 0.3) / 6) < 1e-4, "snap % and target share averaged over his games")
+ok(p1["l2"] == [80, 0.75, 0.3] and p1["l1"] == [90, 0.75, 0.3] and p1["rf"] == [12.5, 4, 33], "third Role Forecast: last 2 games and last game (snaps, rushes, targets), last season / NFL season / draft pick")
+ok("rf" not in p2 and "l2" not in p2, 'a player without "rf" in the stats file gets none of it (the page keeps the second version)')
 ok(abs(m["ppr"] - (6 + 2 + 1 + 6 / 6)) < 1e-9, "full-PPR PPG on dynasty-trade-calc's standard scoring (60 rush yd + 2 catches + 10 yd + one TD in 6 games)")
 ok(p1["s"]["g"] == 6 and p1["l4"]["g"] == 4 and p1["l4"]["box"][u["box"].index("car")] == 60, "last 4 games = weeks 3-6")
 ok(p1["s"]["td"] == 1 and abs(p1["s"]["x"][u["x"].index("td_x")] - 3.0) < 1e-9, "actual vs expected touchdowns")

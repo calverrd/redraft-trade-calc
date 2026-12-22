@@ -7,6 +7,8 @@ For every QB / RB / WR / TE with a Sleeper id, over the season and over his last
   - the Role Forecast's five inputs, averaged over the games (dynasty-trade-calc's usagePred1: a game with no value
     counts as 0): snap %, rush share (his carries / his team's carries that game, among the players in the file),
     target share, air-yard share, and full-PPR points per game on dynasty-trade-calc's STATS_STD_SC;
+  - for the forecast's third version (Dec 22): snap %, rush share and target share over his last 2 games and his last game ("l2", "l1", in MOVE's
+    order), and "rf" from the stats file: [PPR points a game last season or null, NFL season, draft pick] (build_stats.py role_priors);
   - box-score totals, so the page can score them with each league's own rules;
   - expected points (ffopportunity xFP, full PPR) and its components, over the games that have them, and his actual
     vs expected touchdowns (rush + receiving; QBs add passing), both over the games that have expected points.
@@ -21,6 +23,7 @@ MIN_PLAYERS = 300   # a regular-season week has about 450 offensive players with
 BOX = ["cmp", "att", "py", "ptd", "int", "p2", "pfd", "car", "ry", "rtd", "r2", "rfd", "tgt", "rec", "cy", "ctd", "c2", "cfd", "fum", "fl", "sttd"]
 SHARES = ["snpp", "rsh", "tsh", "aysh", "ppr"]
 EXP = ["xfp", "rec_x", "ptd_x", "int_x", "td_x"]
+MOVE = ["snpp", "rsh", "tsh"]
 
 
 def ppr_std(r):
@@ -36,7 +39,7 @@ def main():
     for gid, p in d["players"].items():
         for raw in p["rows"]:
             r = dict(zip(C, raw))
-            r.update(gid=gid, sl=p.get("sl"), pos=p["pos"], n=p.get("n", ""))
+            r.update(gid=gid, sl=p.get("sl"), pos=p["pos"], n=p.get("n", ""), rf=p.get("rf"))
             rows.append(r)
     nz = lambda v: 0 if v is None else v
     team_car = {}
@@ -69,6 +72,9 @@ def main():
     for sl, rs in by.items():
         rs.sort(key=lambda r: r["w"])
         players[sl] = {"pos": rs[-1]["pos"], "tm": rs[-1]["tm"], "lastW": rs[-1]["w"], "s": agg(rs), "l4": agg(rs[-4:])}
+        if isinstance(rs[-1]["rf"], list):   # RB / WR / TE; without it the page keeps the forecast's second version
+            new = lambda n: [round(sum(nz(r.get(k)) for r in rs[-n:]) / len(rs[-n:]), 4) for k in MOVE]
+            players[sl].update(l2=new(2), l1=new(1), rf=rs[-1]["rf"])
     if len(players) < MIN_PLAYERS:
         print(f"::error::usage.json: only {len(players)} players; not written")
         sys.exit(1)

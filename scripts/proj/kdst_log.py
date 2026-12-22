@@ -3,7 +3,10 @@
 then grades them once the week is in the stats file. Our side is the Schedule Edge model from index.html, ported
 1:1 and scored in standard scoring (K_STD_SC / DEF_STD_SC below), so the 2023-2025 backtest can be checked live:
   D/ST game = avg + 0.172 (own - avg) + 0.15 opp_effect - s (0.406 (opp_implied - league_implied) + 0.062), s = avg / 6.16
-  K game    = avg + 0.396 (own - avg) + s (0.155 (implied - league_implied) + 0.573 dome - 0.28),           s = avg / 7.81
+  K game    = avg + 0.1914 (own - avg) + 0.0756 (implied - league_implied) + 0.069 (implied - opp_implied) + 0.3668 dome - 0.3464 cold - 0.0714
+              (second version, Dec 22 2026: scripts/backtests/kdst_v2, NUMBERS N172; dome = a fixed dome, cold = Week 13 on at an outdoor stadium, a
+              retractable roof is neither before kickoff. The page's league-scoring factor is 1 in standard scoring. K snapshots written before
+              Dec 22 carry the first version: 0.396 own, 0.155 implied, 0.573 dome, - 0.28, times avg / 7.81)
 Lines: data/lines.json (posted line, else ratings from each team's last 6 posted lines, +/-0.8 home).
 Sleeper: api.sleeper.com projections (K: the team's top projected kicker, pts_std; DEF: pts_std).
 
@@ -38,6 +41,9 @@ DEF_STD_SC = {"sack": 1, "int": 2, "fum_rec": 2, "ff": 1, "safe": 2, "blk_kick":
               "pts_allow_14_20": 1, "pts_allow_21_27": 0, "pts_allow_28_34": -1, "pts_allow_35p": -4}
 SLEEPER = "https://api.sleeper.com/projections/nfl/{s}/{w}?season_type=regular&position[]=K&position[]=DEF"
 FIELDS = ["ours_k", "sleeper_k", "ours_dst", "sleeper_dst", "line_src"]
+# the kicker formula (index.html K2_W, K2_COLD_WK: keep the two alike; tests/proj/test_kdst.py checks)
+K2_W = {"own": 0.1914, "imp": 0.0756, "sp": 0.069, "dome": 0.3668, "cold": -0.3464, "c0": -0.0714}
+K2_COLD_WK = 13
 tk = lambda t: TEAM.get(str(t or "").upper(), str(t or "").upper())
 
 
@@ -78,7 +84,7 @@ def load_stats(season, with_players=False):
 
 
 def lines_index(lines):
-    G = [dict(w=a[0], h=tk(a[1]), a=tk(a[2]), sp=a[3], tot=a[4], dome=a[5] in ("dome", "closed")) for a in lines.get("g", [])]
+    G = [dict(w=a[0], h=tk(a[1]), a=tk(a[2]), sp=a[3], tot=a[4], dome=a[5] == "dome", out=a[5] == "outdoors") for a in lines.get("g", [])]   # (Dec 22) as known before kickoff: a retractable roof is neither (N144)
     posted = sorted([g for g in G if g["sp"] is not None and g["tot"] is not None], key=lambda g: g["w"])
     per = {}
     for g in posted:
@@ -95,8 +101,8 @@ def lines_index(lines):
             hi = (g["tot"] + g["sp"]) / 2; ai = g["tot"] - hi; src = "line"
         else:
             hi = lgi + off.get(g["h"], 0) + de.get(g["a"], 0) + 0.8; ai = lgi + off.get(g["a"], 0) + de.get(g["h"], 0) - 0.8; src = "est"
-        by[(g["h"], g["w"])] = dict(imp=hi, opp=ai, src=src, dome=g["dome"], o=g["a"])
-        by[(g["a"], g["w"])] = dict(imp=ai, opp=hi, src=src, dome=g["dome"], o=g["h"])
+        by[(g["h"], g["w"])] = dict(imp=hi, opp=ai, src=src, dome=g["dome"], out=g["out"], o=g["a"])
+        by[(g["a"], g["w"])] = dict(imp=ai, opp=hi, src=src, dome=g["dome"], out=g["out"], o=g["h"])
     return by, lgi
 
 
@@ -125,12 +131,13 @@ def ours(season, week):
     allk = [v for L in kg.values() for v in L]
     lgK = sum(allk) / len(allk) if allk else 0
     ownK = {t: (sum(L) + 8 * lgK) / (len(L) + 8) for t, L in kg.items()}
-    sD, sK = (lgD / 6.16 if lgD else 1), (lgK / 7.81 if lgK else 1)
+    sD = lgD / 6.16 if lgD else 1
     for (t, w), ln in by.items():
         if w != week:
             continue
         d = None if t not in own else lgD + 0.172 * (own[t] - lgD) + 0.15 * oe.get(ln["o"], 0) - sD * (0.406 * (ln["opp"] - lgi) + 0.062)
-        k = None if t not in ownK else lgK + 0.396 * (ownK[t] - lgK) + sK * (0.155 * (ln["imp"] - lgi) + 0.573 * (1 if ln["dome"] else 0) - 0.28)
+        k = None if t not in ownK else (lgK + K2_W["own"] * (ownK[t] - lgK) + K2_W["imp"] * (ln["imp"] - lgi) + K2_W["sp"] * (ln["imp"] - ln["opp"])
+                                        + (K2_W["dome"] if ln["dome"] else 0) + (K2_W["cold"] if ln["out"] and w >= K2_COLD_WK else 0) + K2_W["c0"])
         out[t] = [None if k is None else round(k, 2), None if d is None else round(d, 2), ln["src"]]
     return out
 

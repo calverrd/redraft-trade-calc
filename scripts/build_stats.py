@@ -16,6 +16,10 @@ Finder's D/ST view. Optional: if play-by-play is missing the players are written
 Raw box-score stats only: fantasy points are scored in the browser with each league's own Sleeper
 scoring_settings, so per-game bonuses (100-yard games, 50+ yard TDs) are counted from these rows.
 
+Each RB / WR / TE also carries "rf" (Dec 22 2026): what the Role Forecast needs besides this season's games, [PPR points a
+game last season, NFL season, draft pick] (role_priors below). A file without it (seasons built before) keeps the page
+on the older forecast.
+
 Past seasons are final once every regular-season game is played; a final season's file is never rewritten
 unless --rebuild is given or it still lacks its route counts (this site, see waits_for_routes). Each file is checked before it is written (rows present, no more than a 15% drop
 in players vs the file it replaces); a failed check leaves the old file in place and exits 1.
@@ -44,7 +48,8 @@ REBUILD = "--rebuild" in sys.argv
 # route counts.
 FIRST = 1999
 # (redraft-trade-calc, Dec 19 2026) This site only needs the current season (Buy & Sell, Waivers): STATS_FIRST=<season>
-# builds just that one. Copied from dynasty-trade-calc commit e9be521; otherwise unchanged.
+# builds just that one. Copied from dynasty-trade-calc commit e9be521, brought up to its Dec 22 version (branch models-dec22: kicker and D/ST scoring as
+# Sleeper scores it, "rf" for the Role Forecast); otherwise unchanged but for the parts marked "this site".
 FIRST = int(os.environ.get("STATS_FIRST", FIRST))
 POS = ("QB", "RB", "WR", "TE")
 MAX_DROP = 0.15
@@ -182,18 +187,23 @@ def build_def(pbp_gz, team_csv=None):
 
     Defense and special teams are kept apart because Sleeper scores a DEF's special-teams plays with separate keys
     (def_st_td / def_st_fum_rec / def_st_ff; League C sets them to 0). Checked Nov 30 against League C's real DEF scores,
-    Weeks 1-12: 170 of 175 exact.
-    pa:   opponent's final score minus 6 for each interception / fumble-return TD scored against this team's own
-          offense (Sleeper doesn't charge those to the D/ST; the PAT or 2-pt try after them still counts, and
-          special-teams return TDs count).
+    Weeks 1-12: 170 of 175 exact. (Dec 22) Checked against Sleeper's own box scores, every team-game 2021-2026 (3,166;
+    scripts/backtests/kdst_v2/audit_scores.py): points allowed the same in all of them once safeties and TDs on fumbled
+    kicks come out; the points differ in 2%, nearly all a forced fumble one source credits and the other doesn't.
+    pa:   opponent's final score minus what Sleeper doesn't charge to the D/ST: 6 for each interception / fumble-return TD
+          scored against this team's own offense, 6 for a TD on a kick its returner fumbled or muffed, 2 for each safety
+          this team gave up. The PAT or 2-pt try after a TD still counts, and so do kick / punt returns and blocked kicks
+          taken back.
     ya:   opponent's net yards: passing - |sack yards| + rushing (nflverse stats_team; play-by-play net yards when
           that file is missing).
-    sack, int, fr (fumble recoveries), ff (forced fumbles), dtd (return TDs off the opponent's offense), sfty, blk
-    (blocked punts / FGs / PATs), d2pt (defensive 2-point returns); sttd / stfr / stff: return TDs, fumble
-    recoveries and forced fumbles on kicks and punts.
+    sack, int, fr (fumble recoveries, the second one on a play too), ff (forced fumbles), dtd (return TDs off the
+    opponent's offense, and off a kick its returner fumbled: Sleeper files those under def_td), sfty (credited to the team
+    whose score went up), blk (blocked punts / FGs / PATs), d2pt (defensive 2-point returns); sttd / stfr / stff: return
+    TDs, fumble recoveries and forced fumbles on kicks and punts.
     """
     use = ["game_id", "week", "season_type", "home_team", "away_team", "posteam", "defteam", "play_type", "sack",
            "interception", "fumble_lost", "touchdown", "td_team", "fumbled_1_team", "fumble_recovery_1_team",
+           "fumbled_2_team", "fumble_recovery_2_team", "posteam_score", "posteam_score_post",
            "forced_fumble_player_1_team", "forced_fumble_player_2_team", "safety", "punt_blocked",
            "field_goal_result", "extra_point_result", "defensive_two_point_conv", "yards_gained", "two_point_attempt",
            "total_home_score", "total_away_score"]
@@ -203,12 +213,13 @@ def build_def(pbp_gz, team_csv=None):
         return None
     tm = lambda s: TEAM.get(s, s) if isinstance(s, str) else s
     for c in ("home_team", "away_team", "posteam", "defteam", "td_team", "fumbled_1_team", "fumble_recovery_1_team",
+              "fumbled_2_team", "fumble_recovery_2_team",
               "forced_fumble_player_1_team", "forced_fumble_player_2_team"):
         if c in p.columns:
             p[c] = p[c].map(tm)
     fin = p.groupby("game_id").agg(week=("week", "max"), home=("home_team", "first"), away=("away_team", "first"),
                                    hs=("total_home_score", "max"), aws=("total_away_score", "max")).reset_index()
-    z = lambda: dict(sack=0, int=0, fr=0, ff=0, dtd=0, sfty=0, blk=0, d2pt=0, sttd=0, stfr=0, stff=0, turn=0, nety=0)
+    z = lambda: dict(sack=0, int=0, fr=0, ff=0, dtd=0, sfty=0, blk=0, d2pt=0, sttd=0, stfr=0, stff=0, turn=0, gave2=0, nety=0)
     acc = {}
     side = lambda w, t: acc.setdefault((int(w), t), z())
     col = lambda r, c: getattr(r, c, None)
@@ -226,22 +237,34 @@ def build_def(pbp_gz, team_csv=None):
         fb, rec = col(r, "fumbled_1_team"), col(r, "fumble_recovery_1_team")
         if isinstance(rec, str) and isinstance(fb, str) and rec != fb:
             side(w, rec)["stfr" if st else "fr"] += 1
+        rec2 = col(r, "fumble_recovery_2_team")   # (Dec 22) a second fumble on the same play: whoever takes it from the team that had just picked up the first
+        if isinstance(rec2, str) and isinstance(rec, str) and rec2 != rec:
+            side(w, rec2)["stfr" if st else "fr"] += 1
         for c in ("forced_fumble_player_1_team", "forced_fumble_player_2_team"):
             ft = col(r, c)
             if isinstance(ft, str) and ft != fb:
                 side(w, ft)["stff" if st else "ff"] += 1
         td = col(r, "td_team")
-        if col(r, "touchdown") == 1 and isinstance(td, str) and st:
-            # Kick and punt plays: any TD is a special-teams TD for the team that scored it. On kickoffs posteam is
-            # the receiving team, so a kickoff return TD has td_team == posteam (as does a muffed punt the punting
-            # team recovers in the end zone).
+        back = pos if col(r, "play_type") == "kickoff" else d   # the team fielding the kick (on kickoffs posteam receives)
+        if col(r, "touchdown") == 1 and isinstance(td, str) and st and fb == back and td != fb and col(r, "fumble_lost") == 1:
+            # (Dec 22) a returner's fumble or muff the kicking team takes in: Sleeper scores it as a defensive TD and
+            # doesn't charge it to the other D/ST (all four since 2021 agree; 44 of the 45 fumbled-kick TDs since 1999.
+            # The other, a blocked punt its punter picked up and lost, stays a special-teams TD)
+            side(w, td)["dtd"] += 1
+            side(w, fb)["turn"] += 1
+        elif col(r, "touchdown") == 1 and isinstance(td, str) and st:
+            # Kick and punt plays: any other TD is a special-teams TD for the team that scored it. On kickoffs posteam
+            # is the receiving team, so a kickoff return TD has td_team == posteam.
             side(w, td)["sttd"] += 1
         elif col(r, "touchdown") == 1 and isinstance(td, str) and td != pos:
             side(w, td)["dtd"] += 1
             if col(r, "interception") == 1 or col(r, "fumble_lost") == 1:
                 side(w, pos)["turn"] += 1   # charged to the offense that gave it up: comes out of its D/ST's pa
         if col(r, "safety") == 1:   # incl. punts blocked out of the end zone and kickoff returners tackled in it
-            side(w, d)["sfty"] += 1
+            up = num(col(r, "posteam_score_post")) - num(col(r, "posteam_score"))   # +2 to the punting team: the returner was the one caught in his end zone
+            got, gave = (pos, d) if up == 2 else (d, pos)
+            side(w, got)["sfty"] += 1
+            side(w, gave)["gave2"] += 1   # (Dec 22) not charged to that team's D/ST
         if col(r, "punt_blocked") == 1 or col(r, "field_goal_result") == "blocked" or col(r, "extra_point_result") == "blocked":
             side(w, d)["blk"] += 1
         if col(r, "defensive_two_point_conv") == 1:
@@ -262,11 +285,12 @@ def build_def(pbp_gz, team_csv=None):
         for team, opp, opp_pts in ((g.home, g.away, g.aws), (g.away, g.home, g.hs)):
             w = int(g.week)
             a, o = acc.get((w, team), z()), acc.get((w, opp), z())
-            rows.append([w, team, opp, num(opp_pts) - 6 * a["turn"], ya.get((w, opp), o["nety"]), a["sack"], a["int"], a["fr"],
+            rows.append([w, team, opp, num(opp_pts) - 6 * a["turn"] - 2 * a["gave2"], ya.get((w, opp), o["nety"]), a["sack"], a["int"], a["fr"],
                          a["ff"], a["dtd"], a["sfty"], a["blk"], a["d2pt"], a["sttd"], a["stfr"], a["stff"]])
     rows.sort(key=lambda x: (x[0], x[1]))
     print(f"  def: {len(rows)} team-games from play-by-play; {sum(v['turn'] for v in acc.values())} interception / "
-          f"fumble-return TDs taken out of points allowed; yards from {'stats_team' if ya else 'play-by-play'}")
+          f"fumble-return TDs and {sum(v['gave2'] for v in acc.values())} safeties taken out of points allowed; yards from "
+          f"{'stats_team' if ya else 'play-by-play'}")
     return {"cols": DEF_COLS, "rows": rows} if rows else None
 
 
@@ -275,7 +299,9 @@ K_COLS = ["w", "tm", "opp", "f0", "f20", "f30", "f40", "f50", "f60", "fmiss", "x
 
 def build_k(wk):
     """Team kicking by game (Schedule Edge K, Dec 2026): FGs made by distance, FG misses, PATs, total made-FG yards.
-    One row per team-game, every kicker the team used summed; scored in each league's own K scoring on the page."""
+    One row per team-game, every kicker the team used summed; scored in each league's own K scoring on the page.
+    (Dec 22) A blocked field goal or PAT is a miss: Sleeper scores it as one, and nflverse keeps it in its own column, so
+    until then 5% of team-games were a point high (2020-2026: the same points as Sleeper in 94.9%, now 99.8%)."""
     pos = wk["position"] if "position" in wk else wk.get("position_group")
     k = wk[pos == "K"].copy()
     if k.empty:
@@ -285,8 +311,8 @@ def build_k(wk):
     d = pd.DataFrame({"w": col(k, "week").astype(int), "tm": team, "opp": opp,
                       "f0": col(k, "fg_made_0_19"), "f20": col(k, "fg_made_20_29"),
                       "f30": col(k, "fg_made_30_39"), "f40": col(k, "fg_made_40_49"), "f50": col(k, "fg_made_50_59"),
-                      "f60": col(k, "fg_made_60_"), "fmiss": col(k, "fg_missed"), "xpm": col(k, "pat_made"),
-                      "xpmiss": col(k, "pat_missed"), "fgyd": col(k, "fg_made_distance")})
+                      "f60": col(k, "fg_made_60_"), "fmiss": col(k, "fg_missed") + col(k, "fg_blocked"), "xpm": col(k, "pat_made"),
+                      "xpmiss": col(k, "pat_missed") + col(k, "pat_blocked"), "fgyd": col(k, "fg_made_distance")})
     d = d[d.tm != ""].groupby(["w", "tm", "opp"], as_index=False).sum(numeric_only=True)
     return [[int(r.w), r.tm, r.opp] + [int(getattr(r, c)) for c in K_COLS[3:]] for r in d.itertuples(index=False)]
 
@@ -484,6 +510,10 @@ def build(y):
         players[pid] = o
     out = {"season": y, "final": FINAL.get(y, False), "built": datetime.now(timezone.utc).strftime("%Y-%m-%d"),
            "weeks": int(d.w.max()) if len(d) else 0, "cols": COLS, "players": players}
+    try:
+        role_priors(y, players)
+    except Exception as e:  # noqa: BLE001  (optional: the page keeps the older forecast without it)
+        print(f"  ({y}: role priors skipped: {type(e).__name__}: {e})")
     if FINAL.get(y):
         out["missing"] = [c for c in COV_COLS + SNAP_COLS if d[c].isna().all()]   # (Dec 12) columns the source didn't record this season
     if k_rows:
@@ -498,6 +528,43 @@ def build(y):
     except Exception as e:  # noqa: BLE001
         print(f"  (def block skipped: {e})")
     return out
+
+
+UDFA = 262        # the draft pick an undrafted player counts as (one past the last pick; NUMBERS N167)
+PRIOR_MIN = 4     # games last season for his points a game to count (NUMBERS N167)
+
+
+def role_priors(y, players):
+    """(Dec 22 2026) The Role Forecast's inputs that aren't in this season's games (index.html RF3; scripts/backtests/role_v3): "rf" on each RB / WR / TE =
+    [PPR points a game last season (null under 4 games), NFL season (1 = rookie; null unknown), overall draft pick (262 = undrafted)].
+    Last season's games are counted the way this file counts them (1+ offensive snap, or something in the box score) and scored by
+    nflverse's own PPR. Nothing is written when last season has no snap counts (before 2012). Never blocks the players."""
+    p = y - 1
+    sp, np_ = os.path.join(RAW, f"stats_player_week_{p}.csv"), os.path.join(RAW, f"snap_counts_{p}.csv")
+    if not (get(f"{REL}/stats_player/stats_player_week_{p}.csv", sp, optional=True) and get(f"{REL}/snap_counts/snap_counts_{p}.csv", np_, optional=True)):
+        print(f"  {y}: no role priors ({p} stats or snap counts missing)")
+        return 0
+    w = pd.read_csv(sp, low_memory=False)
+    w = w[w.season_type == "REG"].drop_duplicates(["player_id", "week"])
+    w = pd.DataFrame({"id": w.player_id, "w": col(w, "week").astype(int), "pts": col(w, "fantasy_points_ppr"),
+                      "touch": col(w, "carries") + col(w, "targets") + col(w, "attempts")})
+    sn = pd.read_csv(np_, low_memory=False)
+    sn = sn[sn.game_type == "REG"].merge(pfr2gsis, left_on="pfr_player_id", right_on="pfr_id", how="inner").drop_duplicates(["gsis_id", "week"])
+    sn = pd.DataFrame({"id": sn.gsis_id, "w": sn.week.astype(int), "snp": pd.to_numeric(sn.offense_snaps, errors="coerce").fillna(0)})
+    g = w.merge(sn, on=["id", "w"], how="outer").fillna({"pts": 0, "touch": 0, "snp": 0})
+    g = g[(g.snp > 0) | (g.touch > 0) | (g.pts != 0)].groupby("id").pts.agg(["mean", "size"])
+    ppg = {i: round(float(r["mean"]), 2) for i, r in g.iterrows() if r["size"] >= PRIOR_MIN}
+    info = pl.drop_duplicates("gsis_id").set_index("gsis_id")
+    rook, pick = pd.to_numeric(info.rookie_season, errors="coerce"), pd.to_numeric(info.draft_pick, errors="coerce")
+    n = 0
+    for pid, o in players.items():
+        if o["pos"] not in ("RB", "WR", "TE"):
+            continue
+        r0, d0 = rook.get(pid), pick.get(pid)
+        o["rf"] = [ppg.get(pid), None if r0 is None or pd.isna(r0) else max(1, y - int(r0) + 1), UDFA if d0 is None or pd.isna(d0) else int(d0)]
+        n += 1
+    print(f"  {y}: role priors on {n} players, {sum(1 for o in players.values() if o.get('rf') and o['rf'][0] is not None)} with a {p} season")
+    return n
 
 
 def check(y, new, old):

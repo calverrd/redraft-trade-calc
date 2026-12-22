@@ -318,6 +318,15 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const six6 = { pass_yd: 0.04, pass_td: 6, pass_int: -4 }, q6 = buildProjections({ ros, settings: { ...settings, scoring: { ...PPR, pass_td: 6 } }, state, news: { week: wkb, sleeper } });
   ok(Math.abs(q6.players[qb].weekly[w0] - (pts(qb, { ...PPR, pass_td: 6 }) + 0.6 * (21 - pts(qb, six6)))) < 1e-9, '6-point passing TD leagues use the 6-point QB number, in its own scoring');
   ok(B.players[te].weekly[w0] < 1 && B.players[te].next === 'sleeper-out', 'Sleeper has him under a point: our 9 does not count');
+  // (Dec 22) the learned mix: proj.json "m" = points to add to Sleeper's number (tests/site/check_models.mjs holds it to Proj on the Stats page)
+  const mixed = { ...wkb, m: { [wr]: -1.4, [qb]: 2, [te]: 3 }, mix: { form: 'test' } }, X = (sc, wk2 = mixed) => buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { week: wk2, sleeper } }).players;
+  const M1 = X(settings.scoring), M2 = X({ ...settings.scoring, rec_fd: 1 }), M6 = X({ ...PPR, pass_td: 6 }), qk = Math.max(0.8, Math.min(1.6, pts(qb, six6) / pts(qb, PPR)));
+  ok(Math.abs(M1[wr].weekly[w0] - (pts(wr, settings.scoring) - 1.4)) < 1e-9 && M1[wr].next === 'mix', "next week with the mix = Sleeper in this league's scoring + m");
+  ok(Math.abs(M2[wr].weekly[w0] - M1[wr].weekly[w0] - 4) < 1e-9, 'the same points in other scoring, on top of what Sleeper projects there');
+  ok(Math.abs(M6[qb].weekly[w0] - (pts(qb, { ...PPR, pass_td: 6 }) + 2 * qk)) < 1e-9 && qk > 1, "6-point passing TDs: a QB's points scaled by Sleeper's 6-point number over its 4-point one", qk);
+  ok(M1[te].next === 'sleeper-out' && M1[te].weekly[w0] < 1, 'Sleeper has him under a point: the mix does not count either');
+  ok(X(settings.scoring, { ...mixed, p: {} })[wr].next === 'mix', 'a player with a mix and no number of ours still gets it');
+  ok(X(settings.scoring, { ...mixed, m: { [qb]: 2 } })[wr].next === 'blend', 'no mix for him: the blend');
   ok(B.players[rb].weekly[w0] === 0 && B.players[rb].next === 'sleeper-out', 'not in Sleeper\'s week at all: 0');
   const SO = buildProjections({ ros, settings, state, news: { sleeper } });
   ok(Math.abs(SO.players[wr].weekly[w0] - pts(wr, settings.scoring)) < 1e-9 && SO.players[wr].next === 'sleeper', 'no matchup model yet: Sleeper alone');

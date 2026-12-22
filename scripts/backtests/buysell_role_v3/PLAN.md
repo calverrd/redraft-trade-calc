@@ -17,3 +17,11 @@ that it matches the Stats page.
 2026 (graded through Week 15) is printed beside it and decides nothing.
 
 **Where I'd look hardest for my own error.** Players who never played again after a cutoff must stay in with their zeros. The projection already contains the consensus rank, so the score's signal comes from what it adds to it.
+
+## Result (run once, Dec 22; out/result.txt has the plan's hash and both times)
+**The score takes the new forecast.** Score 0.197 -> 0.216 (+0.019 [+0.005, +0.033]), at least as good in 4 of 5 seasons; better at RB, WR and TE. The strongest sells fall short of their market rank by 1.4 points a game
+instead of 1.2; the strongest buys beat it by the same 0.8-0.9.
+- **Step 0 didn't land on the record.** The live score reads 0.197 here and 0.110 in the Dec 21 report, whose script isn't in the repo. This set goes deeper (every ranked player with 4+ games, 8,576 player-cutoffs). On startable
+  players only (looked at after the verdict) the live score reads 0.125, close to the record, and the new forecast is level with the old one: +0.004 [-0.019, +0.027], 3 of 5 seasons. So: no harm where it matters
+  most, a gain further down the bench.
+- The page's own numbers for the score (buys +0.9, sells -0.5) stay: they come from the Dec 21 test and weren't redone on its exact set.
