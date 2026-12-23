@@ -5,6 +5,8 @@
 //   suggested bid as a share of your remaining budget; rolling / reverse-standings leagues get a claim order.
 // Once a week's games are on (Dec 22): nobody whose game has kicked off is a streamer, and a bid counts him only from the next week on, around
 // the starters of yours who are already set. If your lineup hasn't been read, bids leave this week out: which spots are open isn't known.
+// A full roster has to drop somebody for each add (Dec 23): the bid names him, the player whose going costs your best lineup least over the same
+// weeks (ties: the least trade value, this season's or in a keeper league next season's if that's more), and the gain is what's left after he's gone. Nobody whose game has started this week: he may be locked.
 import { roleForecast, ROLE_MOVE, usageFor } from './mispricing.js?v=e25a531c';
 import { rosLineupPoints, countedWeeks } from './lineup.js?v=077bebec';
 
@@ -12,6 +14,8 @@ import { rosLineupPoints, countedWeeks } from './lineup.js?v=077bebec';
 // 100%. A judgement call for a starting point, not fitted: it puts a weekly starter-level upgrade (8-12 points) at
 // roughly a third of the budget, the size of a top waiver add. The page says so and shows the gain behind it.
 export const FAAB_PCT_PER_POINT = 4;
+// Two drops this close cost the same, so trade value picks between them: the same 0.05 points below which a bid isn't listed (Dec 23, a display cut).
+export const SAME_COST = 0.05;
 export const STASH_SIZE = 15, STREAM_SIZE = 5, BID_SIZE = 15;
 
 /** Every player in the value table who isn't on a roster or IR in the synced league. */
@@ -35,16 +39,33 @@ export function waiverBoards({ state, table, usage: usageIn, teamId, progress = 
   }
   // bids: lineup gain for your team, best free agents first (only those with a projection can gain anything)
   const team = state.teams.find(t => t.teamId === teamId);
-  const bids = [], now = live ? live.of(teamId) : null, weeks = countedWeeks(proj, now);
+  let bids = [];
+  const spots = state.settings.starterSlots.reduce((a, s) => a + s.count, 0) + (state.settings.benchSlots || 0);
+  const openSpots = team ? Math.max(0, spots - team.roster.length) : 0, now = live ? live.of(teamId) : null, weeks = countedWeeks(proj, now);
   if (team && weeks.length) {
     const ids = [...team.roster];
     const base = rosLineupPoints(ids, proj, state.settings.starterSlots, now).total;
     for (const r of fa.filter(x => proj.players[x.id])) {
       const gain = rosLineupPoints([...ids, r.id], proj, state.settings.starterSlots, now).total - base;
-      if (gain > 0.05) bids.push({ r, gain, perWeek: gain / Math.max(1, weeks.length - (weeks.includes(w) && late(r) ? 1 : 0)) });   // a week over the weeks he can still play
+      if (gain > 0.05) bids.push({ r, gain, drop: null });
     }
     bids.sort((a, b) => b.gain - a.gain);
+    if (!openSpots && spots) {
+      const value = new Map(table.rows.map(r => [r.id, Math.max(r.value || 0, state.mode === 'keeper' ? table.nextYear?.get(r.id) || 0 : 0)])), can = ids.filter(id => !live?.started(id)), net = [];
+      for (const b of bids) {
+        // sorted by the gain before anyone is dropped, which is never less than after: once the list is full of better ones, the rest can't get in
+        if (net.length >= BID_SIZE && [...net].sort((a, z) => z.gain - a.gain)[BID_SIZE - 1].gain >= b.gain) break;
+        const all = base + b.gain;
+        const cost = can.map(id => ({ id, cost: all - rosLineupPoints([...ids.filter(x => x !== id), b.r.id], proj, state.settings.starterSlots, now).total }));
+        if (!cost.length) { net.push(b); continue; }
+        const least = Math.min(...cost.map(c => c.cost));
+        const d = cost.filter(c => c.cost <= least + SAME_COST).sort((a, z) => (value.get(a.id) || 0) - (value.get(z.id) || 0) || a.cost - z.cost || (String(a.id) < String(z.id) ? -1 : 1))[0];
+        if (b.gain - d.cost > 0.05) net.push({ ...b, gain: b.gain - d.cost, drop: d.id });
+      }
+      bids = net.sort((a, b) => b.gain - a.gain);
+    }
     bids.splice(BID_SIZE);
+    for (const b of bids) b.perWeek = b.gain / Math.max(1, weeks.length - (weeks.includes(w) && late(b.r) ? 1 : 0));   // a week over the weeks he can still play
   }
   const faab = state.settings.waivers.type === 'faab';
   // a team can be below 0 (spent traded-in FAAB): nothing left to bid
@@ -54,5 +75,5 @@ export function waiverBoards({ state, table, usage: usageIn, teamId, progress = 
     b.pct = faab ? Math.min(100, Math.round(b.perWeek * FAAB_PCT_PER_POINT)) : null;
     b.dollars = faab ? Math.floor(remaining * b.pct / 100) : null;
   });
-  return { fa, stashes, streamers, bids, faab, remaining, budget, nextWeek: w, live: !!live, weeks };   // weeks: the ones the bids count
+  return { fa, stashes, streamers, bids, faab, remaining, budget, nextWeek: w, live: !!live, weeks, openSpots, lastWeek: weeks.length === 1 ? weeks[0] : null };   // weeks: the ones the bids count
 }

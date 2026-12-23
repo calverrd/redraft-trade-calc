@@ -126,12 +126,34 @@ ok(J(proj(null).weeks) === '[16,17]' && J(proj(wk('pre_game', '2026-12-27T15:00Z
 ok(J(buildProjections({ ros: null, settings: DEFAULT_SETTINGS, state: { season: 2026, currentWeek: 2, matchups: [], teams: [], players: {} } }).weeks.slice(0, 2)) === '[2,3]', 'no projections in Week 2: the season goes on from Week 2, not Week 3');
 
 // ---------- waivers ----------
-const wst = { season: 2026, currentWeek: 16, lineups: { week: 16, teams: { 1: [spot('QB', 'mq', 12), spot('RB', 'mr', 0)] } }, players: {}, teams: [{ teamId: '1', roster: ['mq', 'mr'], ir: [], faabRemaining: 50, faabBudget: 100 }], settings: { starterSlots: [{ slot: 'QB', count: 1, eligible: ['QB'] }, { slot: 'RB', count: 1, eligible: ['RB'] }], waivers: { type: 'faab' } } };
+const wst = { season: 2026, currentWeek: 16, lineups: { week: 16, teams: { 1: [spot('QB', 'mq', 12), spot('RB', 'mr', 0)] } }, players: {}, teams: [{ teamId: '1', roster: ['mq', 'mr'], ir: [], faabRemaining: 50, faabBudget: 100 }], settings: { benchSlots: 5, starterSlots: [{ slot: 'QB', count: 1, eligible: ['QB'] }, { slot: 'RB', count: 1, eligible: ['RB'] }], waivers: { type: 'faab' } } };
 const wp = { mq: ['QB', 'HOU', 0, 10], mr: ['RB', 'MIN', 8, 8], fq: ['QB', 'DET', 19, 9], fr: ['RB', 'IND', 20, 14], fk: ['K', 'DET', 9, 9] }, wt = { rows: Object.entries(wp).map(([id, x]) => ({ id, pos: x[0] })), proj: { nextWeek: 16, weeks: [16, 17], players: Object.fromEntries(Object.entries(wp).map(([id, x]) => [id, { pos: x[0], weekly: { 16: x[2], 17: x[3] } }])) } };
 const wprog = w => weekInProgress({ state: wst, clock: C, week: w, teamOf: id => wp[id][1] }), wb = waiverBoards({ state: wst, table: wt, usage: null, teamId: '1', progress: wprog });
 ok(J(wb.streamers.QB.map(x => x.r.id)) === '["fq"]' && !('K' in wb.streamers) && !('DST' in wb.streamers), 'streamers: only positions the league starts');
 ok(J(wb.bids.map(b => [b.r.id, b.gain, b.perWeek])) === '[["fr",6,6]]', "your QB has played, so another QB adds nothing this week; a back who has played counts from next week, over that week alone", J(wb.bids.map(b => [b.r.id, b.gain, b.perWeek])));
 ok(near(rosLineupPoints(['mq', 'mr'], wt.proj, wst.settings.starterSlots, wprog(16).of('1')).byWeek[16], 20), 'your week: 12 scored plus 8 to come');
+
+// ---------- a full roster has to drop somebody for each add (Dec 23) ----------
+{
+  // one QB, one RB, two bench spots. Weeks 16 and 17. The third back covers nothing; the backup QB covers week 17
+  const P = { q1: ['QB', 'HOU', 20, 0], q2: ['QB', 'DET', 10, 12], r1: ['RB', 'MIN', 15, 15], r2: ['RB', 'IND', 5, 5], a: ['RB', 'NYG', 18, 14], z: ['QB', 'DAL', 1, 13] };
+  const val = { q1: 50, q2: 5, r1: 60, r2: 9, a: 40, z: 1 }, tab = (nextYear = null) => ({ rows: Object.entries(P).map(([id, x]) => ({ id, pos: x[0], value: val[id] })), nextYear, proj: { nextWeek: 16, weeks: [16, 17], players: Object.fromEntries(Object.entries(P).map(([id, x]) => [id, { pos: x[0], weekly: { 16: x[2], 17: x[3] } }])) } });
+  const lg = (roster, bench = 2, mode = 'redraft') => ({ season: 2026, currentWeek: 16, mode, players: {}, teams: [{ teamId: '1', roster, ir: [], faabRemaining: 50, faabBudget: 100 }], settings: { starterSlots: [{ slot: 'QB', count: 1, eligible: ['QB'] }, { slot: 'RB', count: 1, eligible: ['RB'] }], benchSlots: bench, waivers: { type: 'faab' } } });
+  const run = (s, t = tab(), progress) => waiverBoards({ state: s, table: t, usage: null, teamId: '1', ...(progress ? { progress } : {}) }), show = b => J(b.bids.map(x => [x.r.id, x.drop, x.gain]));
+  const full = run(lg(['q1', 'q2', 'r1', 'r2']));
+  ok(show(full) === '[["a","r2",3],["z","q2",1]]' && full.openSpots === 0, 'full roster: the drop is the player your best lineup misses least (r2 for the back; the backup QB, worth 12 in week 17, only when a better one replaces him)', show(full));
+  const open = run(lg(['q1', 'q2', 'r1', 'r2'], 3));
+  ok(show(open) === '[["a",null,3],["z",null,1]]' && open.openSpots === 1, 'an open spot: nobody has to go', show(open));
+  const tight = run(lg(['q1', 'q2', 'r1'], 1));
+  ok(show(tight) === '[["a","r1",2],["z","q2",1]]', "no spare player: the gain is what's left after the drop (+3 for the back, less the 1 your old one still added)", show(tight));
+  ok(show(run(lg(['q1', 'q2', 'r1', 'r2']), { ...tab(), proj: { ...tab().proj, weeks: [16] } })) === '[["a","q2",3]]', 'ties go by trade value: in week 16 alone neither is missed, and the backup QB is worth less');
+  const one = { ...tab(new Map([['q2', 70], ['r2', 9]])), proj: { ...tab().proj, weeks: [16] } };
+  ok(show(run(lg(['q1', 'q2', 'r1', 'r2'], 2, 'keeper'), one)) === '[["a","r2",3]]' && show(run(lg(['q1', 'q2', 'r1', 'r2']), one)) === '[["a","q2",3]]', "a keeper league counts next season's value too; a redraft league doesn't", show(run(lg(['q1', 'q2', 'r1', 'r2'], 2, 'keeper'), one)));
+  const started = () => ({ started: id => ['q1', 'q2', 'r1'].includes(id), of: () => ({ week: 16, started: id => ['q1', 'q2', 'r1'].includes(id), spots: [{ slot: 'QB', playerId: 'q1', points: 20 }, { slot: 'RB', playerId: 'r1', points: 15 }] }) });
+  const locked = run(lg(['q1', 'q2', 'r1', 'r2']), tab(), started);
+  ok(show(locked) === '[["z","r2",1]]', 'nobody whose game has started is named: the backup QB would go, but he has played, so the spare back does', show(locked));
+  ok(full.lastWeek === null && run(lg(['q1']), { ...tab(), proj: { ...tab().proj, weeks: [17] } }).lastWeek === 17, "the league's last week is known");
+}
 
 // ---------- a trade in a week that's under way ----------
 const li = now => lineupImpact({ team: { roster: ['mq', 'mr'], ir: [] }, give: ['mr'], get: ['fr'], table: wt, settings: wst.settings, now }), i0 = li(null), i1 = li(wprog(16).of('1'));

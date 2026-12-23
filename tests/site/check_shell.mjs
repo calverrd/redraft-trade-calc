@@ -299,6 +299,10 @@ for (const width of [1280, 390]) {
   const teamSel = page.locator('#view select[aria-label="Your team"]');
   await teamSel.selectOption(await teamSel.locator('option').last().getAttribute('value'));   // the weakest made-up roster
   ok((await page.textContent('#view')).includes('Bids for your team') && /\d+% · \$\d+/.test(await page.textContent('#view')), `${width}: FAAB league shows bids as % and $`);
+  // (Dec 23) a full roster: every bid names somebody on that team to drop; the engine's own numbers are in check_moments_engine.mjs
+  const lastTeam = st.teams.find(t => t.teamId === String(st.teams.length)) || st.teams.at(-1), spotsOf = st.settings.starterSlots.reduce((a, x) => a + x.count, 0) + st.settings.benchSlots, fullUp = lastTeam.roster.length >= spotsOf;
+  const dropped = await page.locator('[data-drop]').evaluateAll(l => l.map(x => x.dataset.drop)), nBids = await page.locator('#view table').first().locator('tbody tr').count();
+  ok(fullUp ? dropped.length === nBids && dropped.every(id => lastTeam.roster.includes(id)) && (await page.textContent('#view')).includes('after dropping the player named') : dropped.length === 0, `${width}: bids name a drop only when the roster is full (${lastTeam.roster.length} of ${spotsOf} spots)`, `${dropped.length} of ${nBids}`);
   ok(await page.isVisible('section[aria-label="K streamers"]') && (await page.textContent('#view')).includes('Role Forecaster stashes'), `${width}: streamers and stashes`);
   ok(await page.locator('section[aria-label="K streamers"] li').count() > 0 && await page.locator('section[aria-label="DST streamers"] li').count() > 0, `${width}: K and DST streamers filled (Schedule Edge)`);
   await noNaN('waivers'); await noSide('waivers');

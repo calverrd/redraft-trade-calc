@@ -4,7 +4,7 @@
 // and per-team cash, and the board logic (snake order, keepers on the board, needs, best available, drain list).
 import fs from 'node:fs';
 import { ALPHA, poolSize, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation, flatShares } from '../../assets/js/engines/auction.js';
-import { snakeTeam, applyNewPicks, boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../../assets/js/engines/draft.js';
+import { snakeTeam, applyNewPicks, boardGrid, pickNoAt, rosterNeeds, bestAvailable, drainNominations } from '../../assets/js/engines/draft.js';
 import { buildValueTable } from '../../assets/js/engines/trade.js';
 import { DEFAULT_SETTINGS, totalRosterSpots } from '../../assets/js/engines/vorp.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
@@ -141,6 +141,23 @@ for (const [label, tbl, settings, st] of [['made-up league', table, state.settin
   const { grid, off } = boardGrid({ rounds: 3, numTeams: 3, slotToTeam: s2t, picks: [{ pickNo: 4, playerId: 'x', isKeeper: true }], planned: [{ teamId: 'b', playerId: 'y', round: 2 }, { teamId: 'c', playerId: 'z', round: 2 }] });
   ok(grid[1][2].pick?.playerId === 'x' && grid[1][2].keeper && grid[1][2].pickNo === 4, 'a keeper pick sits in its cell (2.01 is slot 3 in round 2)');
   ok(grid[1][1].planned?.playerId === 'y' && off.length === 1 && off[0].playerId === 'z', "a planned keeper goes in his team's cell of his round; one whose cell is taken is listed off the board");
+  // traded picks (Dec 23): a's 2nd now belongs to b, c's 1st to a, b's 3rd to c
+  const traded = [{ round: 2, originalTeamId: 'a', ownerTeamId: 'b' }, { round: 1, originalTeamId: 'c', ownerTeamId: 'a' }, { round: 3, originalTeamId: 'b', ownerTeamId: 'c' }];
+  const own = g => g.map(r => r.map(c => c.ownerId).join('')).join(' ');
+  const t1 = boardGrid({ rounds: 3, numTeams: 3, slotToTeam: s2t, traded, planned: [{ teamId: 'b', playerId: 'k1', round: 2 }, { teamId: 'b', playerId: 'k2', round: 2 }, { teamId: 'a', playerId: 'k3', round: 2 }] });
+  ok(own(t1.grid) === 'aba bbc acc' && t1.grid[1][0].teamId === 'a', 'a traded pick keeps its column and shows its new owner', own(t1.grid));
+  ok(t1.grid[1][0].planned?.playerId === 'k1' && t1.grid[1][1].planned?.playerId === 'k2' && t1.off.map(k => k.playerId).join() === 'k3', 'keepers use every pick their team owns that round, the later one first (2.03 before 2.02); a team that traded its 2nd has no cell for one');
+  ok(own(boardGrid({ rounds: 3, numTeams: 3, slotToTeam: s2t }).grid) === 'abc abc abc', 'no trades: every column owns its picks');
+  const t2 = boardGrid({ rounds: 1, numTeams: 3, slotToTeam: s2t, traded, picks: [{ pickNo: 3, playerId: 'x', teamId: 'b' }, { pickNo: 1, playerId: 'y', teamId: 'a' }] });
+  ok(own(t2.grid) === 'abb', 'a pick already made belongs to the team that made it, whatever the trade list says', own(t2.grid));
+  // pick order (Dec 23): linear rounds all run forwards; a reversal round repeats the one before it
+  const nos = o => [1, 2, 3, 4].map(r => [1, 2, 3].map(x => pickNoAt(r, x, 3, o)).join()).join(' ');
+  ok(nos() === '1,2,3 6,5,4 7,8,9 12,11,10', 'snake order', nos());
+  ok(nos({ order: 'linear' }) === '1,2,3 4,5,6 7,8,9 10,11,12', 'linear order', nos({ order: 'linear' }));
+  ok(nos({ reversalRound: 3 }) === '1,2,3 6,5,4 9,8,7 10,11,12', 'third-round reversal: rounds 2 and 3 both run backwards', nos({ reversalRound: 3 }));
+  const lin = boardGrid({ rounds: 2, numTeams: 3, slotToTeam: s2t, order: 'linear', picks: [1, 2, 3, 4, 5, 6].map(n => ({ pickNo: n, playerId: `p${n}`, teamId: 'abc'[(n - 1) % 3] })) });
+  ok(own(lin.grid) === 'abc abc' && lin.grid.flat().every(c => !c.moved), 'a linear draft with no trades: every pick in its own team\'s column, no arrows', own(lin.grid));
+  ok(boardGrid({ rounds: 1, numTeams: 3, slotToTeam: {}, picks: [{ pickNo: 1, playerId: 'x', teamId: 'a' }] }).grid[0][0].moved === false, 'no draft order read: no arrows');
   const slots = [{ slot: 'QB', count: 1, eligible: ['QB'] }, { slot: 'RB', count: 2, eligible: ['RB'] }, { slot: 'FLEX', count: 1, eligible: ['RB', 'WR'] }];
   const need = rosterNeeds([{ id: 1, pos: 'RB', vorp: 5 }, { id: 2, pos: 'RB', vorp: 4 }, { id: 3, pos: 'RB', vorp: 3 }], slots);
   ok(need.QB === 1 && !need.RB && !need.WR, 'needs: three RBs fill RB, RB and FLEX; a QB is still needed');

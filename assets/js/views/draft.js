@@ -5,17 +5,17 @@
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=9a9bd695';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=d947ab25';
 import { save, load } from '../state/leagueState.js?v=f081ea1d';
 import { marketFormat } from '../engines/trade.js?v=1f418890';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
 import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=762d2340';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=cfea50a1';
-import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=85543540';
-import { pollEspnDraft } from '../adapters/espn.js?v=cf5dfe6e';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=6dff0fee';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=933c75a8';
+import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=189d4157';
+import { pollEspnDraft } from '../adapters/espn.js?v=0ffd9229';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=21f884bc';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=b3ef00ec';
+import { LIST_BADGE } from './preseason.js?v=e2a8f535';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -88,7 +88,7 @@ export async function render(el) {
 
     // header: whose draft, its state, the view switch
     const label = live
-      ? `${state.season} draft · ${state.platform === 'espn' ? 'ESPN' : 'Sleeper'} · ${auction ? 'auction' : `snake, ${state.draft.rounds} rounds`} · ${state.draft.status === 'drafting' ? 'live: new picks every few seconds' : state.draft.status === 'complete' ? `done (${picks.length} picks)` : 'not started yet: the board fills in as picks are made'}`
+      ? `${state.season} draft · ${state.platform === 'espn' ? 'ESPN' : 'Sleeper'} · ${auction ? 'auction' : `${state.draft.order === 'linear' ? 'linear' : 'snake'}, ${state.draft.rounds} rounds`} · ${state.draft.status === 'drafting' ? 'live: new picks every few seconds' : state.draft.status === 'complete' ? `done (${picks.length} picks)` : 'not started yet: the board fills in as picks are made'}`
       : `${P ? P.season : state.season + 1} draft plan · keepers from the Keepers tab, in the projected order (worst record first)`;
     const tabs = h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'Draft' },
       ...[['live', `${state.season} draft`], ...(state.mode === 'keeper' ? [['plan', 'Next draft']] : [])].map(([k, t]) => h('button', { type: 'button', 'data-dview': k, 'aria-pressed': String(S.view === k), class: `px-3 py-1 ${S.view === k ? ACC : 'bg-white dark:bg-slate-900'}`, onclick: () => { S.view = k; draw(); } }, t)));
@@ -99,29 +99,31 @@ export async function render(el) {
     if (!live && !P) kids.push(h('p', { class: 'text-sm' }, 'Not a keeper league: the next draft starts empty.'));
     if (live && !state.draft.draftId && !state.draft.picks.length) kids.push(h('p', { class: 'text-sm' }, "This league has no draft set up yet. Once it does, sync the league again and the board shows it."));
 
-    if (!auction) kids.push(snakeBoard(live ? state.draft.slotToTeam : P?.slotToTeam || {}, picks, live ? [] : (P?.kept || [])));
+    if (!auction) kids.push(snakeBoard(live ? state.draft.slotToTeam : P?.slotToTeam || {}, picks, live ? [] : (P?.kept || []), live ? state.season : P?.season ?? state.season + 1));
     else kids.push(auctionPanel(picks, keepers, live, orders.get(live ? state.season : P?.season ?? state.season + 1)));
     // your needs count your picks so far, or in the plan your planned keepers
     if (!auction) kids.push(bestPanel(taken, live ? picks : keepers.map(k => ({ playerId: k.playerId, teamId: k.teamId })), orders.get(live ? state.season : P?.season ?? state.season + 1)));
     body.replaceChildren(...kids);
   }
 
-  function snakeBoard(slotToTeam, picks, planned) {
+  function snakeBoard(slotToTeam, picks, planned, season) {
     const rounds = state.draft.rounds || 15;
-    const { grid, off } = boardGrid({ rounds, numTeams: N, slotToTeam, picks, planned: planned.map(k => ({ ...k, round: k.round })) });
+    const { grid, off } = boardGrid({ rounds, numTeams: N, slotToTeam, picks, planned: planned.map(k => ({ ...k, round: k.round })), traded: (state.tradedPicks || []).filter(t => t.season === season), order: state.draft.order, reversalRound: state.draft.reversalRound });
+    const anyTraded = grid.some(row => row.some(c => c.moved));
     const head = h('tr', {}, h('th', { class: 'sticky left-0 bg-white dark:bg-slate-900 px-1 text-xs' }, 'Rd'),
       ...grid[0].map(c => h('th', { class: `px-1 py-1 text-xs font-semibold min-w-[6.5rem] ${c.teamId === mine ? 'text-[#B85636]' : ''}` }, c.teamId ? teamName(state, c.teamId) : `Slot ${c.slot}`)));
     const body = grid.map(row => h('tr', {}, h('td', { class: 'sticky left-0 bg-white dark:bg-slate-900 px-1 text-xs text-slate-500' }, String(row[0].round)),
       ...row.map(c => {
         const id = c.pick?.playerId || c.planned?.playerId, pos = id ? posOf(id) : '';
         const kept = c.keeper || !!c.planned;
-        return h('td', { class: `align-top px-1 py-1 text-xs border border-slate-200 dark:border-slate-800 ${id ? CELL[pos] || '' : ''} ${c.teamId === mine ? 'ring-1 ring-inset ring-[#D97757]' : ''} ${c.planned ? 'outline-dashed outline-1 outline-[#D97757]' : ''}`, 'data-pick': String(c.pickNo), ...(kept ? { 'data-keeper': c.planned ? 'planned' : 'placed' } : {}) },
+        return h('td', { class: `align-top px-1 py-1 text-xs border border-slate-200 dark:border-slate-800 ${id ? CELL[pos] || '' : ''} ${c.ownerId === mine ? 'ring-1 ring-inset ring-[#D97757]' : ''} ${c.planned ? 'outline-dashed outline-1 outline-[#D97757]' : ''}`, 'data-pick': String(c.pickNo), ...(kept ? { 'data-keeper': c.planned ? 'planned' : 'placed' } : {}), ...(c.moved ? { 'data-traded': c.ownerId, title: `${teamName(state, c.ownerId)} has this pick (from ${teamName(state, c.teamId)})` } : {}) },
           id ? [h('div', { class: 'font-semibold truncate', 'data-player': id }, short(nameOf(id))), h('div', { class: 'text-[10px] text-slate-500 dark:text-slate-400' }, `${pos}${kept ? ' · keeper' : ''}`)]
-            : h('div', { class: 'text-[10px] text-slate-400' }, `${c.round}.${String(c.slot).padStart(2, '0')}`));
+            : h('div', { class: 'text-[10px] text-slate-400' }, `${c.round}.${String(c.pickNo - (c.round - 1) * N).padStart(2, '0')}`),
+          c.moved ? h('div', { class: 'text-[10px] font-semibold truncate' }, `→ ${teamName(state, c.ownerId)}`) : null);
       })));
     const wrap = h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2', 'aria-label': 'Draft board' },
       h('div', { class: 'overflow-x-auto' }, h('table', { class: 'border-collapse text-left' }, h('thead', {}, head), h('tbody', {}, body))),
-      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, 'Your column has an orange edge. Keepers say "keeper"; planned ones (Keepers tab) have a dashed orange outline in the round they cost.'));
+      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, `Your picks have an orange edge.${anyTraded ? ' A traded pick stays in its first team\'s column, with an arrow to the team that has it now.' : ''} Keepers say "keeper"; planned ones (Keepers tab) have a dashed orange outline in the round they cost.`));
     if (off.length) wrap.append(h('p', { class: 'mt-1 text-xs text-amber-700 dark:text-amber-300' }, `Not placed (their team has no pick there): ${off.map(k => `${nameOf(k.playerId)} (${teamName(state, k.teamId)}, ${ord(k.round)})`).join(', ')}.`));
     return wrap;
   }

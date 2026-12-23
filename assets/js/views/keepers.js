@@ -5,7 +5,7 @@
 //   keeper in, untick to lock him out, and every team's keepers and pick values recalculate.
 //   Pick ownership: next season's picks by round (extra = green, traded away = red).
 import { h, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam } from '../model.js?v=9a9bd695';
+import { getModel, fmt, myTeam } from '../model.js?v=d947ab25';
 import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=0dded8ed';
 import { marketFormat } from '../engines/trade.js?v=1f418890';
 

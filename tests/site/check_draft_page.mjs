@@ -25,6 +25,8 @@ const dPath = Object.keys(body).find(k => /^\/draft\/[^/]+$/.test(k)), pPath = `
 const allPicks = body[pPath];
 let shown = 4, status = 'drafting', pickReads = 0, failNext = false, slowMs = 0, inFlight = 0, maxInFlight = 0;
 body[`/league/${L}/drafts`] = [{ ...body[`/league/${L}/drafts`][0], status: 'drafting' }];
+// a pick of this draft traded before it's made (Dec 23): team 4's 3rd belongs to team 6 now
+body[`/league/${L}/traded_picks`] = [...body[`/league/${L}/traded_picks`], { season: '2026', round: 3, roster_id: 4, owner_id: 6, previous_owner_id: 4 }];
 const draftBody = () => ({ ...body[dPath], status });
 const picksBody = () => { pickReads++; return allPicks.slice(0, shown); };
 
@@ -83,6 +85,13 @@ for (const width of [1280, 390]) {
     await page.click('[aria-label="Best available"] button:text-is("K")');
     ok(await page.locator('[data-best] tbody tr').count() > 5, `${width}: kickers by ADP on the draft board`);
     await page.click('[aria-label="Best available"] button:text-is("All")');
+  }
+  // traded picks: the cell stays in its first team's column (3.04) and names the team that has it; one trade, one arrow
+  {
+    const tr = await page.$$eval('[data-traded]', t => t.map(x => [x.dataset.pick, x.dataset.traded, x.textContent.trim(), x.title]));
+    ok(tr.length === 1 && tr[0][0] === '24' && tr[0][1] === '6' && /^3\.04→ /.test(tr[0][2]) && / has this pick \(from /.test(tr[0][3]), `${width}: a traded pick shows who has it`, JSON.stringify(tr));
+    ok(/arrow to the team that has it now/.test(await page.textContent('[aria-label="Draft board"]')), `${width}: the note explains the arrow`);
+    ok(await page.$eval('[data-pick="20"]', x => x.textContent.trim()) === '2.10' && await page.$eval('[data-pick="12"]', x => x.textContent.trim()) === '2.02', `${width}: an open pick is labelled by its order in the round (snake: 2.10 is slot 1)`);
   }
   const navs = await page.evaluate(() => performance.getEntriesByType('navigation').length);
   await page.evaluate(() => { window.__marker = 1; });

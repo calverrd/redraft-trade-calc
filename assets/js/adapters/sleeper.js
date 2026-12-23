@@ -128,7 +128,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
     [draft, picks] = await Promise.all([fetchJson(`/draft/${draftId}`), fetchJson(`/draft/${draftId}/picks`).catch(() => [])]);
   }
   const ds = draft?.settings || {};
-  const draftType = draft?.type === 'auction' ? 'auction' : 'snake';     // 'linear' drafts are treated as snake
+  const draftType = draft?.type === 'auction' ? 'auction' : 'snake';     // a 'linear' draft is a 'snake' one here (picks, not dollars); draft.order says which way its rounds run
   const auctionBudget = num(ds.budget) || 200;   // 200: Sleeper's default auction budget, used when the draft has none
   const faabBudget = num(st.waiver_budget);
   const mode = st.type === 1 || num(st.max_keepers) > 0 ? 'keeper' : 'redraft';
@@ -275,6 +275,8 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
     draft: {
       draftId: String(draftId || ''),
       type: draftType,
+      order: draft?.type === 'linear' ? 'linear' : 'snake',
+      reversalRound: num(ds.reversal_round),   // Sleeper's "third round reversal": 0 or missing = none
       status,
       rounds: num(ds.rounds),
       slotToTeam,

@@ -566,6 +566,16 @@
             "complete"
           ]
         },
+        "order": {
+          "type": "string",
+          "enum": [
+            "snake",
+            "linear"
+          ]
+        },
+        "reversalRound": {
+          "$ref": "#/definitions/int0"
+        },
         "rounds": {
           "$ref": "#/definitions/int0"
         },

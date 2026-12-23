@@ -2,6 +2,14 @@
 // best-available list, and the auction helpers. Values come from engines/auction.js (draftVorp).
 import { totalRosterSpots } from './vorp.js?v=21b39cc7';
 
+/** The overall pick of slot s in round r of an N-team draft (Dec 23). Snake: every even round runs backwards. linear: every
+ *  round runs forwards. reversalRound (Sleeper's "third round reversal", 0 = none): that round repeats the one before it,
+ *  and the snake goes on from there. */
+export function pickNoAt(r, s, N, { order = 'snake', reversalRound = 0 } = {}) {
+  const back = order !== 'linear' && (r % 2 === 0) !== (reversalRound > 0 && r >= reversalRound);
+  return (r - 1) * N + (back ? N + 1 - s : s);
+}
+
 /** Snake order: the team picking at overall pick `no` (1-based) in an N-team draft, from slotToTeam. */
 export function snakeTeam(no, N, slotToTeam) {
   const r = Math.ceil(no / N), i = (no - 1) % N, slot = r % 2 === 1 ? i + 1 : N - i;
@@ -21,25 +29,32 @@ export function applyNewPicks(draft, fresh, { status } = {}) {
 
 /** The board: rows of rounds, one cell per draft slot, each cell {round, slot, teamId, pickNo, pick?, keeper?}.
  *  Keepers are the draft's keeper picks (isKeeper) and, for a draft not yet made, the planned keepers given
- *  ({teamId, playerId, round}: the Keepers tab's selection), placed in the round they cost at their team's slot. */
-export function boardGrid({ rounds, numTeams, slotToTeam, picks = [], planned = [] }) {
+ *  ({teamId, playerId, round}: the Keepers tab's selection), placed in a pick of the round they cost that their team owns.
+ *  (Dec 23) traded: that season's rows of state.tradedPicks. A cell's teamId is still its column (the draft slot); ownerId
+ *  is who picks there: the team that made the pick, else the pick's new owner, else the column's team; moved: those two are
+ *  different teams. order, reversalRound: see pickNoAt. */
+export function boardGrid({ rounds, numTeams, slotToTeam, picks = [], planned = [], traded = [], order = 'snake', reversalRound = 0 }) {
+  const newOwner = new Map(traded.map(t => [`${t.round}|${t.originalTeamId}`, t.ownerTeamId]));
   const byNo = new Map(picks.map(p => [p.pickNo, p]));
   const grid = [];
   for (let r = 1; r <= rounds; r++) {
     const row = [];
     for (let s = 1; s <= numTeams; s++) {
-      const pickNo = (r - 1) * numTeams + (r % 2 === 1 ? s : numTeams + 1 - s);
+      const pickNo = pickNoAt(r, s, numTeams, { order, reversalRound });
       const pick = byNo.get(pickNo) || null;
-      row.push({ round: r, slot: s, teamId: slotToTeam[String(s)] || null, pickNo, pick, keeper: !!pick?.isKeeper, planned: null });
+      const teamId = slotToTeam[String(s)] || null;
+      const ownerId = pick?.teamId || newOwner.get(`${r}|${teamId}`) || teamId;
+      row.push({ round: r, slot: s, teamId, ownerId, moved: !!teamId && ownerId !== teamId, pickNo, pick, keeper: !!pick?.isKeeper, planned: null });
     }
     grid.push(row);
   }
-  // a planned keeper goes in his team's own cell of the round he costs; if that cell has a pick already, or the team
-  // has no slot, he's listed off the board (returned)
+  // a planned keeper goes in a free cell his team owns in the round he costs, the latest one when it owns two (the pick
+  // engines/keeper.js pickCurve spends); with none free he's listed off the board (returned)
   const off = [];
   for (const k of planned) {
-    const cell = grid[k.round - 1]?.find(c => c.teamId === k.teamId);
-    if (cell && !cell.pick && !cell.planned) cell.planned = k; else off.push(k);
+    const cell = (grid[k.round - 1] || []).filter(c => c.ownerId === k.teamId && !c.pick && !c.planned)
+      .sort((a, b) => b.pickNo - a.pickNo)[0];
+    if (cell) cell.planned = k; else off.push(k);
   }
   return { grid, off };
 }

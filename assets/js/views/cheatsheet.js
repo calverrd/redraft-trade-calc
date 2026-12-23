@@ -1,7 +1,7 @@
 // Cheat Sheet (owner, Dec 19): every position side by side, ranked by this league's projections, rest of season or one
 // week, with each player marked as yours (blue ✓), the compared team's or a free agent (green +), or another team's.
 import { h, segBtn as btn, segGroup as group, teamSelect, warnings, injuryMark } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=9a9bd695';
+import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=d947ab25';
 import { weekSource } from '../engines/vorp.js?v=21b39cc7';
 import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
