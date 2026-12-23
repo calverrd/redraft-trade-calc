@@ -1,11 +1,12 @@
 // Trade Calc: Redraft / Keeper evaluator. Redraft: players only. Keeper: adds keeper surplus, and next year's picks
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
-import { h, ACC } from './dom.js?v=87b39916';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=ce89fd6a';
+import { h, ACC, warnings } from './dom.js?v=94568ffe';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=b6b2d457';
+import { countedWeeks } from '../engines/lineup.js?v=077bebec';
 import { cleanRules } from '../engines/keeper.js?v=0dded8ed';
-import { savedKeeperRules } from './keepers.js?v=e2c0c6df';
-import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=b73ece22';
+import { savedKeeperRules } from './keepers.js?v=19dc8b54';
+import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=7b76c128';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"
@@ -126,15 +127,17 @@ export async function render(el) {
       h('div', { class: 'flex justify-between text-xs text-slate-500 dark:text-slate-400' }, h('span', {}, `${nameOf(0)} wins`), h('span', {}, 'even'), h('span', {}, `${nameOf(1)} wins`)),
       row(0, e.rawA, e.adjA, e.totalA), row(1, e.rawB, e.adjB, e.totalB));
     // lineup impact: side A's team gives side B's items and gets side A's items, and the other way round
-    if (state && A.teamId && B.teamId && A.teamId !== B.teamId && table.proj.weeks.length) {
+    if (state && A.teamId && B.teamId && A.teamId !== B.teamId && table.proj.inSeason && table.proj.weeks.length) {   // (Dec 22) not in Weeks 1-3: no projections, so no totals
       const pl = it => (it.kind === 'player' ? [it.id] : []);
-      const getA = A.items.flatMap(pl), getB = B.items.flatMap(pl);
-      const imp = [0, 1].map(i => lineupImpact({ team: teams.find(t => t.teamId === S.sides[i].teamId), give: i ? getA : getB, get: i ? getB : getA, table, settings }));
-      box.append(h('div', { class: 'pt-2 border-t border-slate-100 dark:border-slate-800 text-sm' },
-        h('div', { class: 'font-semibold mb-1' }, `Projected starting lineup, weeks ${table.proj.weeks[0]}–${table.proj.weeks.at(-1)}`),
+      const getA = A.items.flatMap(pl), getB = B.items.flatMap(pl), live = m.progress(table.proj.weeks[0]);   // live: this week's games have begun
+      // a lineup that hasn't been read leaves the week out for both teams, so the two totals cover the same weeks
+      const lines = S.sides.map(s => live?.of(s.teamId) || null), blind = lines.some(n => n && !n.spots), now = lines.map(n => (blind ? { ...n, spots: null } : n)), weeks = countedWeeks(table.proj, now[0]);
+      const imp = [0, 1].map(i => lineupImpact({ team: teams.find(t => t.teamId === S.sides[i].teamId), give: i ? getA : getB, get: i ? getB : getA, table, settings, now: now[i] }));
+      if (weeks.length) box.append(h('div', { class: 'pt-2 border-t border-slate-100 dark:border-slate-800 text-sm' },
+        h('div', { class: 'font-semibold mb-1' }, `Projected starting lineup, week${weeks.length > 1 ? `s ${weeks[0]}–${weeks.at(-1)}` : ` ${weeks[0]}`}`),
         imp.map((x, i) => h('div', { class: 'flex justify-between' }, h('span', {}, nameOf(i)),
           h('span', { class: `tabular-nums ${x.change > 0.05 ? 'text-emerald-600' : x.change < -0.05 ? 'text-red-600' : ''}` }, `${fmt(x.before, 1)} → ${fmt(x.after, 1)} pts (${x.change >= 0 ? '+' : ''}${fmt(x.change, 1)})`))),
-        h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, 'Each team\'s best lineup each week from its roster after the trade. Kickers and defenses count from their scoring so far.')));
+        h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `Each team's best lineup each week from its roster after the trade.${blind ? ` Week ${live.week} isn't counted: its lineups haven't been read.` : live ? ` Week ${live.week}'s games are on: starters who have played count the points they have, and nobody else who has played counts until next week.` : ''}${imp.some(x => x.unread) ? " Some starters' points haven't been read yet, so the totals leave them out; the change is right." : ''}${table.proj.kdst ? '' : ' Kickers and defenses count from their scoring so far.'}`)));   // with the Schedule Edge file they have projections
     }
     result.append(box);
   }
@@ -176,6 +179,8 @@ export async function render(el) {
   const drawSides = () => sidesBox.replaceChildren(sideCard(0), sideCard(1));
   function draw() { drawMode(); drawSides(); drawResult(); drawOpts(); }
 
+  const warn = warnings(m.notes(['league', 'ros', 'values', 'kdst', ...(state ? ['sleeper', 'week', 'depth', 'clock', 'lineups'] : [])]));
+  if (warn) el.append(warn);
   el.append(
     h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, state
       ? 'Pick the two teams, then add what each side gets. Values use your league\'s scoring and lineup.'

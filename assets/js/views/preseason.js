@@ -4,12 +4,12 @@
 // tracker, draft plans that were tested, and the track record: every number about how the calls did comes from
 // data/preseason_model.json, written by scripts/preseason/fit_model.py. The 2026 board is a look-back: what the board
 // would have said before the season (model fit on 2012-2025), next to how each player did.
-import { h, ACC, POS_TEXT } from './dom.js?v=87b39916';
-import { getModel, fmt } from '../model.js?v=ce89fd6a';
-import { marketFormat } from '../engines/trade.js?v=b73ece22';
+import { h, ACC, POS_TEXT } from './dom.js?v=94568ffe';
+import { getModel, fmt } from '../model.js?v=b6b2d457';
+import { marketFormat } from '../engines/trade.js?v=7b76c128';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
 import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=bdb68c3c';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=e2c0c6df';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=19dc8b54';
 
 const MODEL_URL = './data/preseason_model.json';
 const INDEX_URL = './data/preseason/index.json';
@@ -186,7 +186,7 @@ export async function render(el) {
             ...(kept.has(r.id) ? [' ', h('span', { class: 'text-[10px] px-1.5 rounded bg-[#D97757]/15 text-[#B85636] dark:text-[#E08A6A]', 'data-kept': '1' }, look ? 'kept' : 'keeper')] : []), ' ',
             // on a phone the details go under the name (the spaces before the badges let a narrow column wrap)
             h('span', { class: 'block sm:inline text-xs text-slate-500' }, h('span', { class: POS_CLS[r.pos], 'data-pos': '1' }, `${r.pos}${v === 'Overall' ? r.posRank : ''}`),
-              `${v === 'Overall' && r.posRank <= TIER_DEPTH[r.pos] ? ` tier ${posTier.get(r.id)}` : ''} · ${r.team || 'FA'}${r.rookie ? ' · rookie' : r.age ? ` · ${r.age}` : ''}`)),
+              `${v === 'Overall' && r.posRank <= TIER_DEPTH[r.pos] && posTier.has(r.id) ? ` tier ${posTier.get(r.id)}` : ''} · ${r.team || 'FA'}${r.rookie ? ' · rookie' : r.age ? ` · ${r.age}` : ''}`)),
           h('td', { class: 'pr-1 sm:pr-2 tabular-nums whitespace-nowrap', 'data-adp': String(r.price) }, fmt(r.price, 1), h('span', { class: 'block sm:inline sm:ml-1 text-xs text-slate-500' }, `${r.pos}${r.posAdpRank}`)),
           h('td', { class: 'pr-1 sm:pr-2 tabular-nums', 'data-move': String(r.spots) }, move),
           h('td', { class: `pr-1 sm:pr-2 tabular-nums ${has ? r.beat >= BEAT_GOOD ? GOOD : r.beat <= BEAT_BAD ? BAD : '' : 'text-slate-400'}`, 'data-beat': has ? String(r.beat) : '' }, has ? pct(r.beat) : '—'),

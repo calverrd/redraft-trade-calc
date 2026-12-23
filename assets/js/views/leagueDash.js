@@ -1,15 +1,19 @@
 // League page, Phase 2: standings with all-play, playoff odds and remaining strength of schedule, and a Weekly / ROS
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
-import { h, ACC, teamSelect } from './dom.js?v=87b39916';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=ce89fd6a';
-import { standings, allPlay, playoffOdds, remainingSos, powerRankings } from '../engines/leagueMath.js?v=dcd79ec8';
-import { optimalLineup } from '../engines/lineup.js?v=ccfdee7c';
-import { fantasyWeeks, weekSource } from '../engines/vorp.js?v=fe969df6';
-import { notes } from './chart.js?v=220048dd';
+import { h, ACC, teamSelect, warnings } from './dom.js?v=94568ffe';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=b6b2d457';
+import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=24c5e144';
+import { teamWeek } from '../engines/lineup.js?v=077bebec';
+import { timeText } from '../engines/freshness.js?v=3667a64f';
+import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
+import { fantasyWeeks, weekSource } from '../engines/vorp.js?v=a2667327';
+import { notes } from './chart.js?v=1b499a44';
 
 const VIEW = 'rtc_league_view';
-const pctTxt = x => (x == null ? '—' : x >= 0.995 && x < 1 ? '>99%' : x > 0 && x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
+const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
+// 100% and 0% only once nothing left can change it (settled: 'in' / 'out'); every simulated season agreeing isn't enough
+const pctTxt = (x, settled) => (x == null ? '—' : settled === 'in' ? '100%' : settled === 'out' ? '0%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
 const cell = (t, c = '') => h('td', { class: `py-1 pr-2 ${c}` }, t);
 const head = (t, c = '', title) => h('th', { class: `py-1 pr-2 font-semibold ${c}`, title }, t);
 const tableBox = (headRow, rows) => h('div', { class: 'overflow-x-auto', style: 'overflow-x:auto;max-width:100%' }, h('table', { class: 'w-full text-sm' },
@@ -19,16 +23,16 @@ export async function renderDash(el) {
   const box = h('div', { class: 'mt-8', id: 'league-dash' });
   el.append(box);
   let m;
-  try { m = await getModel(); } catch (e) { box.append(h('p', { class: 'text-sm text-red-600' }, `Couldn't load the player data (${e.message}).`)); return; }
-  const { state, table } = m;
+  try { m = await getModel({ sync: false }); } catch (e) { box.append(h('p', { class: 'text-sm text-red-600' }, `Couldn't load the player data (${e.message}).`)); return; }
+  const { state, table, clock } = m;
   if (!state) return;
-  const proj = table.proj, fw = fantasyWeeks(state.settings);
+  const proj = table.proj, fw = fantasyWeeks(state.settings), over = state.currentWeek > 18 || (proj.inSeason && !proj.weeks.length);   // over: no fantasy weeks left
   let view = 'weekly';
   try { view = localStorage.getItem(VIEW) === 'ros' ? 'ros' : 'weekly'; } catch { /* default */ }
   let team = myTeam(state);
 
   // ---------- standings ----------
-  const st = standings(state), ap = allPlay(state), od = playoffOdds(state), sos = remainingSos(state);
+  const st = standings(state), ap = allPlay(state), od = playoffOdds(state, { clock }), sos = remainingSos(state);
   const sosVals = Object.values(sos).map(s => s.oppAvg).filter(x => x != null).sort((a, b) => b - a);
   const divName = id => state.settings.divisions.find(d => d.id === id)?.name || '';
   const hasDiv = state.settings.divisions.length > 0;
@@ -36,7 +40,7 @@ export async function renderDash(el) {
     head('PF', 'text-right hidden sm:table-cell'), head('PA', 'text-right hidden md:table-cell'),
     head('All-play', 'text-right hidden sm:table-cell', 'Record if every team played every other team every week'),
     head('Luck', 'text-right hidden md:table-cell', 'Actual wins minus the wins the all-play record would give'),
-    head(od.final ? 'Playoffs' : 'Playoff %', 'text-right', od.final ? 'Regular season over' : `${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left`),
+    head(od.final ? 'Playoffs' : 'Playoff %', 'text-right', od.weeksLeft ? `${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left` : od.final || od.status === 'simulated' ? 'Regular season over' : undefined),
     head('Bye %', 'text-right hidden sm:table-cell'),
     head('SOS left', 'text-right hidden md:table-cell', "Average weekly points of the remaining regular-season opponents (1 = hardest)")],
   st.map(({ rank, team: t }) => {
@@ -47,8 +51,8 @@ export async function renderDash(el) {
       cell(rec, 'text-right tabular-nums'), cell(fmt(t.pf, 1), 'text-right tabular-nums hidden sm:table-cell'), cell(fmt(t.pa, 1), 'text-right tabular-nums hidden md:table-cell'),
       cell(`${a.w}-${a.l}${a.t ? `-${a.t}` : ''}`, 'text-right tabular-nums hidden sm:table-cell'),
       cell(`${a.luck >= 0 ? '+' : ''}${fmt(a.luck, 1)}`, `text-right tabular-nums hidden md:table-cell ${a.luck > 0.5 ? 'text-amber-600' : a.luck < -0.5 ? 'text-sky-600' : ''}`),
-      cell(od.final ? (o.playoff ? `#${Math.round(o.avgSeed)} seed` : 'out') : pctTxt(o.playoff), 'text-right tabular-nums'),
-      cell(pctTxt(o.bye), 'text-right tabular-nums hidden sm:table-cell'),
+      cell(od.final && !od.waiting ? (!o.playoff ? 'out' : o.avgSeed ? `#${Math.round(o.avgSeed)} seed` : 'in') : pctTxt(o.playoff, o.settled), 'text-right tabular-nums'),
+      cell(pctTxt(o.bye, o.settledBye), 'text-right tabular-nums hidden sm:table-cell'),
       cell(s.oppAvg == null ? '—' : `${sosVals.indexOf(s.oppAvg) + 1}`, 'text-right tabular-nums hidden md:table-cell'));
   }));
 
@@ -67,52 +71,72 @@ export async function renderDash(el) {
   function drawBody() { body.replaceChildren(view === 'weekly' ? weekly() : rosView()); }
 
   // ---------- Weekly: best lineup next week ----------
+  const plain = t => h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, t);
   function weekly() {
     const w = proj.nextWeek;
     const t = state.teams.find(x => x.teamId === team);
-    if (!w || w > fw.end) return h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, 'No fantasy weeks left this season.');
-    const pts = id => { const p = proj.players[id]; return p ? { pos: p.pos, value: p.weekly[w] || 0 } : null; };
-    const L = optimalLineup([...t.roster], pts, state.settings.starterSlots);
+    if (over || (proj.inSeason && (!w || w > fw.end))) return plain(state.currentWeek > 18 ? 'The season is over. No fantasy weeks left.' : 'No fantasy weeks left this season.');
+    if (state.currentWeek < 1) return plain("The season hasn't started, so there are no lineups yet.");
+    if (!proj.inSeason) return h('div', {}, warnings(m.notes(['ros', 'league'])), plain('No lineups until there are projections.'));   // Weeks 1-3, or the file didn't load
+    // once a game has kicked off: starters who've started keep their spot and real points, nobody else who has can go in (engines/lineup.js)
+    const live = m.progress(w), pts = id => { const p = proj.players[id]; return p ? { pos: p.pos, value: p.weekly[w] || 0 } : null; };
+    const mine = live?.of(team), blind = !!live && !mine.spots;   // blind: games are on, and this team's lineup hasn't been read
+    const L = teamWeek([...t.roster], pts, state.settings.starterSlots, mine);
     const nm = id => table.byId.get(id)?.name || state.players[id]?.name || id;
     const posOf = id => state.players[id]?.pos || table.byId.get(id)?.pos || '';
-    const why = id => { const p = proj.players[id]; if (!p) return 'no projection'; if (!p.weekly[w]) return p.next === 'out' ? p.injury || 'out' : p.next === 'sleeper-out' ? 'not expected to play' : 'bye'; if (p.next === 'blend' || p.next === 'sleeper' || p.next === 'week-model') return p.lastWeekTag ? 'missed his last game' : `week ${w} matchup`; return p.source === 'starts' ? `${p.starts} start${p.starts === 1 ? '' : 's'} so far` : p.source === 'schedule-edge' ? 'Schedule Edge' : `${Math.round(p.avail * 100)}% to play`; };
+    const gone = id => { const s = live?.stateOf(id); return s === 'live' ? 'playing now' : s === 'done' ? 'played' : ''; };
+    const byeOf = p => (proj.byes?.[p.nflTeam] || []).includes(w);
+    const why = id => {
+      const p = proj.players[id]; if (!p) return 'no projection';
+      if (!p.weekly[w]) return p.next === 'out' ? p.injury || 'out' : p.next === 'sleeper-out' ? 'not expected to play' : byeOf(p) || !proj.byes ? 'bye' : 'no game left this week';
+      if (['mix', 'blend', 'sleeper', 'week-model'].includes(p.next)) return p.lastWeekTag ? 'missed his last game' : `week ${w} matchup`;
+      return p.source === 'starts' ? `${p.starts} start${p.starts === 1 ? '' : 's'} so far` : p.source === 'schedule-edge' ? `Schedule Edge${proj.kdstInLeague?.[p.pos] ? '' : ' (standard scoring)'}` : `${Math.round(p.avail * 100)}% to play`;
+    };
+    const small = s => h('span', { class: 'text-xs font-normal text-slate-500 dark:text-slate-400' }, ` · ${s}`);
     const bench = L.bench.map(id => ({ id, v: pts(id)?.value ?? null })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
+    const kd = proj.kdst ? ['K', 'DST'].filter(p => state.settings.starterSlots.some(s => s.count > 0 && s.eligible.includes(p))) : [];
     return h('div', {},
+      warnings([...m.notes(WEEK_FILES), ...(blind ? [`Week ${w}'s lineups haven't been read, so spots already used by players who have played aren't known here.`] : [])]),
       h('h3', { class: 'font-semibold' }, `Best lineup for week ${w}`),
-      tableBox([head('Slot'), head('Player'), head('Proj', 'text-right'), head('', 'hidden sm:table-cell')],
-        L.lineup.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, cell(x.slot, 'text-xs text-slate-500'),
-          cell(x.id ? `${nm(x.id)} (${posOf(x.id)})` : 'empty: no projected player', x.id ? 'font-medium' : 'text-red-600'),
-          cell(fmt(x.pts, 1), 'text-right tabular-nums'), cell(x.id ? why(x.id) : '', 'text-xs text-slate-500 hidden sm:table-cell')))),
-      h('p', { class: 'mt-1 text-sm' }, `Projected: ${fmt(L.total, 1)} points.`),
+      tableBox([head('Slot'), head('Player'), head(L.scored != null ? 'Points' : 'Proj', 'text-right'), head('', 'hidden sm:table-cell')],
+        L.lineup.map(x => h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${x.held ? 'text-slate-500 dark:text-slate-400' : ''}`, ...(x.held ? { 'data-held': x.id } : {}) }, cell(x.slot, 'text-xs text-slate-500'),
+          cell(x.id ? [`${nm(x.id)} (${posOf(x.id)})`, x.held ? small(gone(x.id)) : null] : 'empty: no projected player', x.id ? 'font-medium' : 'text-red-600'),
+          cell(fmt(x.pts, 1), 'text-right tabular-nums'), cell(x.id ? (x.held ? (x.pts == null ? 'points not read yet' : gone(x.id) === 'played' ? 'final' : 'so far') : why(x.id)) : '', 'text-xs text-slate-500 hidden sm:table-cell')))),
+      h('p', { class: 'mt-1 text-sm' }, blind ? `Players still to play: ${fmt(L.total, 1)} points. What your lineup has scored so far hasn't been read.` : `Projected: ${fmt(L.total, 1)} points${L.lineup.some(x => x.held) ? `: ${fmt(L.scored, 1)} so far and ${fmt(L.total - L.scored, 1)} from players yet to start` : ''}.${L.lineup.some(x => x.held && gone(x.id) === 'playing now') ? ' Players in a game now count only what they have so far.' : ''}${L.unread ? ` ${L.unread} player${L.unread > 1 ? 's have' : ' has'} started but ${L.unread > 1 ? 'their' : 'his'} points aren't read yet, so they aren't in it.` : ''}`),
       h('h4', { class: 'mt-3 font-semibold text-sm' }, 'Bench'),
-      h('ul', { class: 'text-sm' }, bench.map(b => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' },
-        h('span', {}, `${nm(b.id)} (${posOf(b.id)})`), h('span', { class: 'tabular-nums text-slate-500' }, b.v == null ? 'no projection' : `${fmt(b.v, 1)}${proj.players[b.id] && !proj.players[b.id].weekly[w] ? ` · ${why(b.id)}` : ''}`)))),
-      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, `${weekSource(proj)} IR players are left out.`));
+      h('ul', { class: 'text-sm' }, [...bench, ...(L.late || []).map(id => ({ id, late: gone(id) }))].map(b => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' },
+        h('span', {}, `${nm(b.id)} (${posOf(b.id)})`), h('span', { class: 'tabular-nums text-slate-500' }, b.late ? b.late : b.v == null ? 'no projection' : `${fmt(b.v, 1)}${proj.players[b.id] && !proj.players[b.id].weekly[w] ? ` · ${why(b.id)}` : ''}`)))),
+      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, `${weekSource(proj)}${proj.sleeperWeek ? ` Sleeper's numbers are from ${timeText(m.sleeper.built)}.` : ''}${kd.length ? ` ${kd.map(p => (p === 'DST' ? 'D/ST' : p)).join(' and ')}: the Schedule Edge projection, in ${kdstScoringText(proj, kd)}.` : ''}${live && !blind ? ` A player whose game has started can't be moved, so he keeps his spot and his points (your lineup as of ${timeText(state.syncedAt)}).` : ''} IR players are left out.`));
   }
 
   // ---------- ROS: power rankings + playoff weeks ----------
   function rosView() {
-    const pr = powerRankings(state, proj);
+    if (state.currentWeek < 1) return plain("The season hasn't started, so there's nothing to project yet.");
+    if (!proj.inSeason && !over) return h('div', {}, warnings(m.notes(['ros', 'league'])), plain('No power rankings until there are projections.'));
+    const pr = powerRankings(state, proj, { clock, progress: m.progress }), on = pr.playoffWeeks.filter((w, i) => pr.rows.some(r => r.matrix[i].partial));
     return h('div', {},
+      warnings([...m.notes(over || state.currentWeek < 1 ? ['league'] : WEEK_FILES), ...(pr.unread ? [`Week ${pr.unread} isn't counted here: ${m.progress(pr.unread).known ? "some starters' points" : 'its lineups'} haven't been read.`] : [])]),
       h('h3', { class: 'font-semibold' }, 'Power rankings'),
-      h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Each roster's best lineup, projected for every remaining fantasy week (${proj.weeks.join(', ') || 'none'}). Playoff weeks show actual points once played.`),
+      h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Each roster's best lineup, projected for every remaining fantasy week (${pr.weeks.join(', ') || 'none'}). Playoff weeks show actual points once played.${on.length ? ` Week ${on.join(' and ')} isn't over: points so far, plus the best lineup from players still to play.` : ''}`),
       tableBox([head('#', 'text-right'), head('Team'), head('W-L', 'text-right hidden sm:table-cell'), head('Proj / wk', 'text-right'),
         ...pr.playoffWeeks.map(w => head(`Wk ${w}`, 'text-right'))],
       pr.rows.map(r => h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${r.team.teamId === team ? 'bg-sky-50 dark:bg-sky-950' : ''}` },
         cell(r.rank, 'text-right tabular-nums text-slate-500'), cell(r.team.name, 'font-medium'),
         cell(`${r.team.record.wins}-${r.team.record.losses}`, 'text-right tabular-nums hidden sm:table-cell'),
-        cell(fmt(r.perWeek, 1), 'text-right tabular-nums font-semibold'),
+        cell(pr.weeks.length ? fmt(r.perWeek, 1) : '—', 'text-right tabular-nums font-semibold'),
         ...r.matrix.map(c => cell(c.pts == null ? '—' : fmt(c.pts, 1), `text-right tabular-nums ${c.actual ? '' : 'text-slate-500'}`))))));
   }
 
   drawToggle(); drawBody();
   box.append(
     h('h2', { class: 'text-lg font-semibold' }, 'Standings'),
-    h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, od.status === 'final'
-      ? 'Regular season over: the playoff field is set.'
+    h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, od.waiting
+      ? `${od.final ? 'Regular season over.' : "The regular season's last games are over. The records and points here count them once your league moves to the next week."} This league has divisions, and they can decide who gets in, so the playoff column fills in once the bracket is ${od.final ? 'read: sync again in a while' : 'set'}.`
+      : od.status === 'final' ? `Regular season over: ${!state.bracket?.teams?.length ? "the bracket hasn't been read, so who's in is by wins, then points for." : `the playoff field is set.${state.bracket.seeded ? '' : " Seeds were set by hand in this league, so it only says who's in."}`}`
       : od.status === 'preseason' ? "The season hasn't started: playoff odds appear after Week 1."
       : od.status === 'no_schedule' ? "The rest of the schedule isn't available, so playoff odds can't be simulated. Sync again to refresh it."
-      : `Playoff odds from ${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left (each team's average score this season, pulled a little toward the league's, and the league's week-to-week spread); seeds by wins, then points for. Division winners aren't given automatic spots.`),
+      : !od.weeksLeft ? "The regular season's last games are over. The playoff column counts them; the records and points here do once your league moves to the next week. Seeds by wins, then points for."
+      : `Playoff odds from ${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left${od.started?.length ? `, counting week ${od.started[0]} as still to play until its last game is over` : ''} (each team's average score this season, pulled a little toward the league's, and the league's week-to-week spread); seeds by wins, then points for${state.settings.median ? ', with the weekly median result' : ''}.${splitLeague(state.settings) ? " Sleeper and ESPN put division winners in first and these odds don't, so nobody shows 100% or 0% until the bracket is set." : ''}`),
     stTable,
     h('div', { class: 'mt-6 flex flex-wrap items-center gap-3' }, toggle, h('label', { class: 'flex items-center gap-2 text-sm' }, 'Your team', teamSel)),
     body, notes(m));

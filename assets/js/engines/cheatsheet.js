@@ -13,9 +13,10 @@ export const CHEAT_DEPTH = { QB: 40, RB: 80, WR: 100, TE: 40, K: 32, DST: 32 };
  * Returns {pos: [{rank, id, name, nflTeam, pts, status, owner, bye}]}, status 'mine' | 'vs' | 'free' | 'other' | 'none',
  * bye = the first remaining fantasy week his NFL team has no game, i.e. no projected player on that team scores (ROS
  *   mode only; a week he alone is out, injured or suspended, isn't a bye; a weekly sheet leaves out anyone without a game).
+ * started(id) (weekly mode, optional): his game that week has kicked off, so he can't be put in anymore and isn't listed (Dec 22).
  * hideOthers drops 'other' rows (and 'free' rows when comparing with a team). Ranks count every player, hidden or not.
  */
-export function cheatSheet(table, { mode = 'ros', week = null, mine = null, vs = 'free', hideOthers = false, synced = true } = {}) {
+export function cheatSheet(table, { mode = 'ros', week = null, mine = null, vs = 'free', hideOthers = false, synced = true, started = null } = {}) {
   const proj = table.proj, weeks = proj.weeks || [];
   // weeks each NFL team plays: any of its projected players scoring that week
   const plays = new Map();
@@ -25,7 +26,7 @@ export function cheatSheet(table, { mode = 'ros', week = null, mine = null, vs =
   const w = mode === 'week' ? (weeks.includes(week) ? week : proj.nextWeek ?? weeks[0] ?? null) : null;
   const out = {};
   for (const pos of CHEAT_POS) {
-    const rows = table.rows.filter(r => r.pos === pos && proj.players[r.id]).map(r => {
+    const rows = table.rows.filter(r => r.pos === pos && proj.players[r.id] && !(w != null && started?.(w, r.id))).map(r => {
       const p = proj.players[r.id];
       const pts = mode === 'week' ? (w == null ? 0 : p.weekly[w] || 0) : p.ros || 0;
       // the schedule's byes when the projections carry them (a game already played this week isn't a bye); else a

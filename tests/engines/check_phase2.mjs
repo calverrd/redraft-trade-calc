@@ -274,7 +274,7 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(pre.status === 'preseason' && !pre.final && Object.values(pre.odds).every(x => x.playoff === null), 'before Week 1: no odds, not called final');
   const gone = playoffOdds({ ...state, matchups: state.matchups.filter(m => m.week < state.currentWeek) });
   ok(gone.status === 'no_schedule' && !gone.final, 'mid-season with no remaining pairings: no odds, not called final');
-  const done = playoffOdds({ ...state, currentWeek: 15 });
+  const done = playoffOdds({ ...state, currentWeek: 15, settings: { ...state.settings, divisions: [] } });
   ok(done.status === 'final' && done.final && done.sims === 1 && Object.values(done.odds).every(x => x.playoff === 0 || x.playoff === 1), 'regular season over: the final table, no simulation');
   const proj = buildProjections({ ros, settings, state });
   const pr = powerRankings(state, proj);

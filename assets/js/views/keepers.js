@@ -4,10 +4,10 @@
 //   Keeper board: every team's players with next year's keeper cost, years left and keeper score; tick to lock a
 //   keeper in, untick to lock him out, and every team's keepers and pick values recalculate.
 //   Pick ownership: next season's picks by round (extra = green, traded away = red).
-import { h } from './dom.js?v=87b39916';
-import { getModel, fmt, myTeam } from '../model.js?v=ce89fd6a';
+import { h, warnings } from './dom.js?v=94568ffe';
+import { getModel, fmt, myTeam } from '../model.js?v=b6b2d457';
 import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=0dded8ed';
-import { marketFormat } from '../engines/trade.js?v=b73ece22';
+import { marketFormat } from '../engines/trade.js?v=7b76c128';
 
 const LS_RULES = 'rtc_keeper_rules', LS_LOCKS = 'rtc_keeper_locks';
 const getLS = (k, league) => { try { return JSON.parse(localStorage.getItem(k) || '{}')[league] || {}; } catch { return {}; } };
@@ -32,7 +32,8 @@ export async function render(el) {
   if (state.mode !== 'keeper') { el.append(h('p', { class: 'text-sm' }, 'This is a redraft league: there are no keepers to plan.')); return; }
   const L = state.leagueId, mine = myTeam(state);
   let rules = getLS(LS_RULES, L), locks = getLS(LS_LOCKS, L);
-  const body = h('div');
+  const body = h('div'), warn = warnings(m.notes(['league', 'values']));
+  if (warn) el.append(warn);
 
   function draw() {
     const ctx = buildKeeperCtx({ state, values, format: marketFormat(state.settings), names: id => index.player(id), rules, locks });
@@ -71,7 +72,7 @@ export async function render(el) {
         return ((vb?.score || 0) - (va?.score || 0)) || ((ctx.byId.get(b)?.vr || 0) - (ctx.byId.get(a)?.vr || 0));
       });
       const keptN = list.filter(pid => res.kept.has(pid)).length;
-      return h('section', { class: `rounded border bg-white dark:bg-slate-900 p-3 ${t.teamId === mine ? 'border-sky-400 dark:border-sky-700' : 'border-slate-200 dark:border-slate-800'}`, 'aria-label': `${t.name} keepers`, 'data-team': t.teamId },
+      return h('section', { class: `min-w-0 rounded border bg-white dark:bg-slate-900 p-3 ${t.teamId === mine ? 'border-sky-400 dark:border-sky-700' : 'border-slate-200 dark:border-slate-800'}`, 'aria-label': `${t.name} keepers`, 'data-team': t.teamId },
         h('div', { class: 'flex flex-wrap items-baseline gap-x-2 mb-2' }, h('span', { class: 'font-semibold' }, t.name),
           h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${t.wins}-${t.losses} · #${ctx.standRank[t.teamId]} · proj. pick ${ctx.teamSlot[t.teamId]}`),
           h('span', { class: `ml-auto text-xs ${keptN >= ctx.K ? 'text-emerald-600' : 'text-slate-500'}`, 'data-kept': keptN }, `${keptN}/${ctx.K} kept`)),

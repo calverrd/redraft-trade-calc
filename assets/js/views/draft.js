@@ -4,18 +4,18 @@
 // auction pricing (Base / Inflated / Max Bid), opponents' buying power and budget-drain nominations.
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
-import { h, ACC } from './dom.js?v=87b39916';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=ce89fd6a';
-import { save, load } from '../state/leagueState.js?v=8a835a73';
-import { marketFormat } from '../engines/trade.js?v=b73ece22';
+import { h, ACC, warnings } from './dom.js?v=94568ffe';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=b6b2d457';
+import { save, load } from '../state/leagueState.js?v=f081ea1d';
+import { marketFormat } from '../engines/trade.js?v=7b76c128';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=d6767f01';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=099339aa';
-import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=631f638c';
-import { pollEspnDraft } from '../adapters/espn.js?v=02822161';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=e2c0c6df';
+import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=86dd19b7';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=6ccf45e2';
+import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=822199af';
+import { pollEspnDraft } from '../adapters/espn.js?v=f120b242';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=19dc8b54';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=d94910e3';
+import { LIST_BADGE } from './preseason.js?v=86033284';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -72,7 +72,8 @@ export async function render(el) {
     return { kept, slotToTeam, season: ctx.nextSeason };
   }
 
-  const body = h('div', { class: 'space-y-4' });
+  const body = h('div', { class: 'space-y-4' }), warn = warnings(m.notes(['league', 'values']));
+  if (warn) el.append(warn);
   el.append(body);
   let timer = null, pollFailed = false;
 

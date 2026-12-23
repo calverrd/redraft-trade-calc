@@ -80,6 +80,7 @@ export function usedPlayerIds(state) {
     (t.keepers || []).forEach(k => out.push([k.playerId, `team ${t.teamId} keepers`]));
   }
   for (const m of state.matchups || []) (m.starters || []).forEach(id => out.push([id, `week ${m.week} team ${m.teamId} starters`]));
+  for (const [t, line] of Object.entries(state.lineups?.teams || {})) for (const x of line) if (x.playerId) out.push([x.playerId, `team ${t} lineup`]);
   for (const p of state.draft?.picks || []) out.push([p.playerId, `draft pick ${p.pickNo}`]);
   return out;
 }

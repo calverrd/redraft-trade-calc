@@ -2,9 +2,8 @@
 // leaders, running hot / cold, role risers and fallers, carries inside the 10, end-zone targets, team trends. The page
 // sends its height and "ready"; this tab answers with the synced league's owners (the report's "dtc-league" message),
 // so it can show YOU / FA / team names and filter to your roster or free agents.
-import { h } from './dom.js?v=87b39916';
-import { load } from '../state/leagueState.js?v=8a835a73';
-import { myTeam } from '../model.js?v=ce89fd6a';
+import { h } from './dom.js?v=94568ffe';
+import { currentState, myTeam } from '../model.js?v=b6b2d457';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z]/g, '');
 
@@ -26,13 +25,13 @@ let listener = null;
 export function render(el) {
   const frame = h('iframe', { id: 'report-frame', src: './report.html?v=d3171758', title: 'Weekly Report', class: 'w-full border-0', style: 'width:100%;min-height:800px;border:0' });
   if (listener) window.removeEventListener('message', listener);
-  listener = e => {
+  listener = async e => {
     if (e.origin !== location.origin || !e.data || e.source !== frame.contentWindow) return;
     if (e.data.type === 'dtc-ready') {
-      const msg = leagueMessage(load()?.state || null);
-      if (msg) frame.contentWindow.postMessage(msg, location.origin);
+      const msg = leagueMessage(await currentState().catch(() => null));   // today's owners: an old league is read again first
+      if (msg && frame.contentWindow) frame.contentWindow.postMessage(msg, location.origin);
       const dark = document.documentElement.classList.contains('dark');
-      frame.contentWindow.postMessage({ type: 'dtc-theme', theme: dark ? 'dark' : 'light' }, location.origin);
+      frame.contentWindow?.postMessage({ type: 'dtc-theme', theme: dark ? 'dark' : 'light' }, location.origin);
     }
     if (e.data.type === 'dtc-open-player' && typeof e.data.name === 'string') {
       try { sessionStorage.setItem('rtc_chart_q', e.data.name.slice(0, 60)); } catch (err) { /* */ }

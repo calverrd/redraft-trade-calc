@@ -1,16 +1,16 @@
 // Tab router. Each tab is a module in views/; a tab that isn't built yet shows which phase builds it.
-import * as league from './views/league.js?v=4614ceaa';
-import * as calc from './views/calc.js?v=b6a5008c';
-import * as chart from './views/chart.js?v=220048dd';
-import * as keepers from './views/keepers.js?v=e2c0c6df';
-import * as weekly from './views/weekly.js?v=e05ba994';
-import * as stats from './views/stats.js?v=250519e5';
-import * as draft from './views/draft.js?v=ffc97d27';
-import * as preseason from './views/preseason.js?v=d94910e3';
-import { ACC } from './views/dom.js?v=87b39916';
-import * as buysell from './views/buysell.js?v=acfe6f3a';
-import * as waivers from './views/waivers.js?v=efe5a00a';
-import * as cheatsheet from './views/cheatsheet.js?v=8f4d08d5';
+import * as league from './views/league.js?v=056fab20';
+import * as calc from './views/calc.js?v=cf12d8a8';
+import * as chart from './views/chart.js?v=1b499a44';
+import * as keepers from './views/keepers.js?v=19dc8b54';
+import * as weekly from './views/weekly.js?v=9f0339ad';
+import * as stats from './views/stats.js?v=3ef28f30';
+import * as draft from './views/draft.js?v=00165736';
+import * as preseason from './views/preseason.js?v=86033284';
+import { ACC } from './views/dom.js?v=94568ffe';
+import * as buysell from './views/buysell.js?v=222c8d9f';
+import * as waivers from './views/waivers.js?v=d787917d';
+import * as cheatsheet from './views/cheatsheet.js?v=d48ab722';
 
 const TABS = {
   league: el => league.render(el),
@@ -60,8 +60,15 @@ function route() {
   // a fresh container per visit: a tab still loading when you switch away draws into a box that's no longer shown
   const el = document.createElement('div');
   document.getElementById('view').replaceChildren(el);
+  drawnAt = Date.now(); drawn = name;
   TABS[name](el);
 }
+
+// A page left open (a phone comes back to the browser the next day) shows what it was drawn with: the advice tabs draw again when you come back
+// to them after a while (Dec 22). Not the tabs where you've built something, like a trade.
+const REDRAW_MS = 10 * 60 * 1000, REDRAWS = ['league', 'waivers', 'cheatsheet'];   // 10 minutes: as long as model.js keeps a file
+let drawnAt = 0, drawn = '';
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && REDRAWS.includes(drawn) && Date.now() - drawnAt > REDRAW_MS) route(); });
 
 window.addEventListener('hashchange', route);
 route();

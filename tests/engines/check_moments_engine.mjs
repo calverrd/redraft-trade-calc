@@ -1,0 +1,196 @@
+// The rules behind the season-moments fixes (Dec 22, 2026), on small made-up cases: which games have kicked off, lineups around players who have
+// started, weeks that are over, the league's real week and playoff field, odds that are settled, and data that is old. No network, no data files.
+//   node tests/engines/check_moments_engine.mjs
+import { gameClock, fileClock, playedSince, weekInProgress, easternDay } from '../../assets/js/engines/gameClock.js';
+import { weekLineup, teamWeek, optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
+import { buildProjections, fantasyWeeks, playoffRounds, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
+import { playoffOdds, powerRankings, certain, recorded } from '../../assets/js/engines/leagueMath.js';
+import { waiverBoards } from '../../assets/js/engines/waivers.js';
+import { dataStatus, noteLines, OLD_FILE_MS } from '../../assets/js/engines/freshness.js';
+import { leagueWeek, playoffWeeks, playoffField, syncSleeper, SEASON_OVER } from '../../assets/js/adapters/sleeper.js';
+import { espnToState } from '../../assets/js/adapters/espn.js';
+import { isOld, readLeague } from '../../assets/js/sync.js';
+import { lineupImpact } from '../../assets/js/engines/trade.js';
+import { leaguePack } from '../../assets/js/views/stats.js';
+import { save, load } from '../../assets/js/state/leagueState.js';
+import fs from 'node:fs';
+import * as F from '../state/fixtures.mjs';
+import { makeIndex } from '../../assets/js/adapters/players.js';
+
+let pass = 0; const fails = []; const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x !== '' ? ` (${x})` : ''}`); };
+const near = (a, b) => Math.abs(a - b) < 1e-9, J = JSON.stringify;
+
+// ---------- the clock ----------
+const g = (week, status, date, home, away) => ({ week, status, date, home, away }), sat = new Date('2026-12-26T18:00Z');
+const rows = [g(15, 'complete', '2026-12-20', 'KC', 'LAR'), g(15, 'complete', '2026-12-21', 'BUF', 'DEN'), g(16, 'complete', '2026-12-24', 'PHI', 'HOU'), g(16, 'pre_game', '2026-12-25', 'CHI', 'GB'), g(16, 'in_game', '2026-12-26', 'IND', 'CIN'), g(16, 'pre_game', '2026-12-26', 'MIN', 'WAS'), g(16, 'pre_game', '2026-12-28', 'DET', 'NYG')];
+const C = gameClock(rows, sat);
+ok(C.state(16, 'HOU') === 'done' && C.state(16, 'IND') === 'live' && C.state(16, 'MIN') === 'pre', 'a game is done, on, or still to come');
+ok(C.state(16, 'GB') === 'done', "yesterday's game counts as played even if Sleeper's status is behind");
+ok(C.state(15, 'LA') === 'done' && C.state(15, 'LAR') === 'done', 'the Rams under either code');
+ok(C.state(16, 'KC') === 'bye' && C.state(16, '') === null && C.state(16, 'XYZ') === null, 'no game that week is a bye; no team is nothing');
+ok(C.weekOver(15) && !C.weekOver(16) && !C.weekOver(17) && C.anyStarted(16) && !C.anyStarted(17), 'week over, under way, not begun');
+ok(gameClock([]) === null && gameClock(null) === null && gameClock({}) === null, 'no schedule: no clock');
+ok(gameClock([g(16, 'in_game', '2026-12-27', 'A', 'B')], new Date('2026-12-28T05:30Z')).state(16, 'A') === 'live', 'a Sunday game still on after midnight Eastern is still on');
+ok(gameClock([g(16, 'in_game', '2026-12-27', 'A', 'B')], new Date('2026-12-29T15:00Z')).weekOver(16), "a status stuck on in_game doesn't hold the week open for days");
+ok(easternDay(new Date('2026-12-28T03:00Z')) === '2026-12-27' && easternDay(new Date('2026-09-14T03:59Z')) === '2026-09-13', "10 pm Sunday is still Sunday, in winter and in daylight time");
+const ros1 = { players: { a: { team: 'HOU', games: [17, 18] }, b: { team: 'LA', games: [16, 17, 18] }, c: { team: 'KC', games: [17, 18] } }, byes: { HOU: [], LA: [], KC: [16] }, lastGame: { HOU: '2026-12-24' } }, FC = fileClock(ros1);
+ok(!FC.live && FC.state(16, 'HOU') === 'done' && FC.state(16, 'LAR') === 'pre' && FC.state(16, 'KC') === 'bye' && FC.date(16, 'HOU') === '2026-12-24', "without the schedule, the morning's file tells who has played");
+ok(playedSince(C, 16, '2026-12-24T20:00Z') && playedSince(C, 16, '2026-12-26T17:00Z') && !playedSince(gameClock(rows.slice(0, 3), sat), 16, '2026-12-25T12:00Z') && !playedSince(null, 16, '2026-12-24T20:00Z'), 'a kickoff since the last sync');
+
+// ---------- lineups around players who've started ----------
+const slots = [{ slot: 'QB', count: 1, eligible: ['QB'] }, { slot: 'RB', count: 2, eligible: ['RB'] }, { slot: 'WR', count: 1, eligible: ['WR'] }, { slot: 'FLEX', count: 1, eligible: ['RB', 'WR', 'TE'] }];
+const P = { q1: ['QB', 20], q2: ['QB', 18], r1: ['RB', 15], r2: ['RB', 12], r3: ['RB', 10], w1: ['WR', 14], w2: ['WR', 9], w3: ['WR', 11] }, pts = id => (P[id] ? { pos: P[id][0], value: P[id][1] } : null), ids = Object.keys(P);
+const spot = (slot, playerId, points) => ({ slot, playerId, points }), spots = [spot('QB', 'q2', 7.5), spot('RB', 'r3', 0), spot('RB', 'r2', 0), spot('WR', 'w1', 0), spot('FLEX', 'w2', 22.1)], on = new Set(['q2', 'q1', 'w2', 'w3']);
+const L = weekLineup(ids, pts, slots, spots, id => on.has(id)), by = Object.fromEntries(L.lineup.map(x => [x.id, x]));
+ok(by.q2?.held && by.q2.pts === 7.5 && by.w2?.held && by.w2.slot === 'FLEX' && by.w2.pts === 22.1, 'starters who have started keep their spot and their points');
+ok(!by.q1 && !by.w3 && J(L.late.sort()) === '["q1","w3"]', "bench players who've started can't be put in");
+ok(by.r1 && by.r2 && !by.r3 && by.w1 && near(L.scored, 29.6) && near(L.total, 29.6 + 15 + 12 + 14), 'open spots go to the best players left; the total is points so far plus theirs', J(L));
+ok(J(L.lineup.map(x => x.slot)) === '["QB","RB","RB","WR","FLEX"]', 'in the league\'s slot order');
+ok(weekLineup(ids, pts, slots, [spot('QB', 'q2', null)], id => id === 'q2').unread === 1, 'points not read yet are counted as such');
+ok(weekLineup(['r1'], pts, slots, [spot('QB', 'gone', 12)], id => id === 'gone').lineup[0].id === 'gone', 'a starter who has played and was dropped since still counts');
+ok(J(teamWeek(ids, pts, slots, null)) === J(optimalLineup(ids, pts, slots)), 'no game yet: the usual best lineup');
+const state0 = { syncedAt: '2026-12-24T18:00Z', lineups: { week: 16, teams: { 1: [spot('QB', 'h', 0), spot('RB', 'i', 0)] } } }, teamOf = id => ({ h: 'HOU', i: 'IND', m: 'MIN' }[id] || ''), old = weekInProgress({ state: state0, clock: C, week: 16, teamOf, fresh: false }), now = weekInProgress({ state: state0, clock: C, week: 16, teamOf });
+ok(old.of('1').spots.every(x => x.points === null) && now.of('1').spots.every(x => x.points === 0) && old.known && old.stateOf('m') === 'pre', "a league that couldn't be read since a kickoff: no 0 passes for a score");
+ok(weekInProgress({ state: state0, clock: C, week: 17, teamOf }) === null && weekInProgress({ state: { ...state0, lineups: undefined }, clock: C, week: 16, teamOf }).known === false, 'nothing to hold before a week begins; unknown lineups are said to be unknown');
+
+// ---------- weeks ----------
+const st = o => ({ teams: 6, startWeek: 15, ...o }), fw = o => fantasyWeeks({ playoffs: st(o) });
+ok(fw({}).end === 17 && fw({ weeks: 6 }).end === 18 && fw({ teams: 4, startWeek: 14, weeks: 4 }).end === 17 && fw({ teams: 4, startWeek: 15 }).end === 16 && fw({ teams: 0 }).end === 14, 'one-week rounds, two-week rounds (capped at Week 18), no playoffs');
+ok(playoffRounds(6) === 3 && playoffRounds(4) === 2 && playoffRounds(0) === 0 && playoffWeeks({ playoff_teams: 4, playoff_round_type: 2 }) === 4 && playoffWeeks({ playoff_teams: 6, playoff_round_type: 1 }) === 4 && playoffWeeks({ playoff_teams: 6 }) === 3, "Sleeper's round types");
+const lw = (season, status, nfl) => leagueWeek({ season, status }, nfl), nf = (season, season_type, week) => ({ season, season_type, week });
+ok(lw('2026', 'in_season', nf('2026', 'regular', 9)) === 9 && lw('2026', 'complete', nf('2026', 'regular', 18)) === 18 && lw('2026', 'in_season', { season: '2026', week: 9 }) === 9, "in season: Sleeper's week");
+ok(lw('2026', 'complete', nf('2026', 'post', 2)) === SEASON_OVER && lw('2026', 'post_season', nf('2026', 'post', 1)) === SEASON_OVER && lw('2026', 'complete', nf('2026', 'off', 0)) === SEASON_OVER && lw('2025', 'complete', nf('2026', 'regular', 3)) === SEASON_OVER && lw('2025', 'in_season', nf('2026', 'regular', 3)) === SEASON_OVER, "January's NFL playoff weeks and the off-season aren't the league's Week 1");
+ok(lw('2027', 'in_season', nf('2027', 'pre', 2)) === 0 && lw('2027', 'pre_draft', nf('2027', 'off', 0)) === 0 && lw('2027', 'pre_draft', nf('2026', 'post', 3)) === 0, "August's preseason weeks aren't league weeks");
+
+// ---------- the playoff field ----------
+const T = (teamId, wins, division = null, pf = 100) => ({ teamId, division, record: { wins, losses: 14 - wins, ties: 0 }, pf }), m = (r, n, t1, t2, x = {}) => ({ r, m: n, t1, t2, ...x });
+const six = 'ABCDEFGHIJ'.split('').map((x, i) => T(x, 13 - i)), B6 = [m(1, 1, 'D', 'E'), m(1, 2, 'F', 'C'), m(2, 3, 'A', null, { t2_from: { w: 1 } }), m(2, 4, 'B', null, { t2_from: { w: 2 } }), m(2, 5, null, null, { p: 5, t1_from: { l: 1 }, t2_from: { l: 2 } })];
+ok(J(playoffField(B6, six, 6)) === J({ teams: [...'ABCDEF'], byes: ['A', 'B'], seeded: true }), 'six teams, two byes');
+ok(playoffField([B6[0], B6[1], m(2, 3, null, null), m(2, 4, null, null)], six, 6).seeded, "a re-seeded league's second round is blank: the byes still come out");
+const div = [T('A', 11, '1'), T('B', 10, '1'), T('C', 9, '1'), T('D', 8, '1'), T('X', 6, '2'), T('Y', 5, '2')];
+ok(J(playoffField([m(1, 1, 'A', 'C'), m(1, 2, 'B', 'X')], div, 4).teams) === '["A","X","B","C"]', 'division winners first, when the bracket says so');
+ok(J(playoffField([m(1, 1, 'A', 'D'), m(1, 2, 'B', 'C')], div, 4).teams) === '["A","B","C","D"]', 'by record, when the bracket says so');
+ok(playoffField([m(1, 1, 'A', 'B'), m(1, 2, 'C', 'Y')], div, 4).seeded === false && playoffField([], div, 4) === null && playoffField(null, div, 4) === null, 'set by hand: who is in, without numbers; no bracket: nothing');
+// a real bracket (2024, a league without divisions): the commissioner gave the last spot to a team with more points and a worse record
+const swap = playoffField([m(1, 1, 'D', 'E'), m(1, 2, 'G', 'C', { t1_original: 'F' }), m(2, 3, 'A', 'D'), m(2, 4, 'B', 'C'), m(2, 5, 'E', 'G', { p: 5 }), m(3, 6, 'D', 'C', { p: 1, t1_from: { w: 3 }, t2_from: { w: 4 } }), m(3, 7, 'A', 'B', { p: 3, t1_from: { l: 3 }, t2_from: { l: 4 } })], six, 6);
+ok(J([...swap.teams].sort()) === '["A","B","C","D","E","G"]' && J([...swap.byes].sort()) === '["A","B"]' && !swap.seeded, "a commissioner's swap: the bracket's teams and byes, no seed numbers", J(swap));
+
+// ---------- odds ----------
+const team = (id, w, l, pf) => ({ teamId: id, name: id, record: { wins: w, losses: l, ties: 0 }, pf, pa: 0, roster: [], ir: [], division: null });
+const season = (extra = {}) => ({ syncedAt: '2026-12-15T15:00Z', currentWeek: 14, season: 2026, settings: { ...DEFAULT_SETTINGS, numTeams: 4, playoffs: { teams: 2, startWeek: 15, byes: 0 } }, players: {},
+  teams: [team('A', 10, 3, 1500), team('B', 7, 6, 1400), team('C', 7, 6, 1390), team('D', 2, 11, 1100)],
+  matchups: [...Array.from({ length: 13 }, (_, i) => [['A', 110 + i], ['D', 85], ['B', 100 + i], ['C', 99 + i]].map(([t, p], j) => ({ week: i + 1, matchupId: j < 2 ? 1 : 2, teamId: t, points: p, starters: [], starterPoints: [] }))).flat(),
+    ...[['A', 80, 1], ['C', 120, 1], ['B', 130, 2], ['D', 90, 2]].map(([t, p, k]) => ({ week: 14, matchupId: k, teamId: t, points: p, starters: [], starterPoints: [] }))], ...extra });
+const w14 = s => gameClock([g(14, s, '2026-12-13', 'KC', 'BUF'), g(14, s === 'complete' ? s : 'pre_game', '2026-12-14', 'PHI', 'DAL')], new Date('2026-12-15T15:00Z'));
+const O = playoffOdds(season(), { sims: 400 }), pc = id => O.odds[id];
+ok(pc('A').settled === 'in' && pc('D').settled === 'out' && pc('B').settled === null && pc('C').settled === null, 'settled only when nothing left can change it', J(O.odds));
+const over = playoffOdds(season(), { sims: 400, clock: w14('complete') });
+ok(over.weeksLeft === 0 && J(Object.entries(over.odds).map(([k, o]) => [k, o.playoff, o.settled])) === '[["A",1,"in"],["B",1,"in"],["C",0,"out"],["D",0,"out"]]', "the last week is over: its real scores decide, before the league's records move on", J(over.odds));
+ok(playoffOdds({ ...season(), syncedAt: '2026-12-14T23:00Z' }, { sims: 50, clock: w14('complete') }).weeksLeft === 1, "scores read before the week ended don't decide it");
+const tie = season(); tie.matchups.filter(x => x.week === 14 && x.matchupId === 2).forEach(x => { x.points = 100; }); tie.matchups.find(x => x.week === 14 && x.teamId === 'C').points = 70;
+ok(playoffOdds(tie, { sims: 50, clock: w14('complete') }).odds.B.playoff === 1, 'a real tie is half a win each: B 7.5, C 7');
+const moved = season(); moved.teams = [team('A', 10, 4, 1580), team('B', 8, 6, 1530), team('C', 8, 6, 1510), team('D', 2, 12, 1190)];
+ok(recorded(moved).weeks === 14 && playoffOdds(moved).status === 'final', "records that already count Week 14 aren't played again");
+ok(recorded({ ...season(), teams: season().teams.map((t, i) => (i ? t : team('A', 11, 3, 1500))) }).weeks === 13, "a win a commissioner added to one team doesn't end the season");
+const med = season(); med.settings = { ...med.settings, median: true }; med.teams = [team('A', 20, 6, 1500), team('B', 14, 12, 1400), team('C', 13, 13, 1390), team('D', 5, 21, 1100)];
+ok(recorded(med).weeks === 13 && playoffOdds(med, { sims: 400 }).odds.B.settled === null && certain(['x', 'y', 'z'], { x: 10, y: 9, z: 5 }, 1, 1).x === null && certain(['x', 'y', 'z'], { x: 10, y: 8, z: 5 }, 1, 1).x === 'in', 'two results a week with a median game; a tie can still go either way');
+const mo = playoffOdds(med, { sims: 50, clock: w14('complete') }); ok(mo.odds.B.playoff === 1 && mo.odds.A.playoff === 1, 'the finished week counts its median results too (B: 14 + 2, C: 13 + 2)', J(mo.odds));
+ok(playoffOdds({ ...moved, currentWeek: 15, bracket: { teams: ['A', 'C'], byes: [], seeded: true } }).odds.C.avgSeed === 2, "once the playoffs are on, the bracket's field, not the table's");
+// divisions (Gemini, Dec 22): the platform's division rule or the league's own decides who's in, so nothing is certain before the bracket
+const split = (s, d = ['1', '2']) => ({ ...s, settings: { ...s.settings, divisions: d.map(id => ({ id, name: id })) } }), dv = playoffOdds(split(season()), { sims: 400 }), dOver = playoffOdds(split(season()), { sims: 400, clock: w14('complete') }), dEnd = playoffOdds(split(moved)), blank = o => Object.values(o.odds).every(x => x.playoff === null && x.bye === null && !x.settled && !x.settledBye);
+ok(dv.weeksLeft === 1 && Object.entries(dv.odds).every(([id, o]) => !o.settled && o.playoff === O.odds[id].playoff), 'divisions, a week to play: the same odds, nobody settled', J(dv.odds));
+ok(dOver.waiting && !dOver.final && blank(dOver) && dEnd.waiting && dEnd.final && blank(dEnd), 'divisions, the games over, no bracket yet: nobody is called in or out', J([dOver, dEnd]));
+const dB = playoffOdds({ ...split(moved), currentWeek: 15, bracket: { teams: ['A', 'C'], byes: [], seeded: true } }); ok(!dB.waiting && dB.odds.C.settled === 'in' && dB.odds.B.settled === 'out', 'divisions, with the bracket: its field');
+ok(playoffOdds(split(season(), ['0']), { sims: 400 }).odds.A.settled === 'in', "one division is no division (ESPN lists one for a league that isn't split)");
+
+// ---------- power rankings in a week that's under way ----------
+const pr0 = { ...season({ currentWeek: 16 }), lineups: { week: 16, teams: { A: [spot('RB', 'ra', 21), spot('RB', 'rb', 0)], B: [], C: [], D: [] } } };
+pr0.settings = { ...pr0.settings, starterSlots: [{ slot: 'RB', count: 2, eligible: ['RB'] }], playoffs: { teams: 2, startWeek: 16, byes: 0, weeks: 2 } }; pr0.teams[0].roster = ['ra', 'rb', 'rc'];
+pr0.matchups.push({ week: 16, matchupId: 1, teamId: 'A', points: 21, starters: ['ra', 'rb'], starterPoints: [21, 0] });
+const tmOf = id => ({ ra: 'HOU', rb: 'MIN', rc: 'DET' }[id] || ''), pl = (a, b, o = 0) => ({ pos: 'RB', weekly: { 16: a, 17: b }, over: o }), prog = w => weekInProgress({ state: pr0, clock: C, week: w, teamOf: tmOf });
+const PR = powerRankings(pr0, { weeks: [16, 17], overWeek: null, players: { ra: pl(0, 15), rb: pl(9, 9), rc: pl(6, 6) } }, { clock: C, progress: prog }).rows.find(r => r.team.teamId === 'A');
+ok(near(PR.matrix[0].pts, 30) && PR.matrix[0].partial && near(PR.perWeek, (30 + 24) / 2), "points so far plus who's left, not 0 for a starter who has played", J(PR.matrix));
+const mon = powerRankings(pr0, { weeks: [17], overWeek: 16, players: { ra: pl(undefined, 15), rb: pl(undefined, 9, 8), rc: pl(undefined, 6, 5) } }, { clock: C, progress: prog }).rows.find(r => r.team.teamId === 'A');
+ok(near(mon.matrix[0].pts, 29) && mon.matrix[0].partial && !mon.matrix[0].actual, "Monday: the week isn't final while a starter has a game to play", J(mon.matrix));
+// a lineup, or a starter's points, not read: no number for that team's week, and nobody's average counts the week
+const prAt = teams => { const s = { ...pr0, lineups: teams && { week: 16, teams: { ...pr0.lineups.teams, ...teams } } }, R = powerRankings(s, { weeks: [16, 17], overWeek: null, players: { ra: pl(0, 15), rb: pl(9, 9), rc: pl(6, 6) } }, { clock: C, progress: w => weekInProgress({ state: s, clock: C, week: w, teamOf: tmOf }) }); return { ...R, at: id => R.rows.find(r => r.team.teamId === id) }; };
+const pB = prAt({ B: undefined }), pP = prAt({ A: [spot('RB', 'ra', null), spot('RB', 'rb', null)] }), pN = prAt(null), pS = prAt({ A: [spot('RB', 'rb', null)] });
+ok(pB.unread === 16 && J(pB.weeks) === '[17]' && pB.at('B').matrix[0].pts === null && near(pB.at('A').matrix[0].pts, 30) && near(pB.at('A').perWeek, 24), "another team's lineup isn't read: its number is left out, and the averages start next week", J(pB.at('A')));
+ok(pP.at('A').matrix[0].pts === null && near(pP.at('A').perWeek, 24) && pN.rows.every(r => r.matrix[0].pts === null) && J(pN.weeks) === '[17]' && prAt({}).unread === null && J(prAt({}).weeks) === '[16,17]', "a starter's points aren't read, or no lineups at all: the same");
+ok(pS.unread === null && near(pS.at('A').matrix[0].pts, 9 + 6), 'a lineup from the roster, nobody in it has played yet: nothing is missing', J(pS.at('A').matrix));
+
+// ---------- the projections' weeks ----------
+const rosF = { season: 2026, asofWeek: 15, stats: ['rush_yd'], byes: { HOU: [], MIN: [] }, lastGame: {}, players: { x: { pos: 'RB', team: 'HOU', avail: 1, pg: [100], games: [16, 17] }, y: { pos: 'RB', team: 'MIN', avail: 1, pg: [50], games: [16, 17] } } };
+const wk = (st16, d) => gameClock([g(16, st16, '2026-12-27', 'HOU', 'MIN'), g(17, 'pre_game', '2027-01-03', 'HOU', 'MIN')], new Date(d)), proj = clock => buildProjections({ ros: rosF, settings: DEFAULT_SETTINGS, clock });
+ok(J(proj(null).weeks) === '[16,17]' && J(proj(wk('pre_game', '2026-12-27T15:00Z')).weeks) === '[16,17]' && J(proj(wk('complete', '2026-12-29T07:00Z')).weeks) === '[17]' && proj(wk('complete', '2026-12-29T07:00Z')).overWeek === 16, "a week that's over is behind us even if the file still has it");
+ok(J(buildProjections({ ros: null, settings: DEFAULT_SETTINGS, state: { season: 2026, currentWeek: 2, matchups: [], teams: [], players: {} } }).weeks.slice(0, 2)) === '[2,3]', 'no projections in Week 2: the season goes on from Week 2, not Week 3');
+
+// ---------- waivers ----------
+const wst = { season: 2026, currentWeek: 16, lineups: { week: 16, teams: { 1: [spot('QB', 'mq', 12), spot('RB', 'mr', 0)] } }, players: {}, teams: [{ teamId: '1', roster: ['mq', 'mr'], ir: [], faabRemaining: 50, faabBudget: 100 }], settings: { starterSlots: [{ slot: 'QB', count: 1, eligible: ['QB'] }, { slot: 'RB', count: 1, eligible: ['RB'] }], waivers: { type: 'faab' } } };
+const wp = { mq: ['QB', 'HOU', 0, 10], mr: ['RB', 'MIN', 8, 8], fq: ['QB', 'DET', 19, 9], fr: ['RB', 'IND', 20, 14], fk: ['K', 'DET', 9, 9] }, wt = { rows: Object.entries(wp).map(([id, x]) => ({ id, pos: x[0] })), proj: { nextWeek: 16, weeks: [16, 17], players: Object.fromEntries(Object.entries(wp).map(([id, x]) => [id, { pos: x[0], weekly: { 16: x[2], 17: x[3] } }])) } };
+const wprog = w => weekInProgress({ state: wst, clock: C, week: w, teamOf: id => wp[id][1] }), wb = waiverBoards({ state: wst, table: wt, usage: null, teamId: '1', progress: wprog });
+ok(J(wb.streamers.QB.map(x => x.r.id)) === '["fq"]' && !('K' in wb.streamers) && !('DST' in wb.streamers), 'streamers: only positions the league starts');
+ok(J(wb.bids.map(b => [b.r.id, b.gain, b.perWeek])) === '[["fr",6,6]]', "your QB has played, so another QB adds nothing this week; a back who has played counts from next week, over that week alone", J(wb.bids.map(b => [b.r.id, b.gain, b.perWeek])));
+ok(near(rosLineupPoints(['mq', 'mr'], wt.proj, wst.settings.starterSlots, wprog(16).of('1')).byWeek[16], 20), 'your week: 12 scored plus 8 to come');
+
+// ---------- a trade in a week that's under way ----------
+const li = now => lineupImpact({ team: { roster: ['mq', 'mr'], ir: [] }, give: ['mr'], get: ['fr'], table: wt, settings: wst.settings, now }), i0 = li(null), i1 = li(wprog(16).of('1'));
+ok(near(i0.before, 0 + 8 + 10 + 8) && near(i1.before, 12 + 8 + 10 + 8), 'your lineup now: the 12 your QB has scored counts', J([i0, i1]));
+ok(near(i1.after, 12 + 0 + 10 + 14) && near(i0.after, 0 + 20 + 10 + 14), "after it: a back whose game is over can't score for you this week", J([i0, i1]));
+
+// ---------- this week's lineup hasn't been read (Gemini, Dec 22): bids and trade totals start with the next week ----------
+const bst = l => ({ ...wst, lineups: l }), bprog = s => w => weekInProgress({ state: s, clock: C, week: w, teamOf: id => wp[id][1] }), bids = (s, t = wt) => { const b = waiverBoards({ state: s, table: t, usage: null, teamId: '1', progress: bprog(s) }); return [b.weeks, b.bids.map(x => [x.r.id, x.gain, x.perWeek])]; };
+const last = { ...wt, proj: { ...wt.proj, weeks: [16] } }, week15 = { week: 15, teams: wst.lineups.teams };
+ok(J(bids(bst(undefined))) === '[[17],[["fr",6,6]]]' && J(bids(bst(week15))) === '[[17],[["fr",6,6]]]', 'no lineups, or last week\'s: only the weeks after this one count (another QB looked like +19 here)', J(bids(bst(undefined))));
+ok(J(bids(bst(undefined), last)) === '[[],[]]' && bids(wst, last)[0].length === 1, "in the league's last week that leaves nothing to bid on");
+const i2 = li(bprog(bst(undefined))(16).of('1')), i3 = li(bprog(bst({ week: 16, teams: { 1: [spot('QB', 'mq', null), spot('RB', 'mr', null)] } }))(16).of('1'));
+ok(near(i2.before, 10 + 8) && near(i2.after, 10 + 14) && i2.unread === 0, 'a trade: the same', J(i2));
+ok(i3.unread === 1 && near(i3.before, 0 + 8 + 10 + 8) && near(i3.change, i1.change) && i1.unread === 0, "the lineup is known, your QB's points aren't: the change is right, and the totals say one is missing", J(i3));
+
+// ---------- the Stats page's playoff weeks ----------
+const pack = p => { globalThis.localStorage = { getItem: () => null }; return leaguePack({ leagueId: '1', teams: [{ teamId: '1', name: 'A', roster: [], ir: [] }], players: {}, settings: { scoring: {}, starterSlots: [], playoffs: p } }, null).playoffType; };
+ok(J([{ teams: 6, weeks: 3 }, { teams: 6 }, { teams: 6, weeks: 4 }, { teams: 6, weeks: 6 }, { teams: 4, weeks: 4 }, { teams: 4, weeks: 3 }, { teams: 2, weeks: 2 }].map(pack)) === '[0,0,1,2,2,1,2]', 'one-week rounds, a two-week final, two-week rounds');
+
+// ---------- old and missing data ----------
+const t0 = Date.parse('2026-12-26T18:00Z'), ago = h => new Date(t0 - h * 36e5).toISOString(), files = (h = 8) => ({ ros: { season: 2026, updated: ago(h) }, sleeper: { built: ago(h) }, week: { built: ago(h).slice(0, 16) + 'Z' }, kdst: { updated: ago(h) }, depth: { updatedAt: ago(h) }, values: { updated: ago(h) } }), ALLK = ['ros', 'sleeper', 'week', 'kdst', 'depth', 'values', 'clock'];
+const pj = { inSeason: true, weeks: [16, 17], sleeperWeek: true }, s1 = { season: 2026, currentWeek: 16, settings: { starterSlots: slots } }, say = (f, p = pj, s = s1, c = C) => noteLines(dataStatus({ files: f, proj: p, state: s, clock: c, now: t0 }), ALLK);
+ok(say(files()).length === 0 && say(files(OLD_FILE_MS / 36e5 - 1)).length === 0, "this morning's files: nothing to say");
+ok(say(files(170)).length === 1 && /haven't been updated since Sat, Dec 19/.test(say(files(170))[0]) && !/kicker/.test(say(files(170))[0]), 'a week old: one line with the date (K and D/ST left out where the league starts none)', say(files(170)).join(' | '));
+ok(/didn't load/.test(say({ ...files(), ros: null })[0]) && /didn't load/.test(say({ ...files(), sleeper: null })[0]), 'a file that is missing');
+ok(/no projections for this season yet/i.test(say({ ...files(), ros: { season: 2025, updated: ago(9000) } }, { inSeason: false, weeks: [2, 3] }, { ...s1, currentWeek: 2 })[0]), "Weeks 1 to 3: last season's file isn't this season's");
+ok(say(files(5000), { inSeason: true, weeks: [] }).every(x => /market values/.test(x)), 'after the season, only the market values still have to be fresh', say(files(5000), { inSeason: true, weeks: [] }).join(' | '));
+ok(/schedule didn't load/.test(say(files(), pj, s1, FC)[0]), "no schedule: the page says it can't tell who has kicked off");
+const sv = (h, x = {}) => ({ stale: h >= 6, state: { platform: 'sleeper', currentWeek: 16, syncedAt: ago(h), lineups: {}, ...x } });
+ok(!isOld(sv(0.1), C, t0) && isOld(sv(0.5), C, t0) && !isOld(sv(0.5), gameClock(rows.slice(0, 2), sat), t0) && isOld(sv(7), null, t0) && isOld(sv(0.1, { lineups: undefined }), null, t0), 'read the league again: after 6 hours, 10 minutes into game day, or saved without lineups');
+
+// ---------- a sync with weeks missing ----------
+{
+  const body = F.sleeperBodies(), index = makeIndex(F.playersJson()), stub = F.stubFetchJson(body), bad = new Set([5, 6]);
+  const flaky = async p => { const w = +(p.match(/matchups\/(\d+)$/) || [])[1]; if (bad.has(w)) throw new Error('HTTP 500'); return stub(p); };
+  const full = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: stub, index }), alone = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: flaky, index }), kept = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: flaky, index, prev: full.state });
+  ok(J(alone.state.missingWeeks) === '[5,6]' && alone.warnings.some(w => /week\(s\) 5, 6/.test(w)), 'weeks Sleeper never sent are listed');
+  ok(!kept.state.missingWeeks && kept.state.matchups.length === full.state.matchups.length && kept.warnings.some(w => /last sync/.test(w)), "weeks it sent last time stay");
+  let calls = 0; const once = async p => { if (/matchups\/5$/.test(p) && !calls++) throw new Error('HTTP 500'); return stub(p); }; ok(!(await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: once, index })).state.missingWeeks && calls === 2, 'a week that fails once is asked for again');
+  ok(full.state.lineups.week === 14 && full.state.lineups.teams['1'].length === 10 && full.state.lineups.teams['1'].every(x => x.slot && (x.playerId === null || full.state.players[x.playerId])), 'lineups spot by spot, empty spots kept', J(full.state.lineups.teams['1']));
+}
+// ---------- a tab reading the saved league again while you sync another ----------
+{
+  const body = F.sleeperBodies(), index = makeIndex(F.playersJson()), stub = F.stubFetchJson(body), store = {}, asked = [], schema = JSON.parse(fs.readFileSync(new URL('../../assets/js/state/schema.json', import.meta.url), 'utf8'));
+  globalThis.localStorage = { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = String(v); }, removeItem: k => { delete store[k]; } };
+  globalThis.fetch = async u => { const p = String(u); if (/schema\.json/.test(p)) return { ok: true, status: 200, json: async () => schema }; asked.push(p); try { const b = await stub(p.replace('https://api.sleeper.app/v1', '').replace(/\?t=\d+$/, '')); return { ok: true, status: 200, json: async () => b }; } catch { return { ok: false, status: 404, json: async () => null }; } };
+  const first = await readLeague({ platform: 'sleeper', leagueId: F.SLEEPER_LEAGUE, index }), other = { ...first.state, leagueId: '777' };
+  ok(first.check.ok && load().state.leagueId === F.SLEEPER_LEAGUE, 'the League tab saves what it reads', first.check.errors.slice(0, 2).join('; '));
+  ok(J(asked.filter(u => /\?t=\d+$/.test(u)).map(u => u.replace(/^.*\/league\/\w+\/|\?t=\d+$/g, '')).sort()) === '["matchups/14","rosters"]', "rosters and this week's scores are asked for fresh, the rest from Sleeper's saved copies", asked.filter(u => /\?t=/.test(u)).join(' '));
+  save(other); await readLeague({ platform: 'sleeper', leagueId: F.SLEEPER_LEAGUE, index, auto: true }); ok(load().state.leagueId === '777', "a tab's own re-read doesn't replace the league you've just synced");
+  save({ ...first.state, syncedAt: '2026-01-01T00:00:00Z' }); await readLeague({ platform: 'sleeper', leagueId: F.SLEEPER_LEAGUE, index, auto: true }); ok(load().state.leagueId === F.SLEEPER_LEAGUE && load().state.syncedAt !== '2026-01-01T00:00:00Z', 'it does refresh the same league');
+}
+// ---------- ESPN's two-week rounds ----------
+{
+  const raw = F.espnRaw(), sch = raw.settings.scheduleSettings; raw.scoringPeriodId = 16; sch.matchupPeriods = { ...Object.fromEntries(Array.from({ length: 14 }, (_, i) => [i + 1, [i + 1]])), 15: [15, 16], 16: [17, 18] };
+  raw.schedule = raw.schedule.filter(x => x.matchupPeriodId < 15).concat([{ id: 900, matchupPeriodId: 15, home: { teamId: 1, totalPoints: 150, pointsByScoringPeriod: { 15: 100, 16: 50 } }, away: { teamId: 2, totalPoints: 170, pointsByScoringPeriod: { 15: 90, 16: 80 } } }]); raw.teams.forEach((t, i) => { t.playoffSeed = i + 1; });
+  const s = espnToState(raw, { index: makeIndex(F.playersJson()) }).state, r = w => s.matchups.filter(x => x.week === w).map(x => x.points);
+  ok(J(r(15)) === '[100,90]' && J(r(16)) === '[50,80]' && s.settings.playoffs.weeks === 4 && fantasyWeeks(s.settings).end === 18, "each week of a two-week round has its own points, and the season runs to its real end", J([r(15), r(16), s.settings.playoffs]));
+  ok(J(s.bracket) === J({ teams: ['1', '2', '3', '4'], byes: [], seeded: true }) && s.lineups.week === 16, "ESPN's own seeds");
+}
+
+for (const f of fails) console.log('FAIL', f); console.log(`\n${pass} passed, ${fails.length} failed`); process.exitCode = fails.length ? 1 : 0;

@@ -1,17 +1,14 @@
 // League tab: sync a league (Sleeper or ESPN) into LeagueState and show what came through; below it, the standings,
 // playoff odds and the Weekly / ROS views (leagueDash.js).
-import { h, ACC } from './dom.js?v=87b39916';
-import { validate, unresolvedIds, save, load, clear } from '../state/leagueState.js?v=8a835a73';
-import { syncSleeper } from '../adapters/sleeper.js?v=631f638c';
-import { syncEspn } from '../adapters/espn.js?v=02822161';
-import { loadIndex } from '../adapters/players.js?v=4a849f44';
-import { ESPN_WORKER_URL, PLAYERS_URL } from '../config.js?v=f614a494';
-import { renderDash } from './leagueDash.js?v=0ccb6138';
+import { h, ACC } from './dom.js?v=94568ffe';
+import { load, clear } from '../state/leagueState.js?v=f081ea1d';
+import { readLeague, isOld } from '../sync.js?v=1b8586cf';
+import { playersIndex as loadPlayers, schedule } from '../model.js?v=b6b2d457';
+import { timeText } from '../engines/freshness.js?v=3667a64f';
+import { renderDash } from './leagueDash.js?v=b8133b32';
 
-let schemaP = null, indexP = null;
-const schema = () => (schemaP ||= fetch('./assets/js/state/schema.json').then(r => { if (!r.ok) throw new Error(`schema.json: HTTP ${r.status}`); return r.json(); }).catch(e => { schemaP = null; throw e; }));
 // a failed load isn't kept, so the next Sync tries again
-const playersIndex = () => (indexP ||= loadIndex(PLAYERS_URL).catch(e => { indexP = null; throw new Error(`Couldn't load the player list (${e.message}). Try again in a moment.`); }));
+const playersIndex = () => loadPlayers().catch(e => { throw new Error(`Couldn't load the player list (${e.message}). Try again in a moment.`); });
 // The NFL season a date belongs to: Jan-Feb still count as last year's season (the playoffs end in February).
 const seasonNow = (d = new Date()) => (d.getMonth() < 2 ? d.getFullYear() - 1 : d.getFullYear());
 
@@ -20,19 +17,12 @@ function setPill(state) {
   if (pill) pill.textContent = state ? `${state.platform === 'espn' ? 'ESPN' : 'Sleeper'} · ${state.settings.numTeams} teams · ${state.mode}` : 'No league synced';
 }
 
-/** Runs the checks every synced state must pass before it is saved. */
-export async function checkState(state) {
-  const errors = validate(state, await schema());
-  const missing = unresolvedIds(state);
-  return { errors, missing, ok: errors.length === 0 && missing.length === 0 };
-}
-
 function summary(state, warnings, check) {
   const kept = state.teams.reduce((n, t) => n + t.roster.length + t.ir.length, 0);
   const rows = [
     ['Platform', state.platform === 'espn' ? 'ESPN' : 'Sleeper'],
     ['League ID', state.leagueId],
-    ['Season / week', `${state.season} · week ${state.currentWeek}`],
+    ['Season / week', `${state.season} · ${state.currentWeek > 18 ? 'season over' : state.currentWeek < 1 ? 'not started' : `week ${state.currentWeek}`}`],
     ['Type', `${state.mode}, ${state.draftType} draft`],
     ['Teams', String(state.teams.length)],
     ['Rostered players', String(kept)],
@@ -43,7 +33,7 @@ function summary(state, warnings, check) {
   ];
   const box = h('div', { class: 'mt-6 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4' },
     h('h3', { class: 'font-semibold mb-2' }, check.ok ? 'League synced' : 'League synced with problems'),
-    h('dl', { class: 'grid grid-cols-2 gap-x-4 gap-y-1 text-sm' }, rows.flatMap(([k, v]) => [h('dt', { class: 'text-slate-500 dark:text-slate-400' }, k), h('dd', {}, v)])));
+    h('dl', { class: 'grid grid-cols-2 gap-x-4 gap-y-1 text-sm' }, rows.flatMap(([k, v]) => [h('dt', { class: 'text-slate-500 dark:text-slate-400' }, k), h('dd', { style: 'overflow-wrap:anywhere' }, v)])));   // an 18-digit league ID ran past the box on a phone
   if (check.errors.length) box.append(h('p', { class: 'mt-3 text-sm text-red-600' }, `Schema check failed: ${check.errors.slice(0, 5).join('; ')}`));
   if (check.missing.length) box.append(h('p', { class: 'mt-3 text-sm text-red-600' }, `${check.missing.length} player id(s) not found, first: ${check.missing[0].id} (${check.missing[0].where})`));
   if (warnings && warnings.length) box.append(h('ul', { class: 'mt-3 text-xs text-amber-700 dark:text-amber-400 list-disc pl-5' }, warnings.map(w => h('li', {}, w))));
@@ -75,23 +65,19 @@ export function render(el, { fresh = false } = {}) {
 
   async function doSync() {
     status.textContent = 'Syncing…'; status.className = 'mt-3 text-sm';
-    out.replaceChildren();
     const creds = platform.value === 'espn' && priv.checked ? { espn_s2: s2.value.trim(), swid: swid.value.trim() } : null;
     s2.value = ''; swid.value = '';   // gone from the page as soon as they're read
     try {
       const index = await playersIndex();
-      const { state, warnings } = platform.value === 'espn'
-        ? await syncEspn(leagueId.value, parseInt(season.value, 10), { index, creds, workerUrl: ESPN_WORKER_URL })
-        : await syncSleeper(leagueId.value, { index });
-      const check = await checkState(state);
-      if (check.errors.length === 0) save(state);
+      const { state, warnings, check } = await readLeague({ platform: platform.value, leagueId: leagueId.value, season: parseInt(season.value, 10), creds, index });
       setPill(state);
       status.textContent = check.ok ? '' : 'Synced, but some checks failed (below).';
-      out.append(summary(state, warnings, check));
+      out.replaceChildren(summary(state, warnings, check));
       el.querySelector('#league-dash')?.remove();
       if (check.errors.length === 0) renderDash(el);
     } catch (e) {
-      status.textContent = e.message || String(e); status.className = 'mt-3 text-sm text-red-600';
+      const was = load()?.state;   // nothing is saved from a failed sync, so the league already here stays on the page: say how old it is
+      status.textContent = `${e.message || String(e)}${was ? ` Showing the league saved ${timeText(was.syncedAt)}.` : ''}`; status.className = 'mt-3 text-sm text-red-600';
     }
   }
 
@@ -112,10 +98,11 @@ export function render(el, { fresh = false } = {}) {
     leagueId.value = stored.state.leagueId;
     season.value = String(stored.state.season);
     renderDash(el);
-    // a stale Sleeper league re-syncs by itself; ESPN may need cookies, so it asks
-    if (stored.stale) {
+    // an old Sleeper league (over 6 hours, or a game has kicked off since) re-syncs by itself; ESPN may need cookies, so it asks
+    schedule(stored.state.season).then(clock => {
+      if (!el.isConnected || !isOld(stored, clock) || leagueId.value !== stored.state.leagueId) return;   // or you've started typing another league
       if (stored.state.platform === 'sleeper') doSync();
-      else status.textContent = 'This league was last synced over 6 hours ago. Sync again to refresh it.';
-    }
+      else status.textContent = `This league was last synced ${timeText(stored.state.syncedAt)}. Sync again to refresh it.`;
+    });
   }
 }

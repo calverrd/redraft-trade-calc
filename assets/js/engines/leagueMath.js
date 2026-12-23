@@ -1,8 +1,9 @@
 // League page math (CLAUDE.md §4 #league): standings, all-play, Monte Carlo playoff odds, remaining strength of
 // schedule, power rankings and the playoff-weeks matrix. A week counts as played once the league's current week is
 // past it (the current week's games may still be going).
-import { fantasyWeeks } from './vorp.js?v=fe969df6';
-import { optimalLineup } from './lineup.js?v=ccfdee7c';
+import { fantasyWeeks } from './vorp.js?v=a2667327';
+import { teamWeek } from './lineup.js?v=077bebec';
+import { easternDay } from './gameClock.js?v=a6614dfd';
 
 export const playedRows = state => {
   const { regEnd } = fantasyWeeks(state.settings);
@@ -37,10 +38,18 @@ export function allPlay(state) {
   return out;
 }
 
+/** Weekly results a team gets (2 in leagues that also play the median) and the weeks the platform's records already count: they can move on
+ *  before its week number does, on Tuesdays. */
+export function recorded(state) {
+  const all = state.teams.map(t => t.record.wins + t.record.losses + t.record.ties).sort((a, b) => a - b), games = all[Math.floor(all.length / 2)] || 0;   // the middle team: a commissioner can add a win to one
+  const past = Math.max(0, state.currentWeek - 1), per = state.settings.median ? 2 : past > 1 ? Math.max(1, Math.round(games / past)) : 1;
+  return { per, weeks: past > 1 || state.settings.median ? Math.floor(games / per) : past };
+}
+
 /** Remaining regular-season pairings: {week: [[teamA, teamB], ...]}. */
 export function remainingSchedule(state) {
-  const { regEnd } = fantasyWeeks(state.settings), out = {};
-  const rows = state.matchups.filter(m => m.week >= state.currentWeek && m.week <= regEnd);
+  const { regEnd } = fantasyWeeks(state.settings), out = {}, from = Math.max(state.currentWeek, recorded(state).weeks + 1);
+  const rows = state.matchups.filter(m => m.week >= from && m.week <= regEnd);
   for (const [w, list] of Object.entries(groupBy(rows, m => m.week))) {
     const pairs = [];
     for (const [, g] of Object.entries(groupBy(list, m => m.matchupId))) if (g.length === 2) pairs.push([g[0].teamId, g[1].teamId]);
@@ -86,63 +95,112 @@ export function remainingSos(state) {
 // 10,000 simulated seasons: the playoff odds move by under half a point between runs at that size.
 export const SIMS = 10000;
 
+/** Is a finish in the top `spots` already certain ('in') or out of reach ('out')? Each team can still win or lose every result it has left, and
+ *  points for can break a tie either way. A little cautious: a schedule can settle it sooner. */
+export function certain(teams, wins, left, spots) {
+  return Object.fromEntries(teams.map(id => {
+    const others = teams.filter(t => t !== id), reach = others.filter(t => wins[t] + left >= wins[id]).length, ahead = others.filter(t => wins[t] > wins[id] + left).length;
+    return [id, reach < spots ? 'in' : ahead >= spots ? 'out' : null];
+  }));
+}
+
+/** Is the league split into divisions? (ESPN lists one division for a league that isn't.) */
+export const splitLeague = settings => (settings.divisions || []).length > 1;
+
 /** Monte Carlo playoff odds over the remaining regular season. Seeds by wins, then points for (Sleeper's tiebreak;
  *  ESPN leagues can set others). Division winners aren't given automatic spots. Seeded, so a page shows the same odds
- *  on every load. */
-export function playoffOdds(state, { sims = SIMS, seed = 20261219 } = {}) {
-  const P = state.settings.playoffs, teams = state.teams.map(t => t.teamId);
+ *  on every load. Once the regular season is over: the platform's own playoff field (state.bracket), else the final table.
+ *  (Dec 22) settled: 'in' / 'out' when nothing left can change it, so the page never says 100% or 0% before that. A week whose games are all
+ *  over (clock) counts its real scores, not simulated ones, even before the platform moves on. Leagues where every team also plays the week's
+ *  median (settings.median) get that second result in the simulation too.
+ *  (Gemini, Dec 22) A league split into divisions: nobody is settled before the bracket is set, and once the games are over there are no odds until
+ *  then (waiting: true). Sleeper and ESPN put division winners in first, and leagues have rules of their own: in six real seasons, "by record" and
+ *  "division winners first" named the same teams every time, and 12 of the 120 teams were in or out against both (docs/reports/season-moments.md). */
+export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null } = {}) {
+  const P = state.settings.playoffs, teams = state.teams.map(t => t.teamId), { regEnd } = fantasyWeeks(state.settings);
   const sched = remainingSchedule(state), sc = teamScoring(state);
   const weeks = Object.keys(sched);
   // status: 'final' once the regular season is over; 'preseason' before Week 1; 'no_schedule' mid-season with no
   // remaining pairings to simulate (odds not shown); else 'simulated'
-  const final = state.currentWeek > fantasyWeeks(state.settings).regEnd;
+  const final = state.currentWeek > regEnd || (regEnd > 0 && recorded(state).weeks >= regEnd);
   const status = final ? 'final' : weeks.length ? 'simulated' : state.currentWeek === 0 ? 'preseason' : 'no_schedule';
-  if (status === 'preseason' || status === 'no_schedule')
-    return { odds: Object.fromEntries(teams.map(id => [id, { playoff: null, bye: null, avgSeed: null }])), weeksLeft: 0, sims: 0, final: false, status };
+  const none = more => ({ odds: Object.fromEntries(teams.map(id => [id, { playoff: null, bye: null, avgSeed: null }])), weeksLeft: 0, sims: 0, final: false, status, ...more });
+  if (status === 'preseason' || status === 'no_schedule') return none();
+  const split = splitLeague(state.settings);
   const base = Object.fromEntries(state.teams.map(t => [t.teamId, { w: t.record.wins + t.record.ties / 2, pf: t.pf }]));
-  const out = Object.fromEntries(teams.map(id => [id, { playoff: 0, bye: 0, seedSum: 0 }]));
-  const n = final ? 1 : sims;   // regular season over: one "simulation" (no games) is the final table
+  const rank = cur => [...teams].sort((x, y) => cur[y].w - cur[x].w || cur[y].pf - cur[x].pf || String(x).localeCompare(String(y)));
+  if (final) {
+    if (split && !state.bracket?.teams?.length) return none({ final, waiting: true });
+    const table = rank(base), B = state.bracket, field = B?.teams?.length ? B.teams : table.slice(0, P.teams), known = !B?.teams?.length || B.seeded;
+    const odds = Object.fromEntries(teams.map(id => { const i = field.indexOf(id), inn = i >= 0, bye = inn && (B?.byes ? B.byes.includes(id) : i < P.byes); return [id, { playoff: +inn, bye: +bye, avgSeed: !inn ? table.indexOf(id) + 1 : known ? i + 1 : null, settled: inn ? 'in' : 'out', settledBye: bye ? 'in' : 'out' }]; }));
+    return { odds, weeksLeft: 0, sims: 1, final, status };
+  }
+  // weeks whose games are all over, read from the platform since: their real scores
+  const pts = {}; for (const m of state.matchups) if (sched[m.week]) (pts[m.week] ||= {})[m.teamId] = m.points;
+  const real = new Set(weeks.filter(w => clock?.weekOver(w) && easternDay(new Date(state.syncedAt)) > clock.lastDate(w)));
+  const half = Math.floor(teams.length / 2), median = !!state.settings.median;
+  const play = (cur, w, score) => {   // one week's games, and the week's median where the league plays it
+    const got = [];
+    for (const [a, b] of sched[w]) {
+      const [pa, pb] = score(a, b); got.push([a, pa], [b, pb]);
+      cur[a].pf += pa; cur[b].pf += pb;
+      const d = pa > pb ? 1 : pa < pb ? 0 : 0.5; cur[a].w += d; cur[b].w += 1 - d;   // a real score can be a tie: half a win each
+    }
+    if (median) got.sort((x, y) => y[1] - x[1]).slice(0, half).forEach(([id]) => { cur[id].w++; });
+  };
+  for (const w of real) play(base, w, (a, b) => [pts[w][a], pts[w][b]]);
+  if (split && real.size === weeks.length) return none({ waiting: true });
+  const left = weeks.filter(w => !real.has(w)), out = Object.fromEntries(teams.map(id => [id, { playoff: 0, bye: 0, seedSum: 0 }]));
+  const n = left.length ? sims : 1;   // nothing left to play: one "simulation" (no games) is the final table
   const rnd = mulberry32(seed);
   for (let s = 0; s < n; s++) {
     const cur = Object.fromEntries(teams.map(id => [id, { w: base[id].w, pf: base[id].pf }]));
     // each simulated season first draws how good every team really is, then plays its games
-    const mu = final ? null : Object.fromEntries(teams.map(id => [id, sc[id].mean + sc[id].meanSd * gauss(rnd)]));
-    for (const w of weeks) for (const [a, b] of sched[w]) {
-      const pa = mu[a] + sc[a].sd * gauss(rnd), pb = mu[b] + sc[b].sd * gauss(rnd);
-      cur[a].pf += pa; cur[b].pf += pb;
-      if (pa > pb) cur[a].w++; else cur[b].w++;
-    }
-    const order = [...teams].sort((x, y) => cur[y].w - cur[x].w || cur[y].pf - cur[x].pf || String(x).localeCompare(String(y)));
-    order.forEach((id, i) => {
+    const mu = Object.fromEntries(teams.map(id => [id, sc[id].mean + sc[id].meanSd * gauss(rnd)]));
+    for (const w of left) play(cur, w, (a, b) => [mu[a] + sc[a].sd * gauss(rnd), mu[b] + sc[b].sd * gauss(rnd)]);
+    rank(cur).forEach((id, i) => {
       if (i < P.teams) out[id].playoff++;
       if (i < P.byes) out[id].bye++;
       out[id].seedSum += i + 1;
     });
   }
-  for (const o of Object.values(out)) { o.playoff /= n; o.bye /= n; o.avgSeed = o.seedSum / n; delete o.seedSum; }
-  return { odds: out, weeksLeft: weeks.length, sims: n, final, status };
+  const wins = Object.fromEntries(teams.map(id => [id, base[id].w])), more = left.length * (median ? 2 : 1), table = rank(base);
+  const sure = spots => (split ? {} : left.length ? certain(teams, wins, more, spots) : Object.fromEntries(table.map((id, i) => [id, i < spots ? 'in' : 'out'])));
+  const inn = sure(P.teams), bye = sure(P.byes);
+  for (const [id, o] of Object.entries(out)) { o.playoff /= n; o.bye /= n; o.avgSeed = o.seedSum / n; delete o.seedSum; o.settled = inn[id]; o.settledBye = P.byes ? bye[id] : 'out'; }
+  return { odds: out, weeksLeft: left.length, sims: n, final, status, started: left.filter(w => clock?.anyStarted(Number(w))).map(Number) };
 }
 
 /** Power rankings: each roster's best-lineup projection per remaining fantasy week, with the week-by-week matrix for
- *  the playoff weeks (actual points for weeks already played). */
-export function powerRankings(state, proj) {
+ *  the playoff weeks (actual points for weeks already played). progress(week): engines/gameClock.js weekInProgress for that week, or null; in a
+ *  week that's under way a team counts what its starters have scored plus the best of who's still to play (Dec 22: Monday's partial scores
+ *  used to stand as final ones, and players who had played counted 0). A team whose lineup, or a starter's points, haven't been read has no number for
+ *  that week, and then no team's average counts it, so they all cover the same weeks (weeks; unread: the week left out, or null). */
+export function powerRankings(state, proj, { clock = null, progress = () => null } = {}) {
   const fw = fantasyWeeks(state.settings);
   const playoffWeeks = [];
   for (let w = fw.playoffStart; w <= fw.end; w++) playoffWeeks.push(w);
+  const live = Object.fromEntries([proj.overWeek, ...proj.weeks.slice(0, 1)].filter(w => w != null).map(w => [w, progress(w)]));
+  const over = w => w < state.currentWeek || !!(clock?.weekOver(w) && easternDay(new Date(state.syncedAt)) > clock.lastDate(w));
+  // can team id's week in progress be counted? Its lineup was read, and the points of everyone in it who has started
+  const can = (w, id) => !!live[w].of(id).spots?.every(s => !s.playerId || s.points != null || !live[w].started(s.playerId));
+  const unread = Object.keys(live).map(Number).find(w => live[w] && !over(w) && !state.teams.every(t => can(w, t.teamId))) ?? null, counted = proj.weeks.filter(w => w !== unread);
   const rows = state.teams.map(t => {
     const ids = [...t.roster, ...t.ir];
-    const week = w => optimalLineup(ids, id => { const p = proj.players[id]; return p ? { pos: p.pos, value: p.weekly[w] || 0 } : null; }, state.settings.starterSlots).total;
-    const ahead = proj.weeks.map(week);
+    const week = w => teamWeek(ids, id => { const p = proj.players[id]; return p ? { pos: p.pos, value: (w === proj.overWeek ? p.over : p.weekly[w]) || 0 } : null; }, state.settings.starterSlots, live[w]?.of(t.teamId) || null).total;
+    const ahead = counted.map(week);
     const matrix = playoffWeeks.map(w => {
-      const played = state.matchups.find(m => m.teamId === t.teamId && m.week === w && (w < state.currentWeek || (w === proj.overWeek && m.points > 0)));
-      if (played) return { week: w, pts: played.points, actual: true };
-      return { week: w, pts: proj.weeks.includes(w) ? week(w) : null, actual: false };
+      const game = state.matchups.find(m => m.teamId === t.teamId && m.week === w);
+      if (w === unread && !can(w, t.teamId)) return { week: w, pts: null, actual: false, partial: false };
+      if (over(w) || (w === proj.overWeek && !live[w])) return { week: w, pts: game && (over(w) || game.points > 0) ? game.points : null, actual: !!game && over(w), partial: !!game && !over(w) };
+      if (w === proj.overWeek) return { week: w, pts: game ? week(w) : null, actual: false, partial: !!game };
+      return { week: w, pts: proj.weeks.includes(w) ? week(w) : null, actual: false, partial: !!live[w]?.known };
     });
     return { team: t, perWeek: ahead.length ? mean(ahead) : 0, matrix };
   });
   rows.sort((a, b) => b.perWeek - a.perWeek || a.team.name.localeCompare(b.team.name));
   rows.forEach((r, i) => { r.rank = i + 1; });
-  return { rows, playoffWeeks };
+  return { rows, playoffWeeks, weeks: counted, unread };
 }
 
 // ---------- small helpers ----------

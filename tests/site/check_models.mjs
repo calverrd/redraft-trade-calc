@@ -5,11 +5,13 @@
 //   2. Schedule Edge: seEdges equals the fitted model for every offense, position and week (fixtures/sched_edge_v2.json); without last season's file it's off;
 //   3. next week's points: engines/vorp.js (Cheat Sheet, lineups, Waivers, trade values) equals Proj on the Stats page, in PPR, half PPR, TE premium and a
 //      6-point league; a file with no "m" falls back to the old blend on both;
-//   4. kickers and defenses: the page's projection equals scripts/proj/kdst_log.py's, which data/kdst.json is made with, for every team-game left.
+//   4. kickers and defenses: the page's projection equals scripts/proj/kdst_log.py's, which data/kdst.json is made with, for every team-game left;
+//   5. and engines/kdst.js's, in the league's own scoring (My League, Cheat Sheet, Waivers, trade values), in five scorings.
 // Break tests that must fail: another weight, another mix rule.
 import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import { execFileSync } from 'node:child_process';
 import { RF3_W, RF3_THIN, ROLE_W, ROLE_W2, roleForecast } from '../../assets/js/engines/mispricing.js';
 import { buildProjections, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
+import { uncounted, kdstProjector, leagueKdst, kdstKeys, needsOwnScoring, kdstScoringText, K_STD, DEF_STD } from '../../assets/js/engines/kdst.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..'), rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
 let pass = 0; const fails = [];
@@ -95,6 +97,41 @@ const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(
     const rows = Object.entries(page).map(([k, v]) => { const [w, t] = k.split('|'); return [k, v, (K[w] || {})[t]]; }), bad = rows.filter(([, v, s]) => !s || !v || Math.abs(v[0] - s[0]) > 0.00501 || Math.abs(v[1] - s[1]) > 0.00501);
     ok(rows.length >= 24 && !bad.length, `kickers and defenses: page = script for all ${rows.length} team-games left`, JSON.stringify(bad.slice(0, 3)));
   }
+}
+
+// ---------- 5. kickers and defenses in the league's own scoring: engines/kdst.js = page ----------
+{
+  const season = J('STATS.index.current'), stats = rd(`data/stats/${season}.json`), lines = rd('data/lines.json'), left = [...new Set(lines.g.filter(g => g[6] == null).map(g => g[0]))].sort((a, b) => a - b);
+  ok(JSON.stringify(J('K_STD_SC')) === JSON.stringify(K_STD) && JSON.stringify(J('DEF_STD_SC')) === JSON.stringify(DEF_STD), 'the same standard scoring in stats.html and engines/kdst.js');
+  const allow = { sack: 1, int: 2, fum_rec: 2, ff: 1, safe: 2, blk_kick: 2, def_td: 6, def_st_td: 6, def_st_ff: 1, def_st_fum_rec: 1, pts_allow_0: 10, pts_allow_1_6: 9, pts_allow_7_13: 8, pts_allow_14_20: 6, pts_allow_21_27: 3, pts_allow_35p: -2 };
+  const SC = { standard: [K_STD, DEF_STD], 'more for few points allowed': [{ ...K_STD, fgm_50p: 6, fgm_40_49: 5 }, allow], 'yards allowed and per yard kicked': [{ fgm_yds: 0.1, xpm: 1, fgmiss_0_19: -3, fgmiss_40_49: -1 }, { ...allow, yds_allow_0_100: 5, yds_allow_300_349: -1, yds_allow_550p: -7, pts_allow: -0.1 }],
+    'per yard over 30, longer makes': [{ fgm: 3, fgm_yds_over_30: 0.1, fgm_50_59: 1, fgm_60p: 2, xpm: 1, xpmiss: -2, fgmiss: -1 }, { sack: 2, int: 3, fum_rec: 3, def_td: 6, pts_allow_0: 12 }], 'little for anything': [{ ...K_STD, fgm_50p: 3, fgm_40_49: 3 }, { sack: 0.5, int: 1, fum_rec: 1, def_td: 6 }] };
+  if (left.length && Number(lines.season) === season) for (const [lab, [K, DST]] of Object.entries(SC)) {
+    give('__k', K); give('__d', DST);
+    const page = J(`(() => { const F = STATS.files[${season}], K = kProjector(F, __k, false), D = dstProjector(F, __d, false, linesIdx()), o = [];
+      LINES.data.g.filter(g => ${JSON.stringify(left)}.includes(g[0])).forEach(g => [[g[1], g[2]], [g[2], g[1]]].forEach(([t, u]) => { const k = K.projOf(teamKey(t), teamKey(u), g[0]), d = D.projOf(teamKey(t), teamKey(u), g[0]); o.push([t, g[0], k && k.pj, d && d.pj]); })); return o; })()`);
+    const P = kdstProjector(stats, lines, { K, DST }), bad = page.filter(([t, w, k, d]) => !(Math.abs(P.K(t, w) - k) < 1e-9 && Math.abs(P.DST(t, w) - d) < 1e-9));
+    ok(page.length >= 24 && !bad.length, `${lab}: engine = page for all ${page.length} team-games left`, JSON.stringify(bad.slice(0, 2)));
+  }
+  const kd = rd('data/kdst.json'), slot = (...e) => e.map(p => ({ slot: p, count: 1, eligible: [p] })), set = (scoring, ...pos) => ({ scoring: { rec: 1, ...scoring }, starterSlots: slot('QB', ...pos) }), at = (d, f) => d.teams.PHI[f];
+  if (Number(kd.season) === season) {
+    const own = leagueKdst(kd, set({ ...K_STD, ...allow }, 'DST'), stats, lines), w = Object.keys(kd.teams.PHI.dst)[0], P = kdstProjector(stats, lines, { DST: allow });
+    ok(own.inLeague.DST && !own.inLeague.K && at(own, 'dst')[w] === P.DST('PHI', +w) && at(own, 'k')[w] === at(kd, 'k')[w] && own.teams.PHI.kicker === kd.teams.PHI.kicker, "a league that starts a D/ST only: its D/ST in its scoring, kickers left standard, as on the Stats page");
+    ok(at(kd, 'dst')[w] === rd('data/kdst.json').teams.PHI.dst[w], "the file's own numbers aren't changed in place");
+    for (const [s, l, lab] of [[null, lines, 'no stats'], [stats, null, 'no lines'], [{ ...stats, season: season - 1 }, lines, "last season's stats"], [{ ...stats, def: { cols: stats.def.cols, rows: stats.def.rows.filter(r => r[1] !== 'PHI') } }, lines, 'a team missing']]) { const x = leagueKdst(kd, set(allow, 'DST'), s, l); ok(!x.inLeague.DST && at(x, 'dst')[w] === at(kd, 'dst')[w], `${lab}: the standard numbers stay, and say so`); }
+  }
+  ok(!needsOwnScoring(set({ ...K_STD, ...DEF_STD }, 'K', 'DST')) && leagueKdst({ season, teams: {} }, set({ ...K_STD, ...DEF_STD }, 'K', 'DST'), null, null).inLeague.DST === true, "a league in standard scoring needs nothing more, and is in its own scoring already");
+  ok(!needsOwnScoring(set(allow, 'K')) && kdstKeys(set(allow, 'K')).DST === null && kdstKeys(set({}, 'DST')).DST === null, 'keys for a position the league doesn\'t start, or none sent (ESPN): standard');
+  const say = (L, ...p) => kdstScoringText({ kdstInLeague: L }, p.length ? p : undefined);
+  ok(say({ K: true, DST: true }) === "your league's scoring" && say(null) === 'standard scoring' && say({ K: false, DST: true }, 'DST') === "your league's scoring" && say({ K: false, DST: true }) === "your league's scoring for D/ST, standard scoring for K", 'the page says which scoring it is');
+  // what the league scores and no number here counts is named: every key either moves the projections or is on that list, never neither
+  if (left.length && Number(lines.season) === season) {
+    const all = sc => { const P = kdstProjector(stats, lines, { K: { xpm: 1, ...sc }, DST: { sack: 1, ...sc } }); return left.flatMap(w => lines.g.filter(g => g[0] === w).flatMap(g => [P.K(g[1], w), P.DST(g[1], w)])).join(); }, base = all({});
+    const KEYS = ['def_4_and_stop', 'def_3_and_out', 'def_forced_punts', 'def_pass_def', 'def_kr_yd', 'def_st_tkl_solo', 'sack_yd', 'int_ret_yd', 'fum_ret_yd', 'blk_kick_ret_yd', 'fg_ret_yd', 'tkl_loss', 'qb_hit', 'fga', 'xpa', 'int', 'fum_rec', 'ff', 'def_td', 'blk_kick', 'def_st_fum_rec', 'pts_allow_7_13', 'yds_allow_300_349', 'pts_allow', 'yds_allow', 'fgm', 'fgm_20_29', 'fgm_50p', 'fgm_50_59', 'fgm_yds', 'fgm_yds_over_30', 'fgmiss', 'fgmiss_40_49', 'xpmiss'];
+    const wrong = KEYS.filter(k => { const u = uncounted(set({ [k]: 3 }, 'K', 'DST')); return (all({ [k]: 3 }) !== base) === (u.K.length + u.DST.length > 0); }); ok(!wrong.length, 'a K or D/ST key either counts or is named as left out', wrong.join(', '));
+  }
+  const U = uncounted(set({ def_4_and_stop: 2, sack: 1, idp_tkl: 1, st_td: 6, fum_rec_td: 6, def_3_and_out: 0 }, 'DST')); ok(JSON.stringify(U) === '{"K":[],"DST":["fourth-down stops"]}' && !uncounted(set({ def_4_and_stop: 2 }, 'K')).DST.length, "only what the league gives points for, at a position it starts; players' own keys aren't a defense's", JSON.stringify(U));
+  const said = (...p) => kdstScoringText({ kdstInLeague: { K: true, DST: true }, kdstUncounted: U }, p); ok(said('K', 'DST') === "your league's scoring (not counting fourth-down stops)" && said('K') === "your league's scoring" && kdstScoringText({ kdstInLeague: { K: false, DST: false }, kdstUncounted: U }) === 'standard scoring' && kdstScoringText({ kdstInLeague: { K: false, DST: true }, kdstUncounted: U }) === "your league's scoring for D/ST (not counting fourth-down stops), standard scoring for K", 'and the page says so', said('K', 'DST'));
 }
 
 console.log(`\n${pass} passed, ${fails.length} failed`);

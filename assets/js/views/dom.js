@@ -25,5 +25,7 @@ export function teamSelect(teams, selected, { label = 'Your team', prefix = '', 
   return h('select', { class: 'border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900 max-w-full', 'aria-label': label, ...attrs },
     ...extra, ...teams.map(t => h('option', { value: t.teamId, selected: t.teamId === selected }, `${prefix}${t.name}`)));
 }
+/** Lines about data that's old or missing (model.js notes), above what they're about; nothing when there are none. */
+export const warnings = lines => (lines.length ? h('div', { class: 'my-2 rounded border border-amber-500/50 bg-amber-500/5 p-2 text-sm text-amber-800 dark:text-amber-200 space-y-1', role: 'note', 'data-warnings': '1' }, lines.map(t => h('p', {}, t))) : null);
 /** Position colours for text (rankings, lists). */
 export const POS_TEXT = { QB: 'text-rose-700 dark:text-rose-300', RB: 'text-emerald-700 dark:text-emerald-300', WR: 'text-sky-700 dark:text-sky-300', TE: 'text-amber-700 dark:text-amber-300', K: 'text-violet-700 dark:text-violet-300', DST: 'text-slate-600 dark:text-slate-300' };

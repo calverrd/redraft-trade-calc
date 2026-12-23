@@ -11,3 +11,5 @@ export const WEEK_PROJ_URL = './data/proj.json';      // next week's matchup pro
 export const SLEEPER_WEEK_URL = './data/sleeper_week.json';   // Sleeper's stat lines for this week and next (scripts/proj/build_sleeper_week.py)
 export const DEPTH_URL = './data/depth.json';          // injury tags (scripts/build_redraft_data.py)
 export const DEPTH_CHART_URL = './data/depth-chart.json';
+export const LINES_URL = './data/lines.json';          // betting lines (scripts/proj/build_lines.py)
+export const statsUrl = season => `./data/stats/${season}.json`;   // the season's box scores (scripts/build_stats.py)

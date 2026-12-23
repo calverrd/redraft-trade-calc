@@ -1,36 +1,96 @@
-// Shared data for the Phase 2 tabs: the player list, rest-of-season projections and market values, loaded once per
-// page and retried after a failure; and the value table for the synced league (or default settings), cached until the
-// league or the data changes. Views read league data only from the saved LeagueState.
+// Shared data for the Phase 2 tabs: the player list, rest-of-season projections and market values; which games have kicked
+// off; and the value table for the synced league (or default settings), cached until the league or the data changes.
+// Views read league data only from the saved LeagueState, which is read again here when it's too old to advise from (sync.js).
 import { loadIndex } from './adapters/players.js?v=4a849f44';
-import { load } from './state/leagueState.js?v=8a835a73';
-import { buildValueTable } from './engines/trade.js?v=b73ece22';
-import { DEFAULT_SETTINGS } from './engines/vorp.js?v=fe969df6';
-import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL } from './config.js?v=f614a494';
+import { load } from './state/leagueState.js?v=f081ea1d';
+import { currentLeague, isOld } from './sync.js?v=1b8586cf';
+import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
+import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=3667a64f';
+import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=ab3556e9';
+import { buildValueTable } from './engines/trade.js?v=7b76c128';
+import { DEFAULT_SETTINGS } from './engines/vorp.js?v=a2667327';
+import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, statsUrl } from './config.js?v=edfe995a';
 
+// Files are kept for the visit but read again once they're 10 minutes old (GitHub Pages' own cache time), so a page left open overnight moves on with
+// the morning's build. A failed read isn't kept: the next tab asks again, and a good copy already here stays in use (Dec 22; a file that failed
+// once used to count as missing until the page was reloaded).
+const FILE_TTL = 10 * 60 * 1000;
+const SCHED_TTL = 60 * 1000;   // Sleeper's schedule: which games have kicked off, so a minute (hand-set)
+const SCHED_OLD = 15 * 60 * 1000;   // Sleeper stops answering: the last schedule still counts for this long, then the page says it can't tell (hand-set)
 const cache = {};
-function once(key, f) { return (cache[key] ||= f().catch(e => { delete cache[key]; throw e; })); }
-const json = url => fetch(url).then(r => { if (!r.ok) throw new Error(`${url.split('/').pop()}: HTTP ${r.status}`); return r.json(); });
+function keep(key, read, ttl = FILE_TTL) {
+  const c = (cache[key] ||= { at: 0, busy: null });
+  if (c.busy) return c.busy;
+  if ('val' in c && Date.now() - c.at < ttl) return Promise.resolve(c.val);
+  c.busy = read('val' in c).then(v => { c.val = v; c.at = Date.now(); return v; }, e => { if ('val' in c) return c.val; throw e; }).finally(() => { c.busy = null; });
+  return c.busy;
+}
+const json = (url, again) => fetch(url, again ? { cache: 'no-cache' } : {}).then(r => { if (!r.ok) throw new Error(`${url.split('/').pop()}: HTTP ${r.status}`); return r.json(); });
 
-export const playersIndex = () => once('players', () => loadIndex(PLAYERS_URL));
-// projections and values are optional: a tab still works (market only, or VORP only) when one is missing
-const optional = (key, url) => once(key, () => json(url).catch(() => null));
+export const playersIndex = () => keep('players', async again => { const ix = await loadIndex(PLAYERS_URL, u => fetch(u, again ? { cache: 'no-cache' } : {})); if (!ix.size) throw new Error('players.json: no players in it'); return ix; });
+// projections and values are optional: a tab still works (market only, or VORP only) when one is missing. `has`: the part a page can't do without; a
+// file without it counts as missing
+const optional = (key, url, has) => keep(key, async again => { const v = await json(url, again); if (!v || !v[has]) throw new Error(`${key}: nothing in it`); return v; }).catch(() => null);
 
 let tableKey = '', tableVal = null;
 /** Season usage (Buy & Sell, Waivers); null when it isn't there. */
-export const getUsage = () => optional('usage', USAGE_URL);
+export const getUsage = () => optional('usage', USAGE_URL, 'players');
+/** The files a league's own K and D/ST scoring is worked out from (engines/kdst.js): [stats, lines], or nothing for a league that doesn't need them. */
+const ownScoringFiles = (settings, season) => (settings && season && needsOwnScoring(settings) ? Promise.all([optional(`stats ${season}`, statsUrl(season), 'def'), optional('lines', LINES_URL, 'g')]) : Promise.resolve([null, null]));
+/** Which games have kicked off this season (engines/gameClock.js), from Sleeper's schedule; null when it can't be read. Sleeper's servers hand out a
+ *  saved copy up to 10 minutes old (20 after a quiet spell), so a game would look unstarted that long after kickoff: ?t= gets the current one. */
+export async function schedule(season) {
+  if (!season) return null;
+  const k = `schedule ${season}`, rows = await keep(k, async () => { const r = await json(`https://api.sleeper.app/schedule/nfl/regular/${season}?t=${Math.floor(Date.now() / SCHED_TTL)}`, true); if (!Array.isArray(r)) throw new Error('schedule'); return r; }, SCHED_TTL).catch(() => null);
+  return Date.now() - cache[k].at < SCHED_OLD ? gameClock(rows) : null;
+}
 
-/** {state|null, settings, table, ros, values, index}. */
-export async function getModel() {
-  const [index, ros, values, kdst, week, sleeper, depth] = await Promise.all([playersIndex(), optional('ros', ROS_URL), optional('values', VALUES_URL), optional('kdst', KDST_URL),
-    optional('week', WEEK_PROJ_URL), optional('sleeperWeek', SLEEPER_WEEK_URL), optional('depth', DEPTH_URL)]);
-  const state = load()?.state || null;
+/**
+ * {state|null, settings, table, ros, values, index, clock, progress(week), notes(files), sync}.
+ *   progress(week): this week's lineups as they stand, once a game has kicked off (engines/gameClock.js weekInProgress)
+ *   notes(files, extra): the lines a page shows about data that's old or missing, for the files it uses ('ros', 'sleeper', 'week', 'kdst', 'depth',
+ *     'values', 'clock', 'league'; 'usage' with extra = {usage}, which only the tabs that use it read; 'lineups': a page that adds up lineups over
+ *     the weeks left, and has to leave out a week in progress whose lineups haven't been read)
+ * sync: false = show the saved league as it is (the League tab reads it again by itself).
+ */
+export async function getModel({ sync = true } = {}) {
+  const was = load()?.state, season0 = was?.season, early = schedule(season0);   // read beside the files, so a tab waits once
+  ownScoringFiles(was?.settings, season0);
+  const [index, ros, values, kdst, week, sleeper, depth] = await Promise.all([playersIndex(), optional('ros', ROS_URL, 'players'), optional('values', VALUES_URL, 'formats'), optional('kdst', KDST_URL, 'teams'),
+    optional('week', WEEK_PROJ_URL, 'p'), optional('sleeperWeek', SLEEPER_WEEK_URL, 'weeks'), optional('depth', DEPTH_URL, 'inj')]);
+  const live = season0 ? await early : await schedule(ros?.season);
+  const saved = sync ? null : load(), lg = sync ? await currentLeague(index, live) : { state: saved?.state || null, old: saved && isOld(saved, live) ? 'saved' : null };
+  const state = lg.state;
+  const clock = live || (ros && (!state || ros.season === state.season) ? fileClock(ros) : null);
   const settings = state?.settings || DEFAULT_SETTINGS;
-  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}|${week?.built || '-'}|${sleeper?.built || '-'}|${depth?.updatedAt || '-'}`;
+  const [stats, lines] = kdst && state ? await ownScoringFiles(settings, kdst.season) : [null, null], kd = state ? leagueKdst(kdst, settings, stats, lines) : kdst;
+  const own = kdstKeys(settings), kdStandard = !!(state && kd) && ['K', 'DST'].some(p => own[p] && !kd.inLeague[p]);   // its own scoring couldn't be worked out
+  const over = clock ? Array.from({ length: 18 }, (_, i) => i + 1).filter(w => clock.weekOver(w)).length : '-';
+  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}|${week?.built || '-'}|${sleeper?.built || '-'}|${depth?.updatedAt || '-'}|${stats?.built || '-'}|${lines?.built || '-'}|${over}`;
   if (key !== tableKey) {
-    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst, news: { week, sleeper, depth } });
+    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst: kd, news: { week, sleeper, depth }, clock });
     tableKey = key;
   }
-  return { state, settings, table: tableVal, ros, values, index, kdst, depth };
+  const table = tableVal, teamOf = id => table.byId.get(id)?.nowTeam || state?.players[id]?.nflTeam || '', progress = w => weekInProgress({ state, clock, week: w, teamOf, fresh: !lg.old });
+  const on = state ? progress(table.proj.nextWeek) : null;
+  return {
+    state, settings, table, ros, values, index, kdst, depth, sleeper, clock,
+    progress, started: (w, id) => !!clock?.started(w, teamOf(id)),
+    notes: (files, extra = {}) => [...(files.includes('league') ? leagueNotes(state, lg.old) : []), ...(files.includes('lineups') && on && !on.known ? [`Week ${on.week}'s lineups haven't been read, so that week isn't counted here.`] : []), ...(files.includes('kdst') && kdStandard ? ["The team stats didn't load, so kickers and defenses here are in standard scoring, not your league's. Try again in a minute."] : []), ...noteLines(dataStatus({ files: { ros, sleeper, week, kdst, depth, values, ...extra }, proj: table.proj, state, clock }), files)]
+  };
+}
+
+/** The league alone, read again when it's old (the Weekly Report's owner tags). */
+export async function currentState() { return (await currentLeague(await playersIndex(), await schedule(load()?.state?.season))).state; }
+
+/** What to say about the league itself: read a while ago and not since, or weeks missing from it. */
+function leagueNotes(state, old) {
+  const out = [];
+  if (old === 'saved') out.push(`Rosters and lineups are from ${timeText(state.syncedAt)}.`);
+  if (old === 'failed') out.push(`Sleeper didn't answer just now, so rosters and lineups are from ${timeText(state.syncedAt)}.`);
+  if (old === 'espn') out.push(`Rosters and lineups are from ${timeText(state.syncedAt)}. Sync again on My League for today's.`);
+  if (state?.missingWeeks?.length) out.push(`Sleeper didn't send week(s) ${state.missingWeeks.join(', ')} at the last sync, so records and odds leave them out. Sync again on My League.`);
+  return out;
 }
 
 /** "Your team", remembered per league on this device (not league data, not a credential). */

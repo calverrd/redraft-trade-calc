@@ -4,10 +4,11 @@
 // or in a log (CLAUDE.md section 0). Field names are ESPN's v3 API as read by the open-source espn-api client
 // (cwendt94/espn-api); ESPN publishes no docs for it.
 
-import { SCHEMA_VERSION } from '../state/leagueState.js?v=8a835a73';
+import { SCHEMA_VERSION } from '../state/leagueState.js?v=f081ea1d';
 import { mapEspnScoring } from './scoringMap.js?v=a5d14550';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=631f638c';
+import { playoffByes } from './sleeper.js?v=822199af';
+import { playoffRounds } from '../engines/vorp.js?v=a2667327';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];
@@ -149,20 +150,25 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
   const teamIds = new Set(teams.map(t => t.teamId));
 
   // matchups: ESPN's schedule, one row per side; a side's starters come from its matchup roster when ESPN sends one.
-  // ESPN "matchup periods" are weeks except multi-week playoff rounds, so week = matchupPeriodId.
+  // ESPN counts "matchup periods": one week each, except playoff rounds a league plays over two weeks (matchupPeriods lists each one's weeks).
+  // (Dec 22) a two-week round gives a row for each of its weeks, with that week's points; it was filed under the period's number.
+  const weeksOf = p => { const w = (sched.matchupPeriods?.[p] || []).map(num).filter(x => x >= 1); return w.length ? w : [p]; };
+  const regEnd = Math.max(...weeksOf(num(sched.matchupPeriodCount)));
+  const lineup = ents => (ents || []).filter(e => !NOT_STARTING.has(e.lineupSlotId) && SLOT_MAP[e.lineupSlotId]);
+  const lineups = currentWeek >= 1 && currentWeek <= 18 ? { week: currentWeek, teams: {} } : null;
   const matchups = [];
-  for (const g of raw.schedule || []) {
-    const week = num(g.matchupPeriodId);
+  for (const g of raw.schedule || []) for (const week of weeksOf(num(g.matchupPeriodId))) {
+    const single = weeksOf(num(g.matchupPeriodId)).length === 1;
     // through the current week, plus the rest of the regular season's schedule (rows with no points yet); none before
     // Week 1 (as with Sleeper)
-    if (currentWeek === 0 || !(week >= 1) || week > Math.max(currentWeek, num(sched.matchupPeriodCount))) continue;
-    // a past week's own read (syncEspn) has the lineups the main read leaves out; single-week periods only
-    const wk = weeks[week]?.schedule?.find(x => x.id === g.id && num(x.matchupPeriodId) === week);
+    if (currentWeek === 0 || !(week >= 1) || week > Math.max(currentWeek, regEnd)) continue;
+    // a past week's own read (syncEspn) has the lineups the main read leaves out
+    const wk = weeks[week]?.schedule?.find(x => x.id === g.id && num(x.matchupPeriodId) === num(g.matchupPeriodId));
     for (const side of [g.home, g.away]) {
       if (!side || !teamIds.has(String(side.teamId))) continue;
-      const own = (side.rosterForMatchupPeriod || side.rosterForCurrentScoringPeriod)?.entries;
+      const own = (single ? side.rosterForMatchupPeriod || side.rosterForCurrentScoringPeriod : week === currentWeek ? side.rosterForCurrentScoringPeriod : null)?.entries;
       const fromWeek = wk ? [wk.home, wk.away].find(x => x && String(x.teamId) === String(side.teamId)) : null;
-      const ents = (own && own.length ? own : (fromWeek?.rosterForCurrentScoringPeriod || fromWeek?.rosterForMatchupPeriod)?.entries) || [];
+      const ents = (own && own.length ? own : (fromWeek?.rosterForCurrentScoringPeriod || (single ? fromWeek?.rosterForMatchupPeriod : null))?.entries) || [];
       const starters = [], sp = [];
       for (const e of ents) {
         if (NOT_STARTING.has(e.lineupSlotId)) continue;
@@ -171,9 +177,13 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
         const pid = resolve(e.playerId); if (!pid) continue;
         starters.push(pid); sp.push(num(e.playerPoolEntry?.appliedStatTotal));
       }
-      matchups.push({ week, matchupId: num(g.id), teamId: String(side.teamId), points: num(side.totalPoints), starters, starterPoints: sp });
+      if (lineups && week === currentWeek && ents.length) lineups.teams[String(side.teamId)] = lineup(ents).map(e => ({ slot: SLOT_MAP[e.lineupSlotId].slot, playerId: resolve(e.playerId), points: num(e.playerPoolEntry?.appliedStatTotal) })).filter(x => x.playerId);
+      const points = single ? num(side.totalPoints) : side.pointsByScoringPeriod ? num(side.pointsByScoringPeriod[week]) : week === Math.min(currentWeek, Math.max(...weeksOf(num(g.matchupPeriodId)))) ? num(side.totalPoints) : 0;
+      matchups.push({ week, matchupId: num(g.id), teamId: String(side.teamId), points, starters, starterPoints: sp });
     }
   }
+  // a team with no game this week (a bye, or out of the playoffs) still has a lineup: from its roster, without points
+  if (lineups) for (const t of raw.teams || []) lineups.teams[String(t.id)] ||= lineup(t.roster?.entries).map(e => ({ slot: SLOT_MAP[e.lineupSlotId].slot, playerId: resolve(e.playerId), points: null })).filter(x => x.playerId);
 
   const dd = raw.draftDetail || {};
   const picks = (dd.picks || []).filter(p => p.playerId != null && teamIds.has(String(p.teamId))).map(p => ({
@@ -195,7 +205,12 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
   if (unk.length) warnings.push(`${unk.length} ESPN player id(s) left out: not on a roster and not in players.json, so their position is unknown (${list(unk)})`);
   if (dstMismatch) warnings.push(`DST_MISMATCH: ${dstMismatch} team defense(s) whose ESPN id and team disagree (check ESPN_PRO_TEAMS)`);
 
-  const playoffTeams = num(sched.playoffTeamCount);
+  const playoffTeams = num(sched.playoffTeamCount), first = num(sched.matchupPeriodCount) + 1;
+  // each round's weeks: from matchupPeriods, else playoffMatchupPeriodLength (1 or 2) weeks each
+  const playoffWeeks = Array.from({ length: playoffRounds(playoffTeams) }, (_, i) => (sched.matchupPeriods?.[first + i] ? weeksOf(first + i).length : num(sched.playoffMatchupPeriodLength) || 1)).reduce((a, x) => a + x, 0);
+  // the regular season is over: ESPN's own seeds
+  const seeds = (raw.teams || []).filter(t => num(t.playoffSeed) >= 1 && num(t.playoffSeed) <= playoffTeams).sort((a, b) => a.playoffSeed - b.playoffSeed).map(t => String(t.id));
+  const bracket = currentWeek > regEnd && playoffTeams && seeds.length === playoffTeams ? { teams: seeds, byes: seeds.slice(0, playoffByes(playoffTeams)), seeded: true } : null;
   const keepersPerTeam = num(ds.keeperCount);
   const state = {
     schemaVersion: SCHEMA_VERSION,
@@ -213,7 +228,7 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
       benchSlots: bench,
       irSlots,
       // playoffs start the week after the regular season's last matchup period
-      playoffs: { teams: playoffTeams, startWeek: num(sched.matchupPeriodCount) + 1, byes: playoffByes(playoffTeams) },
+      playoffs: { teams: playoffTeams, startWeek: regEnd + 1, byes: playoffByes(playoffTeams), weeks: playoffWeeks },
       divisions,
       // not FAAB: ESPN's waiver order follows standings unless the league picks another rule (not sent in mSettings)
       waivers: { type: acq.isUsingAcquisitionBudget ? 'faab' : 'reverse_standings', budget: faabBudget },
@@ -232,7 +247,8 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
       slotToTeam,
       lastPickSeen: picks.reduce((m, p) => Math.max(m, p.pickNo), 0),
       picks
-    }
+    },
+    ...(lineups ? { lineups } : {}), ...(bracket ? { bracket } : {})
   };
   // Keepers tab: this season's draft only (ESPN's league read has no earlier drafts or drop / re-add history), so
   // "times kept" is 1 for this season's keepers and resets aren't known

@@ -66,6 +66,32 @@ check('f.write("wrote=true\\n")' in src_r and "GITHUB_OUTPUT" in src_r, "edition
 wf = open(os.path.join(ROOT, ".github/workflows/build-data.yml")).read()
 check("id: report" in wf and "steps.report.outputs.wrote == 'true'" in wf, "workflow: column step keyed on the edition step")
 
+# (Dec 22) an edition recaps the last week with every game final: from Friday on the stats hold a game or two of the new week
+import build_report as br   # noqa: E402
+def fin(rows, newest=16, season=2026):
+    with tempfile.TemporaryDirectory() as raw:
+        if rows is not None:
+            with open(os.path.join(raw, "games.csv"), "w") as f: f.write("season,game_type,week,home_score\n" + "".join(",".join(map(str, r)) + "\n" for r in rows))
+        return br.finished_week(raw, season, newest)
+done15 = [(2026, "REG", 15, 24)] * 16
+check(fin(done15 + [(2026, "REG", 16, 27)] + [(2026, "REG", 16, "")] * 15) == 15, "Friday morning: one game of Week 16 is in, so the report stays on Week 15")
+check(fin(done15 + [(2026, "REG", 16, 27)] * 15 + [(2026, "REG", 16, "NA")]) == 15, "Monday morning: still Week 15 until Monday's game is over")
+check(fin(done15 + [(2026, "REG", 16, 27)] * 16 + [(2026, "REG", 17, "")] * 16) == 16, "Tuesday morning: Week 16")
+check(fin(done15 + [(2026, "REG", 16, 0)] * 16) == 16, "a home team shut out (0) is a final score")
+check(fin([(2025, "REG", 16, "")] + [(2026, "REG", 16, 20)] * 16 + [(2026, "WC", 16, "")]) == 16, "other seasons and playoff rows don't count")
+check(fin(None) == 16, "no games.csv: the newest week, as before")
+with tempfile.TemporaryDirectory() as tmp:   # end to end: nothing of the week in progress gets into the edition
+    os.makedirs(os.path.join(tmp, "raw")); os.makedirs(os.path.join(tmp, "data/stats")); os.makedirs(os.path.join(tmp, "data/reports"))
+    C = ["w", "tm", "opp", "car", "ry", "rtd", "r2", "rec", "tgt", "cy", "ctd", "c2", "py", "ptd", "int", "p2", "sttd", "fl", "snpp", "tsh", "aysh", "xfp"]
+    def line(w, tm, big): return [w, tm, "OPP", 15, 80 if big < 2 else 300, 1, 0, 3, 4, 20, 0, 0, 0, 0, 0, 0, 0, 0, 40 + 5 * big * (w > 3), 0.1, 0.1, 12 + big]
+    json.dump({"season": 2026, "weeks": 6, "cols": C, "players": {str(i): {"n": f"Back {i}", "pos": "RB", "sl": str(i), "rows": [line(w, f"T{i}", i % 2) for w in range(1, 6)] + ([line(6, f"T{i}", 2)] if i < 2 else [])} for i in range(60)}}, open(os.path.join(tmp, "data/stats/2026.json"), "w"))
+    with open(os.path.join(tmp, "raw/games.csv"), "w") as f: f.write("season,game_type,week,home_score\n" + "2026,REG,5,20\n" * 16 + "2026,REG,6,20\n" + "2026,REG,6,\n" * 15)
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts/report/build_report.py"), os.path.join(tmp, "raw"), tmp, "--stale-ok"], capture_output=True, text=True)
+    files = sorted(f for f in os.listdir(os.path.join(tmp, "data/reports")) if f != "index.json")
+    check(r.returncode == 0 and files == ["2026-w06.json"], f"one game of Week 6 in: the edition is still Week 5's ({files} {(r.stderr or r.stdout).strip()[-200:]})")
+    if files == ["2026-w06.json"]:
+        e = json.load(open(os.path.join(tmp, "data/reports", files[0]))); check(e["recap"] == 5 and "320" not in json.dumps(e) and not any(x[3] > 20 for x in e["xfp_week"]), "none of Week 6's numbers are in it")
+
 # no blue left from the dynasty look (Gemini, Dec 19: dark-mode tints were still blue): Tailwind blue / sky / indigo hexes
 # and their rgb forms, in the report page and the site's stylesheets
 BLUE = re.compile(r"#(2563eb|3b82f6|1d4ed8|1e40af|60a5fa|93c5fd|bfdbfe|dbeafe|eff6ff|38bdf8|0ea5e9|0284c7|6366f1|818cf8|007aff|0a84ff)\b"

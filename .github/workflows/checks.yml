@@ -1,5 +1,5 @@
-# Offline checks on made-up data (tests/state, tests/site). Runs on every push and by hand. About 2 minutes a run;
-# on a private repo that comes out of the account's free monthly Actions minutes.
+# Offline checks on made-up data (tests/state, tests/site). Runs on every push and by hand. About 2 minutes a run, and the season moments
+# beside it about 10 (two halves at once); on a private repo that comes out of the account's free monthly Actions minutes.
 name: Checks
 on:
   push:
@@ -22,6 +22,7 @@ jobs:
       - run: node tests/engines/check_phase4.mjs
       - run: node tests/engines/check_preseason.mjs
       - run: node tests/engines/check_keepers.mjs
+      - run: node tests/engines/check_moments_engine.mjs
       - run: node tests/site/check_shell.mjs
       - run: node tests/site/check_stats_page.mjs
       - run: node tests/site/check_draft_page.mjs
@@ -34,3 +35,19 @@ jobs:
       - run: node tests/site/check_models.mjs   # needs pandas: it runs scripts/proj/kdst_log.py beside the page
       - run: python3 tests/report/test_report_redraft.py
       - run: python3 tests/preseason/test_preseason.py
+  # (Dec 22, owner: "Normal audits read the site on an ordinary day") every tab at 61 moments of a season (games on, playoff weeks, ties, odd leagues),
+  # with 49 kinds of missing or old data, and at phone width for 13 of them. About 20 minutes in all, so its own job in two halves; free on a public repo.
+  moments:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { half: ["1/2", "2/2"] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: node tests/site/check_moments.mjs
+        env: { SHARD: "${{ matrix.half }}" }

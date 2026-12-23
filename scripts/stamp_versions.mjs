@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const PAGES = ['index.html', 'stats.html', 'report.html'].map(f => path.join(ROOT, f)).filter(f => fs.existsSync(f));
-const REF = /(['"])(\.{1,2}\/[^'"?\s]+\.(?:js|css|html))(\?v=[0-9a-f]{8})?\1/g;
+const REF = /(['"])(\.{1,2}\/[^'"?\s]+\.(?:js|css|html))(\?v=\w*)?\1/g;   // any stamp, so a hand-typed ?v=0 is replaced too (Dec 22: it used to be skipped, by --check as well)
 const HASH_LEN = 8;   // 32 bits: enough to tell versions of one file apart
 
 const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);

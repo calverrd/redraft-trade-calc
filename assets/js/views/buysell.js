@@ -1,7 +1,7 @@
 // Buy & Sell: Buy Low / Sell High boards from the Redraft Mispricing Score (engines/mispricing.js), each card with an
 // expandable Role Forecast and expected-points breakdown.
-import { h } from './dom.js?v=87b39916';
-import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=ce89fd6a';
+import { h, warnings } from './dom.js?v=94568ffe';
+import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=b6b2d457';
 import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js?v=e25a531c';
 
 export async function render(el) {
@@ -11,7 +11,8 @@ export async function render(el) {
   let m, usage;
   try { [m, usage] = await Promise.all([getModel(), getUsage()]); } catch (e) { status.textContent = `Couldn't load the player data (${e.message}). Try again in a moment.`; status.className = 'text-sm text-red-600'; return; }
   status.remove();
-  const { state, settings, table } = m;
+  const { state, settings, table } = m, warn = warnings(m.notes(['league', 'ros', 'values', ...(usage ? ['usage'] : [])], { usage }));
+  if (warn) el.append(warn);
   usage = usageFor(usage, state?.season ?? m.ros?.season);
   if (!usage) { el.append(h('p', { class: 'text-sm' }, "This season's usage data isn't available yet, so the boards can't be built.")); return; }
   const res = mispricing({ table, usage, scoring: settings.scoring });

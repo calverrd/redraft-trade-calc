@@ -1,8 +1,9 @@
 // Waiver Wire: the synced league's free agents as Role Forecaster stashes, weekly streamers (QB / TE / K / DST) and
 // bids for your team (FAAB % of your remaining budget, or a claim order in rolling / reverse-standings leagues).
-import { h, teamSelect } from './dom.js?v=87b39916';
-import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=ce89fd6a';
-import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=6d977eed';
+import { h, teamSelect, warnings } from './dom.js?v=94568ffe';
+import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=b6b2d457';
+import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=620e3648';
+import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
 import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=e25a531c';
 
 const tbl = (head, rows) => h('div', { class: 'overflow-x-auto', style: 'overflow-x:auto;max-width:100%' }, h('table', { class: 'w-full text-sm' },
@@ -20,37 +21,45 @@ export async function render(el) {
   status.remove();
   const { state, table } = m;
   if (!state) { el.append(h('p', { class: 'text-sm' }, 'Sync a league on the League tab to see its free agents.')); return; }
+  const proj = table.proj;
+  if (state.currentWeek > 18 || (proj.inSeason && !proj.weeks.length)) { el.append(h('p', { class: 'text-sm', 'data-season-over': '1' }, "Your league's season is over, so there's nobody left to bid on or stream.")); return; }
   let team = myTeam(state);
   const body = h('div');
   const sel = teamSelect(state.teams, team);
   sel.addEventListener('change', () => { team = sel.value; setMyTeam(state, team); draw(); });
 
   function draw() {
-    const b = waiverBoards({ state, table, usage, teamId: team });
+    const b = waiverBoards({ state, table, usage, teamId: team, progress: m.progress });
     const kids = [h('p', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-fa-count': b.fa.length }, `${b.fa.length} free agents with a value or projection (not on any roster or IR).`)];
 
     // bids
-    kids.push(h('h3', { class: 'mt-4 font-semibold' }, b.faab ? 'Bids for your team' : 'Claim order for your team'));
-    if (!b.bids.length) kids.push(h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, 'No free agent would make your best lineup for the weeks left.'));
+    const noProj = !proj.inSeason;   // Weeks 1-3, before the season, or the file didn't load
+    if (noProj) kids.push(h('p', { class: 'mt-3 text-sm text-slate-500 dark:text-slate-400' }, state.currentWeek < 1 ? "The season hasn't started, so there are no bids or streamers yet." : 'No bids or streamers until there are projections.'));
+    else kids.push(h('h3', { class: 'mt-4 font-semibold' }, b.faab ? 'Bids for your team' : 'Claim order for your team'));
+    if (noProj) { /* said above */ }
+    else if (!b.bids.length) kids.push(h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, b.weeks.length ? 'No free agent would make your best lineup for the weeks left.' : `No bids: week ${b.nextWeek} is the last one, and your lineup for it hasn't been read.`));
     else {
+      const now = !b.live ? '' : b.weeks.includes(b.nextWeek) ? ` Week ${b.nextWeek}'s games are on: a player whose game has started counts from next week.` : ` Week ${b.nextWeek} isn't counted: your lineup for it hasn't been read.`;
       kids.push(tbl([['#', 'text-right'], ['Player'], ['Lineup gain', 'text-right'], [b.faab ? 'Bid' : 'Claim', 'text-right']],
         b.bids.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td(x.priority, 'text-right tabular-nums text-slate-500'), td(who(x.r)),
           td(`+${fmt(x.gain, 1)} pts (${fmt(x.perWeek, 1)}/wk)`, 'text-right tabular-nums'),
           td(b.faab ? `${x.pct}% · $${fmt(x.dollars)}` : `#${x.priority}`, 'text-right tabular-nums font-semibold')))));
       kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, b.faab
-        ? `Lineup gain = what he adds to your best lineup over weeks ${table.proj.weeks.join(', ')}. Bid = ${FAAB_PCT_PER_POINT}% of your remaining $${fmt(b.remaining)} (of $${fmt(b.budget)}) per point a week, capped at 100%: a starting rule, not fitted. Late in the season unspent FAAB is worth nothing, so bid up.`
-        : 'Rolling or reverse-standings waivers: put in claims in this order. Lineup gain = what he adds to your best lineup for the weeks left.'));
+        ? `Lineup gain = what he adds to your best lineup over week${b.weeks.length > 1 ? 's' : ''} ${b.weeks.join(', ')}. Bid = ${FAAB_PCT_PER_POINT}% of your remaining $${fmt(b.remaining)} (of $${fmt(b.budget)}) per point a week, capped at 100%: a starting rule, not fitted. Late in the season unspent FAAB is worth nothing, so bid up.${now}`
+        : `Rolling or reverse-standings waivers: put in claims in this order. Lineup gain = what he adds to your best lineup for the weeks left.${now}`));
     }
 
     // streamers
-    kids.push(h('h3', { class: 'mt-6 font-semibold' }, b.nextWeek ? `Week ${b.nextWeek} streamers` : 'Streamers'));
-    kids.push(h('div', { class: 'grid gap-4 sm:grid-cols-2' }, ['QB', 'TE', 'K', 'DST'].map(pos => h('section', { 'aria-label': `${pos} streamers` },
+    const kd = b.streamers.K || b.streamers.DST;
+    if (!noProj) kids.push(h('h3', { class: 'mt-6 font-semibold' }, b.nextWeek ? `Week ${b.nextWeek} streamers` : 'Streamers'));
+    if (!noProj && b.live) kids.push(h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, 'Only players whose game hasn\'t started.'));
+    if (!noProj) kids.push(h('div', { class: 'grid gap-4 sm:grid-cols-2' }, Object.keys(b.streamers).map(pos => h('section', { 'aria-label': `${pos} streamers` },
       h('h4', { class: 'text-sm font-semibold' }, pos),
       b.streamers[pos].length ? h('ul', { class: 'text-sm' }, b.streamers[pos].map(x => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' }, who(x.r), h('span', { class: 'tabular-nums' }, fmt(x.next, 1)))))
         : h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, pos === 'K' || pos === 'DST' ? (table.proj.kdst ? 'None free.' : 'None with starts in this league to project from.') : 'None projected.')))));
 
     // stashes
-    if (table.proj.kdst) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, 'K and DST: the Schedule Edge projection (team scoring, opponent, betting line, domes; standard scoring), from the dynasty calculator.'));
+    if (table.proj.kdst && kd && !noProj) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `${Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST').join(' and ')}: the Schedule Edge projection (team scoring, opponent, betting line, domes) in ${kdstScoringText(table.proj, Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST'))}, from the dynasty calculator.`));
     kids.push(h('h3', { class: 'mt-6 font-semibold' }, 'Role Forecaster stashes'));
     kids.push(b.stashes.length ? tbl([['Player'], ['Role Forecast', 'text-right'], ['Last 4 vs season', 'text-right'], ['ROS PPG', 'text-right hidden sm:table-cell']],
       b.stashes.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td(who(x.r)),
@@ -62,7 +71,7 @@ export async function render(el) {
     body.replaceChildren(...kids);
   }
 
-  el.append(h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, 'Free agents in your league: who to bid on, who to stream next week, and who to stash for a growing role.'),
+  el.append(...[warnings(m.notes(['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'usage', 'clock', 'lineups'], { usage }))].filter(Boolean), h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, 'Free agents in your league: who to bid on, who to stream, and who to stash for a growing role.'),
     h('label', { class: 'mt-3 flex items-center gap-2 text-sm' }, 'Your team', sel), body);
   draw();
 }

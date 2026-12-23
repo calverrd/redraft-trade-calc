@@ -4,8 +4,8 @@
 // the league's own scoring and slots). VORP is put on FantasyCalc's scale first: it's multiplied so the players above
 // replacement add up to the same total as the same number of FantasyCalc's top players.
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
-import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=fe969df6';
-import { rosLineupPoints } from './lineup.js?v=ccfdee7c';
+import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=a2667327';
+import { rosLineupPoints } from './lineup.js?v=077bebec';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND } from './keeper.js?v=0dded8ed';
 
 // Blend weight on the market value (the rest goes to scaled VORP). Chosen as an even split, then backtested Dec 21, 2026
@@ -47,8 +47,8 @@ export function marketFormat(settings) {
  * (id -> {name, pos, nflTeam}), settings, state (optional; gives K/DST from league starts and roster owners).
  * Every value is a finite number: a player with neither a market value nor a projection isn't in the table.
  */
-export function buildValueTable({ ros, values, names = () => null, settings, state = null, kdst = null, news = null }) {
-  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '', kdst, news });
+export function buildValueTable({ ros, values, names = () => null, settings, state = null, kdst = null, news = null, clock = null }) {
+  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '', kdst, news, clock });
   const v = computeVorp(proj, settings);
   const fmt = marketFormat(settings);
   const market = new Map();
@@ -96,7 +96,8 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
       id, name: info?.name || id, pos: posn, nflTeam: p?.nflTeam || info?.nflTeam || '',
       value: round1(value), market: m?.value ?? null, trend: m?.trend ?? null,
       vorp: p ? v.vorp[id] : null, scaledVorp: scaled, ros: p?.ros ?? null, ppg: p?.ppg ?? null, source: p?.source || 'market',
-      range: p?.range || null, owner: owner.get(id) || null
+      range: p?.range || null, owner: owner.get(id) || null,
+      nowTeam: info?.nflTeam || p?.nflTeam || ''   // his team on Sleeper's player list today (the projection's can be the last one he played for): which game locks him
     });
   }
   rows.sort((a, b) => b.value - a.value || a.name.localeCompare(b.name));
@@ -258,11 +259,11 @@ export function evaluateTrade(sideA, sideB, ctx) {
 }
 
 /** What a trade does to a team's projected starting lineup for the rest of the fantasy season (points). */
-export function lineupImpact({ team, give, get, table, settings }) {
+export function lineupImpact({ team, give, get, table, settings, now = null }) {   // now: the week in progress for this team (lineup.js teamWeek)
   const ids = [...team.roster, ...team.ir];
-  const before = rosLineupPoints(ids, table.proj, settings.starterSlots).total;
-  const after = rosLineupPoints([...ids.filter(x => !give.includes(x)), ...get], table.proj, settings.starterSlots).total;
-  return { before, after, change: after - before };
+  const { total: before, unread } = rosLineupPoints(ids, table.proj, settings.starterSlots, now);   // unread: starters who have played, points not read (left out of both)
+  const after = rosLineupPoints([...ids.filter(x => !give.includes(x)), ...get], table.proj, settings.starterSlots, now).total;
+  return { before, after, change: after - before, unread };
 }
 
 const round1 = x => Math.round(x * 10) / 10;

@@ -19,5 +19,7 @@ ok(read('assets/js/app.js') !== before.app && read('index.html') !== before.idx,
 ok(read('assets/js/engines/auction.js') === before.auc && read('stats.html') === before.stats, 'files that don\'t import it keep theirs');
 ok(run(T, '--check').code === 0 && /0 file/.test(run(T).out), 'a second run changes nothing');
 ok(/\.\/assets\/js\/app\.js\?v=[0-9a-f]{8}"/.test(read('index.html')) && /glass\.css\?v=[0-9a-f]{8}'/.test(read('assets/js/newlook.js')), 'page scripts and the glass sheet are stamped');
+fs.writeFileSync(path.join(T, 'assets/js/app.js'), read('assets/js/app.js').replace(/\?v=[0-9a-f]{8}/, '?v=0'));
+ok(run(T, '--check').code === 1 && (run(T), !/\?v=0'/.test(read('assets/js/app.js'))) && run(T, '--check').code === 0, 'a hand-typed stamp is caught and replaced');
 fs.rmSync(T, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

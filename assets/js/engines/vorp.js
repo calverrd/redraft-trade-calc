@@ -59,12 +59,14 @@ export function unprojectedKeys(scoring, stats) {
   return Object.entries(scoring).filter(([k, v]) => v && OFFENSE_KEY.test(k) && !used.has(k) && !/^fum_re[ct]/.test(k)).map(([k]) => k).sort();
 }
 
-/** The fantasy season's weeks: regular season ends the week before the playoffs; the playoffs run one week per round
- *  (Sleeper's two-week rounds aren't modeled). Rounds = log2 of the bracket filled to a power of two. */
+/** Playoff rounds: log2 of the bracket filled to a power of two. */
+export const playoffRounds = teams => (teams >= 2 ? Math.ceil(Math.log2(teams)) : 0);
+/** The fantasy season's weeks: regular season ends the week before the playoffs; the playoffs run playoffs.weeks weeks (leagues with two-week
+ *  rounds or a two-week final), else one week per round. */
 export function fantasyWeeks(settings) {
   const p = settings.playoffs || {}, start = p.startWeek > 1 ? p.startWeek : 15;
-  const rounds = p.teams >= 2 ? Math.ceil(Math.log2(p.teams)) : 0;
-  return { regEnd: start - 1, playoffStart: start, end: Math.min(18, rounds ? start + rounds - 1 : start - 1) };
+  const rounds = playoffRounds(p.teams), weeks = rounds ? p.weeks || rounds : 0;
+  return { regEnd: start - 1, playoffStart: start, end: Math.min(18, start + weeks - 1) };
 }
 
 // K/DST per-start averages are shrunk toward the position's average by this many made-up average starts, so one big
@@ -141,24 +143,54 @@ export function staleTag(tag, updatedAt, lastGame) {
  *  build_ros.py's tags_fresh_from() is the same rule. */
 export const tagsFreshFrom = lastDay => Math.ceil((lastDay + 2) / 7) * 7;
 const statPts = (cols, vals, sc) => cols.reduce((a, c, i) => a + (sc[c] ? sc[c] * vals[i] : 0), 0);
-export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null, news = null }) {
+// clock (engines/gameClock.js, optional; Dec 22): a week whose last game is over by Sleeper's schedule is behind us, whatever the file says (an
+// old file, or the hours between Monday night and the morning's build).
+export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null, news = null, clock = null }) {
   const fw = fantasyWeeks(settings);
   const inSeason = ros && (!state || state.season === ros.season);
-  const asof = inSeason ? ros.asofWeek : (state?.currentWeek || 0);
+  // no projections for this season (before Week 4, or a failed load): the league's current week is still to play
+  const asof = inSeason ? ros.asofWeek : Math.max(0, (state?.currentWeek || 0) - 1);
   let weeks = [];
   for (let w = asof + 1; w <= fw.end; w++) weeks.push(w);
   const players = {}, teamGames = {};
   if (inSeason) for (const p of Object.values(ros.players)) teamGames[p.team] ||= new Set(p.games || []);
   let overWeek = null;
+  while (inSeason && clock && weeks.length && clock.weekOver(weeks[0])) { overWeek = weeks[0]; weeks = weeks.slice(1); }
   if (inSeason && ros.byes && weeks.length > 1) {
     const play = Object.keys(teamGames).filter(t => !(ros.byes[t] || []).includes(weeks[0]));
     if (play.length && play.filter(t => teamGames[t].has(weeks[0])).length < play.length / 2) { overWeek = weeks[0]; weeks = weeks.slice(1); }
   }
   const w0 = weeks[0], wk = news?.week, sl = news?.sleeper;
-  const weekModel = inSeason && wk && wk.p && Number(wk.season) === Number(ros.season) && Number(wk.week) === w0;
-  const slWeek = inSeason && sl && Number(sl.season) === Number(ros.season) ? sl.weeks?.[w0] || null : null;
-  const lateOut = new Set((weekModel && wk.late_out) || []);
+  const isWeek = (doc, w) => inSeason && doc && Number(doc.season) === Number(ros.season) && w != null;
+  const modelFor = w => !!(isWeek(wk, w) && wk.p && Number(wk.week) === w), linesFor = w => (isWeek(sl, w) ? sl.weeks?.[w] || null : null);
+  const weekModel = modelFor(w0), slWeek = linesFor(w0);
   const qb6 = (settings.scoring?.pass_td ?? 4) >= 5;   // (Dec 22) was 6: the Stats page's rule, so both read a 5-point league the same way
+  // one player's points in the week being set (w0), or in the one the site has just moved on from (overWeek: Monday's players, for the
+  // power rankings): {pts, next: where they come from, out}
+  const weekPts = (id, p, line, perGame, avail, tag, stale, w) => {
+    const model = modelFor(w), sW = linesFor(w);
+    let pts = perGame * avail, next = 'ros';
+    const six = p.pos === 'QB' && qb6, v = model ? wk.p[id] : null, ours = v ? (six && v[1] != null ? v[1] : v[0]) : null;
+    const same = six && v?.[1] != null ? QB6_SCORING : PPR_SCORING;   // the scoring our number is in
+    const s = sW ? sW.p[id] : null, sLeague = s ? Math.max(0, statPts(sW.cols, s, settings.scoring)) : 0;
+    const sPpr = s ? statPts(sW.cols, s, PPR_SCORING) : 0;
+    const m = model && Number.isFinite(wk.m?.[id]) ? wk.m[id] : null;   // the learned mix: points to add to Sleeper's number
+    if (sW && sPpr < SLEEPER_MIN) { pts = sLeague; next = 'sleeper-out'; }
+    else if (sW && m != null) {
+      const k = p.pos === 'QB' && qb6 && sPpr > 0 ? Math.max(0.8, Math.min(1.6, statPts(sW.cols, s, QB6_SCORING) / sPpr)) : 1;
+      pts = Math.max(0, statPts(sW.cols, s, settings.scoring) + k * m); next = 'mix';
+    }
+    else if (sW && ours != null) { pts = Math.max(0, sLeague + (wk.blend?.[p.pos] ?? 0) * (ours - statPts(sW.cols, s, same))); next = 'blend'; }
+    else if (sW) { pts = sLeague; next = 'sleeper'; }
+    else if (ours != null) {
+      const den = scoreLine(line, p.pos, same);
+      pts = den > 0 ? ours * perGame / den : ours;   // no rest-of-season stat line to rescale by: as is
+      next = 'week-model';
+    }
+    const back = LONG_OUT.test(tag || '') && sW && sPpr >= SLEEPER_MIN;   // on IR, but Sleeper has him back next week
+    const out = (model && (wk.late_out || []).includes(id)) || !!(tag && !stale && !back && (LONG_OUT.test(tag) || WEEK_OUT.test(tag)));
+    return out ? { pts: 0, next: 'out', out } : { pts, next, out };
+  };
   if (inSeason) {
     for (const [id, p] of Object.entries(ros.players)) {
       const line = Object.fromEntries(ros.stats.map((s, i) => [s, p.pg[i] || 0]));
@@ -169,31 +201,15 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       const weekly = Object.fromEntries(weeks.map(w => [w, g.has(w) ? perGame * avail : 0]));
       let next = 'ros';
       if (w0 != null && g.has(w0)) {
-        const six = p.pos === 'QB' && qb6, v = weekModel ? wk.p[id] : null, ours = v ? (six && v[1] != null ? v[1] : v[0]) : null;
-        const same = six && v?.[1] != null ? QB6_SCORING : PPR_SCORING;   // the scoring our number is in
-        const s = slWeek ? slWeek.p[id] : null, sLeague = s ? Math.max(0, statPts(slWeek.cols, s, settings.scoring)) : 0;
-        const sPpr = s ? statPts(slWeek.cols, s, PPR_SCORING) : 0;
-        const m = weekModel && Number.isFinite(wk.m?.[id]) ? wk.m[id] : null;   // the learned mix: points to add to Sleeper's number
-        if (slWeek && sPpr < SLEEPER_MIN) { weekly[w0] = sLeague; next = 'sleeper-out'; }
-        else if (slWeek && m != null) {
-          const k = p.pos === 'QB' && qb6 && sPpr > 0 ? Math.max(0.8, Math.min(1.6, statPts(slWeek.cols, s, QB6_SCORING) / sPpr)) : 1;
-          weekly[w0] = Math.max(0, statPts(slWeek.cols, s, settings.scoring) + k * m); next = 'mix';
-        }
-        else if (slWeek && ours != null) { weekly[w0] = Math.max(0, sLeague + (wk.blend?.[p.pos] ?? 0) * (ours - statPts(slWeek.cols, s, same))); next = 'blend'; }
-        else if (slWeek) { weekly[w0] = sLeague; next = 'sleeper'; }
-        else if (ours != null) {
-          const den = scoreLine(line, p.pos, same);
-          weekly[w0] = den > 0 ? ours * perGame / den : ours;   // no rest-of-season stat line to rescale by: as is
-          next = 'week-model';
-        }
-        const back = LONG_OUT.test(tag || '') && slWeek && sPpr >= SLEEPER_MIN;   // on IR, but Sleeper has him back next week
-        if (lateOut.has(id) || (tag && !stale && !back && (LONG_OUT.test(tag) || WEEK_OUT.test(tag)))) {
-          weekly[w0] = 0; next = 'out';
+        const x = weekPts(id, p, line, perGame, avail, tag, stale, w0);
+        weekly[w0] = x.pts; next = x.next;
+        if (x.out) {
           const n = [...g].filter(w => w >= w0 && w <= ROS_THROUGH).length;
           if (n > 1) for (const w of weeks.slice(1)) if (g.has(w)) weekly[w] = perGame * Math.min(1, avail * n / (n - 1));
         }
       }
-      players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail, ppg: perGame * avail, weekly, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, injury: stale ? null : tag, lastWeekTag: stale ? tag : null };
+      const over = overWeek != null && g.has(overWeek) ? weekPts(id, p, line, perGame, avail, tag, stale, overWeek).pts : 0;
+      players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail, ppg: perGame * avail, weekly, over, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, injury: stale ? null : tag, lastWeekTag: stale ? tag : null };
     }
   }
   const kdstOk = kdst && kdst.teams && kdst.season === (state?.season ?? ros?.season) && inSeason;
@@ -208,7 +224,8 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
   }
   // Schedule Edge K / D/ST projections (data/kdst.json, scripts/build_kdst.py) for every team, when they're for this
   // season: each team's defense (Sleeper id = the team) and its current kicker, week by week (0 on a bye). They replace
-  // the league-starts rates above. Standard scoring. A week the file doesn't cover uses the team's average projection.
+  // the league-starts rates above. Standard scoring, or the league's own once engines/kdst.js has been over it (inLeague). A week the file doesn't
+  // cover uses the team's average projection.
   if (kdstOk) {
     const covered = new Set((kdst.weeks || []).map(Number));
     const put = (id, pos, team, byWeek) => {
@@ -216,7 +233,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       if (!id || !vals.length) return;
       const avg = vals.reduce((a, x) => a + x, 0) / vals.length;
       const weekly = Object.fromEntries(weeks.map(w => [w, covered.has(w) ? (Number.isFinite(Number(byWeek[w])) ? Number(byWeek[w]) : 0) : avg]));
-      players[id] = { id, pos, nflTeam: team, perGame: avg, avail: 1, ppg: avg, weekly, ros: sum(Object.values(weekly)), range: null, source: 'schedule-edge' };
+      players[id] = { id, pos, nflTeam: team, perGame: avg, avail: 1, ppg: avg, weekly, over: Number(byWeek[overWeek]) || 0, ros: sum(Object.values(weekly)), range: null, source: 'schedule-edge' };
     };
     for (const [team0, t] of Object.entries(kdst.teams)) { const team = SITE_TEAM[team0] || team0; put(team, 'DST', team, t.dst || {}); put(t.kicker, 'K', team, t.k || {}); }
   }
@@ -225,14 +242,14 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
   // who've been started have data, so the usual "best player left over" would sit far below the waiver wire). With
   // every team projected, the usual replacement level works and no override is needed.
   const kdstReplacement = kdstOk ? {} : Object.fromEntries(Object.entries(kd.posAvg).map(([pos, a]) => [pos, a * weeks.length]));
-  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, byes: inSeason ? ros.byes || null : null, overWeek, weekModel: !!weekModel, sleeperWeek: !!slWeek, inSeason: !!inSeason, kdstReplacement, kdst: !!kdstOk, unprojected: ros ? unprojectedKeys(settings.scoring, ros.stats) : [] };
+  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, byes: inSeason ? ros.byes || null : null, overWeek, weekModel: !!weekModel, sleeperWeek: !!slWeek, inSeason: !!inSeason, kdstReplacement, kdst: !!kdstOk, kdstInLeague: kdstOk ? kdst.inLeague || { K: false, DST: false } : null, kdstUncounted: kdstOk ? kdst.uncounted || null : null, unprojected: ros ? unprojectedKeys(settings.scoring, ros.stats) : [] };
 }
 
 /** One sentence on where next week's points come from, for the pages that show them. */
-export const weekSource = proj => proj.sleeperWeek && proj.weekModel ? "Next week blends Sleeper's projection with our matchup model (usage, betting line, opponent, teammates out)."
-  : proj.sleeperWeek ? "Next week is Sleeper's projection in this league's scoring; our matchup model is added once this week's games are over."
-  : proj.weekModel ? 'Next week comes from our matchup model (usage, betting line, opponent, teammates out).'
-  : "Next week is each player's rest-of-season rate times his chance of playing.";
+export const weekSource = proj => proj.sleeperWeek && proj.weekModel ? `Week ${proj.nextWeek} blends Sleeper's projection with our matchup model (usage, betting line, opponent, teammates out).`
+  : proj.sleeperWeek ? `Week ${proj.nextWeek} is Sleeper's projection in this league's scoring; our matchup model is added once the week before is over.`
+  : proj.weekModel ? `Week ${proj.nextWeek} comes from our matchup model (usage, betting line, opponent, teammates out).`
+  : `Week ${proj.nextWeek} is each player's rest-of-season rate times his chance of playing.`;
 
 /**
  * Replacement baselines. `players` is a list of {id, pos, pts}. Each slot's starts (numTeams x count) go, one at a

@@ -167,8 +167,8 @@
       const sc = m.sc && typeof m.sc === 'object' ? m.sc : {};
       const pick = re => Object.fromEntries(Object.entries(sc).filter(([k, v]) => re.test(k) && typeof v === 'number'));
       activeLeague = { id: String(m.id || 'league'), name: String(m.name || 'your league'), sc: statsScoringOf(sc),
-        defSc: pick(DEF_KEY), kSc: pick(K_KEY), startSlots: Array.isArray(m.startSlots) ? m.startSlots.map(String) : [],
-        playoffWeekStart: Number(m.playoffWeekStart) || 15, playoffType: 0, playoffTeams: Number(m.playoffTeams) || 6 };
+        defSc: pick(DEF_KEY), kSc: pick(K_KEY), not: { K: String(m.not?.K || ''), DST: String(m.not?.DST || '') }, startSlots: Array.isArray(m.startSlots) ? m.startSlots.map(String) : [],
+        playoffWeekStart: Number(m.playoffWeekStart) || 15, playoffType: Number(m.playoffType) || 0, playoffTeams: Number(m.playoffTeams) || 6 };
       T = {}; owners = []; ME = '';
       m.teams.forEach(t => { const k = String(t.id); T[k] = { n: String(t.n || '') }; owners.push(k); if (t.me) ME = k; });
       P = []; V = []; OWN = {}; SID_OWNER = {}; SLEEPER_TO_PID = new Map();
@@ -301,11 +301,12 @@
       if (!season || SCHED.loading || SCHED.season === season) return;
       SCHED.loading = true;
       let data = null;
-      try { const r = await fetch(`https://api.sleeper.app/schedule/nfl/regular/${season}`); data = r.ok ? await r.json() : null; } catch (e) { data = null; }
+      try { const r = await fetch(`https://api.sleeper.app/schedule/nfl/regular/${season}?t=${Math.floor(Date.now() / 60000)}`);   // (redraft-trade-calc, Dec 22) ?t=: Sleeper's own saved copy can be 20 minutes old
+        data = r.ok ? await r.json() : null; } catch (e) { data = null; }
       SCHED = { season, data: Array.isArray(data) ? data : null, loading: false };
       if (st.tab === 'scout') renderScoutTab();
       if (st.tab === 'stats' && STV.sub === 'stream') renderStats();
-      if (st.tab === 'stats' && STV.sub === 'proj' && PROJ.pos === 'DST') { try { renderProj(); } catch (e) { /* not ready */ } }   // (Dec 18) Projections → D/ST waits on the schedule
+      if (st.tab === 'stats' && STV.sub === 'proj') { try { renderProj(); } catch (e) { /* not ready */ } }   // (Dec 18) Projections → D/ST waits on the schedule
       muRedrawX();
     }
     // ---- from dynasty-trade-calc index.html lines 7990-7991: team code aliases ----
@@ -610,7 +611,7 @@
       const own = synced && lg.defSc && Object.keys(lg.defSc).length ? lg.defSc : null;
       // (Dec 17, swarm Pass 2) a league that doesn't start a D/ST is scored on Sleeper's standard keys, as the label always said
       // (before, its own keys scored it under a "Standard" label); D/ST shows in every league now, so the label says which
-      return { sc: (startsDef && own) || DEF_STD_SC, startsDef, label: startsDef && own ? `${lg.name || 'your league'} DEF scoring` : synced && !startsDef ? "Standard DEF scoring (your league doesn't start a D/ST)" : 'Standard DEF scoring' };
+      return { sc: (startsDef && own) || DEF_STD_SC, startsDef, label: startsDef && own ? `${lg.name || 'your league'} DEF scoring${lg.not?.DST ? ` (not counting ${lg.not.DST})` : ''}` : synced && !startsDef ? "Standard DEF scoring (your league doesn't start a D/ST)" : 'Standard DEF scoring' };
     }
     // One team-game of DEF points. Special-teams plays use Sleeper's def_st_* keys (not st_td / st_ff / st_fum_rec,
     // which are for players' own return plays); fum_rec_td is not added on top of def_td (checked against League C).
@@ -621,7 +622,7 @@
       const startsK = !!(synced && (lg.startSlots || []).includes('K'));
       const own = synced && lg.kSc && Object.keys(lg.kSc).length ? lg.kSc : null;
       // (Dec 17, swarm Pass 2) same rule as D/ST: a league's own K keys only where it starts a K
-      return { sc: (startsK && own) || K_STD_SC, startsK, label: startsK && own ? `${lg.name || 'your league'} K scoring` : synced && !startsK ? "Standard K scoring (your league doesn't start a K)" : 'Standard K scoring' };
+      return { sc: (startsK && own) || K_STD_SC, startsK, label: startsK && own ? `${lg.name || 'your league'} K scoring${lg.not?.K ? ` (not counting ${lg.not.K})` : ''}` : synced && !startsK ? "Standard K scoring (your league doesn't start a K)" : 'Standard K scoring' };
     }
     // One team-game of kicking in a league's scoring. Sleeper keys: fgm_0_19 … fgm_40_49, fgm_50p (or fgm_50_59 +
     // fgm_60p), fgm (per make), fgm_yds (per yard made), fgm_yds_over_30 (approximated from the made-FG yard total),
@@ -1158,6 +1159,7 @@
         </div>
         ${isDst ? `<div class="text-[11px] font-semibold text-[#A04628] dark:text-[#E08A6A]">${SF.dsort === 'proj' ? `Sorted by projected D/ST points, a total for Weeks ${lo}–${hi} (a bye counts 0): each game = the betting line (the opponent's implied team total, the strongest D/ST signal) plus the defense's own points a game (${formTxt}) and that opponent's effect, both pulled toward average. ${lnNote}` : 'Sorted by matchup only (how generous the opponents are), ignoring how good each defense is and the betting lines. "Projected pts" adds them in.'}</div>` : ''}
         ${isK ? `<div class="text-[11px] font-semibold text-[#A04628] dark:text-[#E08A6A]">${SF.dsort === 'proj' ? `Sorted by projected kicker points, a total for Weeks ${lo}–${hi} (a bye counts 0): each game = the betting line (how much his team is favored by and its implied points, the main kicker signals), a small dome bonus or late-season outdoor cut, and the team's kicking points a game (${formTxt}) pulled toward average. ${lnNote}` : 'Sorted by matchup only (kicking points the opposing defenses allow), ignoring the team\'s own offense and the betting lines. "Projected pts" adds them in.'}</div>` : ''}
+        ${futW.length ? '' : `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">The ${esc(cur)} regular season is over, so this looks back at its last weeks. A new season's schedule shows here once its first week of stats is in.</div>`}
         <div class="text-[11px] ${MUTED}">${isK ? `Weeks ${lo}–${hi} · K · rows are kickers by team; ${byProj ? 'cells: opponent and projected points (~ = no line yet, estimated)' : `cells grade the defense they face: ${SF.metric === 'pae' ? 'K points above expectation that defense allows' : 'K points that defense allows per game'}, ${formTxt}; opponent, rank (1 toughest · ${nD} easiest)`}, ${ksc.label}. Data through Week ${M.weeks}.` : isDst ? `Weeks ${lo}–${hi} · D/ST · rows are defenses to stream; cells grade the offense they face: ${SF.metric === 'pae' ? 'D/ST points above expectation that offense gives up (what each defense scored against it, minus that defense\'s average in its other games)' : 'D/ST points that offense gives up per game'}, ${formTxt} offense, ${dsc.label}. Cells: opponent, offense rank (1 toughest · ${nD} easiest), ${SF.metric === 'pae' ? 'PAE' : 'points'}. Data through Week ${M.weeks}.` : byEdge ? `Weeks ${lo}–${hi} · ${pos} · <b>Edge</b> = points a game a team's ${pos}s together should score above or below their own average, in ${statsScoringNow().league ? 'your league\'s' : 'standard PPR'} scoring, from ${byLine ? 'the points the defense allows and the betting line (implied team total against its usual). Easy and hard matchups usually differ by a point or two for the whole group' : `${E2 ? 'what each defense allows (this season and last), how the betting market rates the matchup, home or away, and playing indoors, all against the games the team has already played. In past seasons the 8 easiest next-4-week schedules beat the 8 hardest by about ' + SE2_GAP[pos].toFixed(1) + ' points a game for the whole group' : `the points each defense allows this season alone (${F.weeks < 1 || thisW <= 1 ? 'no games to go on yet' : 'last season\'s ratings or the betting lines haven\'t loaded'}). Easy and hard schedules usually differ by a point or two for the whole group`}`}, less for one starter. Cells: opponent, defense rank (1 toughest · ${nD} easiest), edge. Data through Week ${M.weeks}.${small ? ' <b>Small sample:</b> only ' + M.weeks + ' week' + (M.weeks === 1 ? '' : 's') + ' played.' : ''}${po.start && !synced ? ' Playoffs = Weeks 15–17 (sync a league for its own).' : ''}` : `Weeks ${lo}–${hi} · ${pos} · ${SF.metric === 'pae' ? `points above expectation allowed (what an offense scores at ${pos} vs that defense, minus its average in its other games)` : `raw ${pos} points allowed per game`}, ${formTxt} defense, in ${statsScoringNow().league ? 'your league\'s' : 'standard PPR'} scoring. Cells: opponent, defense rank (1 toughest · ${nD} easiest), ${SF.metric === 'pae' ? 'PAE' : 'points allowed'}. The small number by each team is its Edge: about how many points a game its ${pos}s together should score above or below their own average. Data through Week ${M.weeks}.${small ? ' <b>Small sample:</b> only ' + M.weeks + ' week' + (M.weeks === 1 ? '' : 's') + ' played.' : ''}${po.start && !synced ? ' Playoffs = Weeks 15–17 (sync a league for its own).' : ''}`}</div>`;
       let body;
       if (phone) {
@@ -1660,22 +1662,24 @@
     const PROJ = { doc: null, sl: null, wk: null, loading: false, err: '', pos: 'ALL', owner: 'all', q: '', show: 60, sort: 'v', dir: -1, cmp: [null, null], open: new Set() };   // sort: v / sl / oursSc / nm / own (Dec 8)
     const PROJ_POS = ['QB', 'RB', 'WR', 'TE'];
     // (Dec 9 audit A-03) Sleeper's current week, fetched once, so a weekly file that is behind it (a missed job) says so
-    let NFL_NOW = null;
+    let NFL_NOW = null, NFL_ST = null;   // NFL_ST: Sleeper's answer in any part of the year
     fetch('https://api.sleeper.app/v1/state/nfl').then(r => (r.ok ? r.json() : null)).catch(() => null).then(s => {
+      NFL_ST = s;
+      if (s && s.season_type !== 'regular') { try { if (st.tab === 'stats') renderStats(); } catch (e) {} }
       if (!s || s.season_type !== 'regular') return;
       NFL_NOW = { season: Number(s.season), week: Number(s.week) };
       try { if (st.tab === 'stats') renderStats(); } catch (e) {}
     });
     function projLoad() {
-      if (PROJ.doc || PROJ.loading) return;
-      PROJ.loading = true;
+      if (PROJ.doc || PROJ.loading || (PROJ.failAt && Date.now() - PROJ.failAt < 30000)) return;   // (redraft-trade-calc, Dec 22) a failed load waits 30 s, as statsLoad does: with no usable file and no NFL week it asked again without pause
+      PROJ.loading = true; PROJ.err = '';
       fetch(`./data/proj.json?t=${Date.now()}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(async doc => {
         let season = doc && doc.season, week = doc && doc.week;
         if (!doc) {   // no file yet: Sleeper alone for the current NFL week
           const s = await fetch('https://api.sleeper.app/v1/state/nfl').then(r => (r.ok ? r.json() : null)).catch(() => null);
           season = s && Number(s.season); week = s && Number(s.week);
         }
-        if (!season || !week) { PROJ.err = 'Projections aren\'t available right now.'; PROJ.loading = false; projRerender(); return; }
+        if (!season || !week) { PROJ.err = 'Projections aren\'t available right now.'; PROJ.failAt = Date.now(); PROJ.loading = false; projRerender(); return; }
         const q = PROJ_POS.map(p => `position[]=${p}`).join('&');
         const sl = await fetch(`https://api.sleeper.com/projections/nfl/${season}/${week}?season_type=regular&${q}`).then(r => (r.ok ? r.json() : [])).catch(() => []);
         const m = {};
@@ -1748,7 +1752,7 @@
     function projKRows(ksc, note) {
       const cur = STATS.index && STATS.index.current, F = cur && STATS.files[cur];
       linesLoad(); if (!F) { if (STATS.index) statsLoad(cur); else statsLoad(); }
-      if (!F || !F.k || !LINES.data) { note('Loading the kicker model (team kicking stats + betting lines)…'); }
+      if (!F || !F.k || !LINES.data) { note(!F && STATS.err ? `${esc(STATS.err)} Until it loads, Proj is Sleeper's kicker projection.` : 'Loading the kicker model (team kicking stats + betting lines)…'); }   // (Dec 22) a failed load isn't still loading
       const KP = F && F.k && LINES.data ? kProjector(F, ksc, false) : null, w = PROJ.doc.week;
       const sl = PROJ.slK || {}, best = {};
       Object.entries(sl).forEach(([sid, x]) => { const tm = teamKey(x.team || (x.player && x.player.team) || ''); if (!tm) return; const v = projPts(x.stats, ksc); if (!best[tm] || v > best[tm].v) best[tm] = { sid, v }; });
@@ -1772,7 +1776,7 @@
       const cur = STATS.index && STATS.index.current, F = cur != null ? STATS.files[cur] : null, w = Number(PROJ.doc.week);
       linesLoad(); if (!F) { if (STATS.index) statsLoad(cur); else statsLoad(); }
       if (F && SCHED.season !== cur) loadSched(cur);
-      if (!F || !F.def || !F.def.length || !LINES.data || SCHED.season !== cur) { note('Loading the D/ST model (team defense stats, the NFL schedule and betting lines)…'); return []; }
+      if (!F || !F.def || !F.def.length || !LINES.data || SCHED.season !== cur) { note(!F && STATS.err ? `${esc(STATS.err)} There are no D/ST projections until it loads.` : 'Loading the D/ST model (team defense stats, the NFL schedule and betting lines)…'); return []; }
       if (!SCHED.data) { note('The NFL schedule didn\'t load, so there are no D/ST projections right now.'); return []; }
       const DP = dstProjector(F, dsc.sc, false, linesIdx()), out = [];
       SCHED.data.filter(g => Number(g.week) === w).forEach(g => [[teamKey(g.home), teamKey(g.away), false], [teamKey(g.away), teamKey(g.home), true]].forEach(([tm, opp, away]) => {
@@ -1814,7 +1818,7 @@
         const p = sid2p.get(r.sid), on = win === i, o = ownOf(r);
         return `<div class="rounded-xl border ${on ? 'border-emerald-500 ring-1 ring-emerald-500/40 bg-emerald-500/[0.06]' : 'border-[#e3e6eb] dark:border-[#2a3039]'} p-3 min-w-0">
           <div class="flex items-center gap-1.5 min-w-0">${posTag(r.pos)}${p ? `<button type="button" data-player="${p.id}" class="text-xs font-bold truncate hover:underline cursor-pointer text-left">${esc(r.nm)}</button>` : `<span class="text-xs font-bold truncate">${esc(r.nm)}</span>`}</div>
-          <div class="mt-0.5 text-[10.5px] ${sub} truncate">${esc(r.team)}${r.opp ? ` vs ${esc(r.opp)}` : ''}${o ? ` · ${esc(o)}` : ''}${r.inj ? ` <span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300">${esc(r.inj)}</span>` : ''}</div>
+          <div class="mt-0.5 text-[10.5px] ${sub} truncate">${esc(r.team)}${r.opp ? ` vs ${esc(r.opp)}` : ''}${projBegun(r.team)}${o ? ` · ${esc(o)}` : ''}${r.inj ? ` <span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300">${esc(r.inj)}</span>` : ''}</div>
           <div class="mt-2 flex items-end justify-between gap-2"><span class="text-2xl font-extrabold cm-num" style="font-variant-numeric:tabular-nums">${r.v.toFixed(1)}</span>${on ? `<span class="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">▲ +${Math.abs(gap).toFixed(1)}</span>` : ''}</div>
           <div class="text-[10.5px] ${sub} cm-num" style="font-variant-numeric:tabular-nums">Slp ${r.sl == null ? '—' : r.sl.toFixed(1)} · Ours ${(r.oursSc ?? r.ours) == null ? '—' : (r.oursSc ?? r.ours).toFixed(1)}</div></div>`; };
       let note = '';
@@ -1911,10 +1915,18 @@
       return box(`<div class="grid grid-cols-3 gap-1.5">${tile('Floor · P20', q[0], '1 in 5 weeks below')}${tile('Median · P50', q[1], 'the middle week')}${tile('Ceiling · P80', q[2], '1 in 5 weeks above')}</div>
         <div class="text-[11px] ${MUTED}">Proj ${f1(r.v)} is the average week${q[1] < r.v ? ', so it sits above the median: a few big games pull the average up' : ''}. ${isKP ? 'Standard kicker scoring' : scaled ? 'This league\'s scoring' : 'Full PPR'}; ${esc(method)}.</div>`);
     }
+    // (Dec 21 season-moments check on the dynasty site; here Dec 22) his game this week has kicked off: the row says so, so he isn't read as a start for later
+    function projBegun(tm) {
+      const d = PROJ.doc; if (!d || !SCHED.data || Number(SCHED.season) !== Number(d.season)) return '';
+      const iso = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()), k = teamKey(tm);   // Sleeper's dates are US ones
+      const g = SCHED.data.find(x => Number(x.week) === Number(d.week) && (teamKey(x.home) === k || teamKey(x.away) === k));
+      return !g || Number(d.week) < 1 ? '' : g.status === 'in_game' ? ' · playing now' : /^complete$/.test(g.status) || String(g.date) < iso ? ' · played' : '';
+    }
     function renderProj() {
       const pane = document.getElementById('projPane');
       if (!pane) return;
       if (!PROJ.doc) { projLoad(); pane.innerHTML = `<div class="p-4 text-xs ${MUTED}">${PROJ.err || 'Loading this week\'s projections…'}</div>`; return; }
+      if (PROJ.pos !== 'DST' && SCHED.season !== Number(PROJ.doc.season)) loadSched(Number(PROJ.doc.season));   // which games have kicked off (D/ST loads its own season's)
       const { sc, league } = statsScoringNow();
       const sid2p = new Map(); P.forEach(p => { if (p && p.sleeperId) sid2p.set(String(p.sleeperId), p); });
       const ownerOf = sid => { const p = sid2p.get(sid); return p && OWN[p.id] !== undefined ? OWN[p.id] : (SID_OWNER[sid] ?? null); };   // (Dec 5 audit) Sleeper roster when he isn't on the value list
@@ -1967,6 +1979,8 @@
           <input id="projSearch" type="search" placeholder="Find a player…" value="${esc(PROJ.q)}" class="w-36 bg-[#f6f7f9] dark:bg-[#0f1216] border border-[#d6dbe3] dark:border-[#2e3540] rounded-lg px-2.5 py-1.5" />
         </div>
         <div class="text-[11px] ${MUTED}"><b>Week ${d.week} projections</b>, ${isDP ? `${esc(dsc.label)}. ${kNote}` : isKP ? `${esc(ksc.label)}. ${kNote}` : `${league ? `${esc(league)} scoring` : 'full PPR (sync a league for its scoring)'}. ${hasOurs ? `${d.mix ? `Proj mixes Sleeper's projection and ours (usage, recent scoring, Vegas lines, matchup, teammates out)${projCons() ? `, plus the expert consensus rankings${projRanked() ? '' : ' once this week\'s are out (usually Wednesday or Thursday)'}` : ''}, weighed by a model. Tested on 2022–2026, each season by a model fit on earlier ones, it put ${projCons() ? '57.5' : '57.3'}% of close start / sit pairs in the right order, against Sleeper's 56.5% and the old fixed mix's 57.0%.` : `Sleeper's projection moved toward ours (usage, recent scoring, Vegas lines, matchup, teammates out): ${PROJ_POS.map(p => `${p} ${Math.round(100 * ((d.blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}%`).join(', ')} ours, about level with Sleeper alone in the backtest.${d.m && Object.keys(d.m).length ? ' That is every player still to play: this run made no new mix. Players whose games have started keep the number they had.' : ''}`} Sleeper and Ours (same scoring) show where they disagree.${d.built ? ` Built ${esc(d.built.slice(0, 10))}.` : ''}` : 'Our model\'s file isn\'t posted yet, so these are Sleeper\'s alone.'}`} Proj is shaded within each position (green = top of that position's startable group, red = bottom).${isDP ? '' : ' D/ST projections are under the D/ST pill and on Schedule Edge → D/ST.'}</div>
+        ${SCHED.season === Number(d.season) && !SCHED.data ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Sleeper's schedule didn't load, so players who have already played this week aren't marked.</div>` : ''}
+        ${NFL_ST && (NFL_ST.season_type !== 'regular' || Number(NFL_ST.season) > Number(d.season)) ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">These are last season's Week ${esc(d.week)} projections (${esc(d.season)}). New ones start with Week 1.</div>` : ''}
         ${NFL_NOW && NFL_NOW.season === Number(d.season) && NFL_NOW.week > Number(d.week) ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">These are Week ${esc(d.week)} projections, and Sleeper is on Week ${NFL_NOW && NFL_NOW.week}: the projections job hasn't run for this week yet.</div>` : ''}`;
       const th = 'px-2 py-1.5 text-left font-bold text-[10px] uppercase tracking-wider';
       // (Dec 18) D/ST rows open Schedule Edge's D/ST drawer; their roster tags show only where the league starts a D/ST
@@ -2000,7 +2014,7 @@
         const o = r.own != null && T[r.own] ? T[r.own].n : '';
         return `<tr class="border-t border-[#e3e6eb] dark:border-[#2a3039]">
           <td class="px-2 py-1 tabular-nums whitespace-nowrap ${MUTED}">${projRangeBtn(r)}${no[r.sid]}</td>
-          <td class="px-2 py-1 sticky left-0 z-[1] bg-white dark:bg-[#171b21]">${(() => { const p = sid2p.get(String(r.sid)); return p ? `<button type="button" data-player="${p.id}" class="font-semibold text-left hover:underline cursor-pointer">${esc(r.nm)}</button>` : `<span class="font-semibold">${esc(r.nm)}</span>`; })()} <span class="text-[10px] ${MUTED}"><span title="${esc(r.pos)}${rk[r.sid]} by this week's projection">${esc(r.pos)}${rk[r.sid]}</span> · ${esc(r.team)}${r.opp ? `${r.away ? ' @ ' : ' vs '}${esc(r.opp)}` : ''}</span>${r.inj ? ` <span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300">${esc(r.inj)}</span>` : ''}</td>
+          <td class="px-2 py-1 sticky left-0 z-[1] bg-white dark:bg-[#171b21]">${(() => { const p = sid2p.get(String(r.sid)); return p ? `<button type="button" data-player="${p.id}" class="font-semibold text-left hover:underline cursor-pointer">${esc(r.nm)}</button>` : `<span class="font-semibold">${esc(r.nm)}</span>`; })()} <span class="text-[10px] ${MUTED}"><span title="${esc(r.pos)}${rk[r.sid]} by this week's projection">${esc(r.pos)}${rk[r.sid]}</span> · ${esc(r.team)}${r.opp ? `${r.away ? ' @ ' : ' vs '}${esc(r.opp)}` : ''}${projBegun(r.team)}</span>${r.inj ? ` <span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300">${esc(r.inj)}</span>` : ''}</td>
           ${rngCell(r)}
           <td class="px-2 py-1 text-right tabular-nums font-extrabold"><span class="inline-block min-w-[2.6rem] px-1.5 py-0.5 rounded-md"${projHeat(r)}>${r.v.toFixed(1)}</span></td>
           <td class="px-2 py-1 text-right tabular-nums ${MUTED}">${r.sl == null ? '—' : r.sl.toFixed(1)}</td>
@@ -2023,7 +2037,7 @@
       const pjRows = NLp ? `<div class="pj-rows divide-y divide-[#e3e6eb] dark:divide-[#2a3039] -mx-1">${rows.slice(0, PROJ.show).map((r, i) => { const o = r.own != null && T[r.own] ? T[r.own].n : '', p = sid2p.get(String(r.sid));
           return `<div class="px-1 py-2 flex items-center justify-between gap-2 min-h-[52px]"><div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 min-w-0"><span class="w-5 shrink-0 text-[10.5px] tabular-nums ${MUTED}">${no[r.sid]}</span>${posTag(r.pos)}<span class="text-[10px] font-bold ${MUTED} shrink-0" title="${esc(r.pos)}${rk[r.sid]} by this week's projection">${esc(r.pos)}${rk[r.sid]}</span>${p ? `<button type="button" data-player="${p.id}" class="text-xs font-bold truncate hover:underline cursor-pointer text-left">${esc(r.nm)}</button>` : `<span class="text-xs font-bold truncate">${esc(r.nm)}</span>`}${r.inj ? `<span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 shrink-0">${esc(r.inj)}</span>` : ''}</div>
-            <div class="pl-6 mt-0.5 text-[10.5px] ${MUTED} truncate">${esc(r.team)}${r.opp ? `${r.away ? ' @ ' : ' vs '}${esc(r.opp)}` : ''}${tagsOn ? ` · ${o ? esc(o) : 'FA'}` : ''} · Slp ${r.sl == null ? '—' : r.sl.toFixed(1)} / <span${noOursTip(r)}>Ours ${oursOf(r) == null ? '—' : oursOf(r).toFixed(1)}</span></div></div>
+            <div class="pl-6 mt-0.5 text-[10.5px] ${MUTED} truncate">${esc(r.team)}${r.opp ? `${r.away ? ' @ ' : ' vs '}${esc(r.opp)}` : ''}${projBegun(r.team)}${tagsOn ? ` · ${o ? esc(o) : 'FA'}` : ''} · Slp ${r.sl == null ? '—' : r.sl.toFixed(1)} / <span${noOursTip(r)}>Ours ${oursOf(r) == null ? '—' : oursOf(r).toFixed(1)}</span></div></div>
             <span class="shrink-0 flex items-center">${projRangeBtn(r, true)}<span class="min-w-[3rem] px-2 py-1 rounded-lg text-center text-xs font-extrabold tabular-nums"${projHeat(r)}>${r.v.toFixed(1)}</span></span></div>${PROJ.open.has(String(r.sid)) ? `<div class="px-1 pb-2">${drawer(r)}</div>` : ''}`; }).join('') || `<div class="p-4 text-xs ${MUTED}">No players match.</div>`}</div>` : '';
       pane.innerHTML = head + cmpBox + pjSort + pjRows + `<div class="${NLp ? 'pj-tbl ' : ''}overflow-x-auto"><table class="w-full text-xs"><thead><tr>
           <th class="${th}">#</th>${sortTh('nm', 'Player', th + ' sticky left-0 z-[1] bg-white dark:bg-[#171b21]')}${rngHead}${sortTh('v', 'Proj', th + ' text-right', 'The blend of Sleeper\'s projection and ours')}${sortTh('sl', 'Sleeper', th + ' text-right', 'Sleeper\'s projection in this scoring')}${sortTh('oursSc', 'Ours', th + ' text-right', isDP ? 'Our D/ST projection, in this scoring' : isKP ? 'Our kicker model, in this scoring' : 'Our model alone, in this scoring (league extras like a TE premium follow Sleeper\'s catch projection)')}${owners.length ? sortTh('own', 'Roster', th) : `<th class="${th}">Roster</th>`}
@@ -2157,10 +2171,11 @@
       const lo = STV.view === 'week' ? STV.week : STV.view === 'last4' ? Math.max(1, F.weeks - 3) : 1, hi = STV.view === 'week' ? STV.week : F.weeks;
       const q = STV.q.trim().toLowerCase();
       // byes: 3 of the last 4 weeks counts; a typed search shows everyone with 1+ game, so part-timers can always be looked up
-      const minG = q || STV.view === 'week' ? 1 : STV.view === 'last4' ? Math.min(STV.minG, 3) : STV.minG;
+      const mG = Math.min(STV.minG, Math.max(1, F.weeks || 1));   // (Dec 21, dynasty site) the 4+ default left the table empty through Week 3
+      const minG = q || STV.view === 'week' ? 1 : STV.view === 'last4' ? Math.min(mG, 3) : mG;
       // (Dec 11, Fable R28-05) the row number is his place in the unsearched list (same filters and sort), as patch 114
       // did for Projections; a searched player below that list's games filter shows no number
-      const minG0 = STV.view === 'week' ? 1 : STV.view === 'last4' ? Math.min(STV.minG, 3) : STV.minG;
+      const minG0 = STV.view === 'week' ? 1 : STV.view === 'last4' ? Math.min(mG, 3) : mG;
       const rowsOut = [], pool = [];   // pool: every player at the position in these weeks (heat colors rank against it)
       F.players.forEach(pl => {
         const pid = statsPid(pl.sl, pl), vp = pid != null ? P[pid] : null;

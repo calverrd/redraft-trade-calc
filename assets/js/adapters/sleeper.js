@@ -1,7 +1,8 @@
 // Sleeper -> LeagueState (CLAUDE.md section 2). Client-side, no sign-in: Sleeper's league endpoints are public.
 // Field meanings below are from Sleeper's API docs (docs.sleeper.com) unless a comment says otherwise.
 
-import { SCHEMA_VERSION } from '../state/leagueState.js?v=8a835a73';
+import { SCHEMA_VERSION } from '../state/leagueState.js?v=f081ea1d';
+import { playoffRounds } from '../engines/vorp.js?v=a2667327';
 
 const API = 'https://api.sleeper.app/v1';
 
@@ -29,17 +30,58 @@ const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const pts = (whole, dec) => num(whole) + num(dec) / 100;   // Sleeper splits points into fpts + fpts_decimal (hundredths)
 
 // Playoff byes aren't in Sleeper's settings. Derived: a bracket fills to the next power of two, and the top seeds get
-// the empty spots (6 teams -> 8-team bracket -> 2 byes; 4 or 8 -> 0). Hand-derived, not read from Sleeper; the
-// League tab (Phase 2) should read the league's own /winners_bracket when it needs the exact bracket.
+// the empty spots (6 teams -> 8-team bracket -> 2 byes; 4 or 8 -> 0). Hand-derived, not read from Sleeper; once the
+// playoffs start, the league's own /winners_bracket gives the real field (playoffField below).
 export function playoffByes(teams) {
   if (!(teams > 1)) return 0;
   const size = 2 ** Math.ceil(Math.log2(teams));
   return size - teams < teams ? size - teams : 0;
 }
 
-async function defaultFetchJson(path) {
+// The league's week once its season is over: past every week, so all of them count as played (Dec 22; it was 18, which left Week 18 out).
+export const SEASON_OVER = 19;
+/** The week of the league's season Sleeper is on. /state/nfl counts the NFL's preseason and playoff weeks from 1 again (season_type 'pre' / 'post'), and is
+ *  at 0 in the off-season ('off'): before the league's season that's week 0 here, after it SEASON_OVER (also for an old league nobody closed). */
+export function leagueWeek(league, nfl) {
+  const same = String(nfl?.season) === String(league.season), type = nfl?.season_type || 'regular';
+  if (same && type === 'regular') return Math.max(0, num(nfl.week));
+  return league.status === 'complete' || (same && type === 'post') || Number(league.season) < Number(nfl?.season) ? SEASON_OVER : 0;
+}
+
+/** Weeks the playoffs take: settings.playoff_round_type 0 = one week a round, 1 = a two-week final, 2 = two weeks each round. */
+export function playoffWeeks(st) {
+  const rounds = playoffRounds(num(st.playoff_teams)), type = num(st.playoff_round_type);
+  return type === 2 ? 2 * rounds : type === 1 && rounds ? rounds + 1 : rounds;
+}
+
+/**
+ * The real playoff field, from Sleeper's winners bracket: {teams: [ids, best seed first], byes: [ids], seeded}. The bracket's first round says who
+ * plays whom, not the seed numbers (and a re-seeded league's second round is blank until it's set). Seeds come from the table: by record (wins, then
+ * points), or with the division winners first when the league has divisions, whichever gives the first round the bracket has. Neither fits
+ * (seeds set by hand): seeded is false, and the page says "in" without a number. size: the league's playoff teams. Null when the bracket
+ * isn't up yet or doesn't say who has a bye.
+ */
+export function playoffField(bracket, teams, size) {
+  const r1 = (bracket || []).filter(g => g.r === 1 && g.t1 != null && g.t2 != null), pair = (a, b) => [String(a), String(b)].sort().join('|');
+  if (!r1.length) return null;
+  const inR1 = r1.flatMap(g => [String(g.t1), String(g.t2)]);
+  const wait = [...new Set(bracket.filter(g => g.r === 2).flatMap(g => [[g.t1, g.t1_from], [g.t2, g.t2_from]]).filter(([t, from]) => t != null && !from).map(([t]) => String(t)))].filter(t => !inR1.includes(t));
+  const n = Math.max(size || 0, inR1.length + wait.length), k = n - inR1.length, games = new Set(r1.map(g => pair(g.t1, g.t2)));
+  const wins = t => t.record.wins + t.record.ties / 2, table = [...teams].sort((a, b) => wins(b) - wins(a) || b.pf - a.pf);
+  const winners = table.filter((t, i) => t.division && table.findIndex(x => x.division === t.division) === i);
+  for (const order of [table, [...winners, ...table.filter(t => !winners.includes(t))]]) {
+    const ids = order.map(t => t.teamId).slice(0, n), want = [];
+    for (let i = k, j = n - 1; i < j; i++, j--) want.push(pair(ids[i], ids[j]));   // after the byes: the best seed left against the worst
+    if (wait.every(t => ids.slice(0, k).includes(t)) && want.length === games.size && want.every(p => games.has(p))) return { teams: ids, byes: ids.slice(0, k), seeded: true };
+  }
+  return wait.length === k ? { teams: table.map(t => t.teamId).filter(t => wait.includes(t) || inR1.includes(t)), byes: wait, seeded: false } : null;
+}
+
+// Sleeper's servers answer with a saved copy: rosters up to 5 minutes old, a week's scores 1, and twice that or more after a quiet spell (their
+// cache-control, read Dec 22, 2026). fresh: for what a lineup is locked by, an address that changes every minute gets today's answer.
+async function defaultFetchJson(path, fresh = false) {
   let r;
-  try { r = await fetch(API + path); }
+  try { r = await fetch(API + path + (fresh ? `?t=${Math.floor(Date.now() / 60000)}` : '')); }
   catch { throw new Error("Couldn't reach Sleeper. Check your connection and try again."); }   // the browser's own message is just "Failed to fetch"
 
   if (!r.ok) throw new Error(`Sleeper ${path}: HTTP ${r.status}`);
@@ -48,10 +90,11 @@ async function defaultFetchJson(path) {
 
 /**
  * @param {string} leagueId
- * @param {{ fetchJson?: (path:string)=>Promise<any>, index: ReturnType<import('./players.js?v=4a849f44').makeIndex>, now?: Date }} opts
+ * @param {{ fetchJson?: (path:string, fresh?:boolean)=>Promise<any>, index: ReturnType<import('./players.js?v=4a849f44').makeIndex>, now?: Date, prev?: object|null }} opts
+ *   prev: the saved LeagueState, if any: a week Sleeper doesn't send this time keeps the rows it had
  * @returns {Promise<{ state: object, warnings: string[] }>}
  */
-export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, index, now = new Date() } = {}) {
+export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, index, now = new Date(), prev = null } = {}) {
   const warnings = [];
   const id = String(leagueId).trim();
   if (!/^\d+$/.test(id)) throw new Error('A Sleeper league ID is all digits.');
@@ -60,11 +103,11 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   const st = league.settings || {};
   if (st.type === 2) throw new Error('This is a dynasty league. This site is for redraft and keeper leagues; use the dynasty site instead.');
   const [users, rosters, tradedRaw, nfl, drafts] = await Promise.all([
-    fetchJson(`/league/${id}/users`), fetchJson(`/league/${id}/rosters`), fetchJson(`/league/${id}/traded_picks`),
+    fetchJson(`/league/${id}/users`), fetchJson(`/league/${id}/rosters`, true), fetchJson(`/league/${id}/traded_picks`),
     fetchJson('/state/nfl'), fetchJson(`/league/${id}/drafts`).catch(() => [])
   ]);
   const season = parseInt(league.season, 10);
-  const currentWeek = String(nfl?.season) === String(league.season) ? Math.max(0, num(nfl.week)) : (league.status === 'complete' ? 18 : 0);
+  const currentWeek = leagueWeek(league, nfl);
 
   // starter slots, counted by kind and kept in roster order
   const slots = new Map(); let bench = 0;
@@ -122,16 +165,35 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   // regular season's pairings ahead of time; playoff pairings only appear once the bracket is set.
   const regEnd = num(league.settings?.playoff_week_start) > 1 ? num(league.settings.playoff_week_start) - 1 : 0;
   const lastWeek = Math.min(Math.max(currentWeek || 0, currentWeek > 0 ? regEnd : 0), 18);
-  const weekRows = await Promise.all(Array.from({ length: lastWeek }, (_, i) => fetchJson(`/league/${id}/matchups/${i + 1}`).catch(() => [])));
+  // a week that fails is asked for once more; then the last sync's rows stand in, and if there are none the week is listed as missing, so records and
+  // odds are never quietly worked out without it (Dec 22)
+  const readWeek = w => fetchJson(`/league/${id}/matchups/${w}`, w === currentWeek), weekRows = await Promise.all(Array.from({ length: lastWeek }, (_, i) => readWeek(i + 1).catch(() => readWeek(i + 1)).catch(() => null)));
+  const old = prev && prev.leagueId === id && prev.season === season ? prev : null, kept = [], missingWeeks = [];
   const matchups = [];
   weekRows.forEach((rows, i) => {
-    for (const m of rows || []) {
+    if (rows == null) { const was = (old?.matchups || []).filter(m => m.week === i + 1); if (was.length) { matchups.push(...was); kept.push(i + 1); } else missingWeeks.push(i + 1); return; }
+    for (const m of rows) {
       if (m.matchup_id == null || !teamIds.has(String(m.roster_id))) continue;   // null matchup_id = no game that week
       const starters = [], sp = [];
       (m.starters || []).forEach((p, j) => { if (p && p !== '0') { starters.push(String(p)); sp.push(num((m.starters_points || [])[j])); } });   // '0' = empty slot
       matchups.push({ week: i + 1, matchupId: num(m.matchup_id), teamId: String(m.roster_id), points: num(m.custom_points != null ? m.custom_points : m.points), starters, starterPoints: sp });   // a commissioner's score override wins
     }
   });
+
+  if (kept.length) warnings.push(`Sleeper didn't send week(s) ${kept.join(', ')} just now, so those are from the last sync.`);
+  if (missingWeeks.length) warnings.push(`Sleeper didn't send week(s) ${missingWeeks.join(', ')}, so records against every team, luck and playoff odds leave them out. Sync again in a minute.`);
+
+  // this week's lineups, spot by spot, for every team (a team with a bye or out of the playoffs has one too): once a player's game kicks off he keeps
+  // his spot. Points come with the week's rows; without them, the lineup on the roster and no points
+  const spots = (league.roster_positions || []).filter(rp => rp !== 'BN' && rp !== 'IR' && rp !== 'TAXI');
+  const lineOf = (starters, points) => spots.map((rp, i) => SLOT_MAP[rp] && { slot: SLOT_MAP[rp].slot, playerId: starters[i] && starters[i] !== '0' ? String(starters[i]) : null, points: points ? num(points[i]) : null }).filter(Boolean);
+  const lineups = currentWeek >= 1 && currentWeek <= 18 ? { week: currentWeek, teams: {} } : null, rowsNow = lineups && weekRows[currentWeek - 1];
+  if (lineups) for (const r of rosters || []) {
+    const m = (rowsNow || []).find(x => x.roster_id === r.roster_id);
+    if (m?.starters) lineups.teams[String(r.roster_id)] = lineOf(m.starters, m.starters_points); else if (r.starters) lineups.teams[String(r.roster_id)] = lineOf(r.starters, null);
+  }
+  // the playoffs are on (or over): the real field
+  const bracket = regEnd && currentWeek > regEnd ? playoffField(await fetchJson(`/league/${id}/winners_bracket`).catch(() => null), teams, num(st.playoff_teams)) : null;
 
   const tradedPicks = (tradedRaw || []).filter(p => teamIds.has(String(p.roster_id)) && teamIds.has(String(p.owner_id)))
     .map(p => ({ season: parseInt(p.season, 10), round: num(p.round), originalTeamId: String(p.roster_id), ownerTeamId: String(p.owner_id) }));
@@ -159,6 +221,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   const ids = new Set();
   teams.forEach(t => { t.roster.forEach(x => ids.add(x)); t.ir.forEach(x => ids.add(x)); });
   matchups.forEach(m => m.starters.forEach(x => ids.add(x)));
+  for (const line of Object.values(lineups?.teams || {})) for (const x of line) if (x.playerId) ids.add(x.playerId);
   draftPicks.forEach(p => ids.add(p.playerId));
   let fromPick = 0;
   for (const pid of ids) {
@@ -174,6 +237,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
     const keep = x => !!players[x];
     teams.forEach(t => { t.roster = t.roster.filter(keep); t.ir = t.ir.filter(keep); t.keepers = t.keepers.filter(k => keep(k.playerId)); });
     matchups.forEach(m => { const k = m.starters.map(keep); m.starters = m.starters.filter((_, j) => k[j]); m.starterPoints = m.starterPoints.filter((_, j) => k[j]); });
+    for (const line of Object.values(lineups?.teams || {})) for (const x of line) if (x.playerId && !keep(x.playerId)) x.playerId = null;
     warnings.push(`${dropped.length} player id(s) left out: not a QB/RB/WR/TE/K/DST in players.json (${dropped.slice(0, 5).join(', ')}${dropped.length > 5 ? ', ...' : ''})`);
   }
   // each left-out id, with what's known about why: a draft pick naming a non-fantasy position, or unknown
@@ -197,7 +261,8 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
       starterSlots: [...slots.values()],
       benchSlots: bench,
       irSlots: num(st.reserve_slots),
-      playoffs: { teams: playoffTeams, startWeek: num(st.playoff_week_start), byes: playoffByes(playoffTeams) },
+      playoffs: { teams: playoffTeams, startWeek: num(st.playoff_week_start), byes: playoffByes(playoffTeams), weeks: playoffWeeks(st) },
+      median: num(st.league_average_match) === 1,   // every team also plays the week's median: two results a week
       divisions,
       waivers: { type: WAIVER[st.waiver_type] || 'rolling', budget: faabBudget },
       keeper: { keepersPerTeam: num(st.max_keepers), costType: draftType === 'auction' ? 'dollars' : 'round', costRule: '', maxYearsKept: null },
@@ -215,7 +280,8 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
       slotToTeam,
       lastPickSeen: keepPicks.reduce((m, p) => Math.max(m, p.pickNo), 0),
       picks: keepPicks
-    }
+    },
+    ...(lineups ? { lineups } : {}), ...(bracket ? { bracket } : {}), ...(missingWeeks.length ? { missingWeeks } : {})
   };
   if (mode === 'keeper') {
     try {

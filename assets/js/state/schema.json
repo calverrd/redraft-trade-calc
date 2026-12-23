@@ -181,8 +181,14 @@
             },
             "byes": {
               "$ref": "#/definitions/int0"
+            },
+            "weeks": {
+              "$ref": "#/definitions/int0"
             }
           }
+        },
+        "median": {
+          "type": "boolean"
         },
         "divisions": {
           "type": "array",
@@ -611,6 +617,91 @@
             }
           }
         }
+      }
+    },
+    "lineups": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional (Dec 22). Each team's lineup in the week in progress, spot by spot as the league has it: a player whose game has kicked off keeps his spot. points: what he has so far; null when only the lineup was sent.",
+      "required": [
+        "week",
+        "teams"
+      ],
+      "properties": {
+        "week": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18
+        },
+        "teams": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "slot",
+                "playerId",
+                "points"
+              ],
+              "properties": {
+                "slot": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "playerId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "points": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "bracket": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional (Dec 22). The platform's own playoff field once the regular season is over: teams (best seed first), byes, and seeded: false when the seed numbers can't be told.",
+      "required": [
+        "teams",
+        "byes",
+        "seeded"
+      ],
+      "properties": {
+        "teams": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "byes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "seeded": {
+          "type": "boolean"
+        }
+      }
+    },
+    "missingWeeks": {
+      "type": "array",
+      "description": "Optional (Dec 22). Weeks the platform didn't send at the last sync and no earlier sync had.",
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 18
       }
     },
     "keeperHistory": {

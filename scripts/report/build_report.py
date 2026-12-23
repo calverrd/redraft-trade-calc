@@ -21,7 +21,7 @@ Nothing is written unless the checks at the bottom pass; an existing edition for
 Role score = the site's Role Forecast (index.html UTIL_W): snap share, rush share, target share, air-yard share and PPR
 points per game -> forecast PPR PPG over the next four games, scaled 0-100. "Now" = his last 3 games played inside the
 last 4 weeks; "before" = his earlier games this season (3+ needed)."""
-import json, os, re, sys, math
+import csv, json, os, re, sys, math
 from datetime import datetime, timezone
 
 LONG_OUT = re.compile(r"^(IR|PUP|NFI|Sus)", re.I)   # Sleeper's long-term statuses (weekly Out / Doubtful / Questionable aren't)
@@ -96,6 +96,17 @@ def load_stats(ROOT, season):
         for r in rows: r["fp"] = ppr(r)
         P[pid] = dict(n=p["n"], pos=p["pos"], sl=p.get("sl"), rows=sorted(rows, key=lambda r: r["w"]))
     return d, P
+
+
+def finished_week(RAW, season, newest):
+    """(redraft-trade-calc, Dec 22) The last week with every game final. The dynasty site builds an edition on Tuesday; this one builds every
+    morning, so from Friday on the stats already hold a game or two of the new week, and an edition on those called it the week that was. newest = the
+    newest week in the stats; without games.csv it's taken as finished, as before."""
+    path = os.path.join(RAW, "games.csv")
+    if not os.path.exists(path): return newest
+    with open(path, encoding="utf-8") as f:
+        left = [g for g in csv.DictReader(f) if g.get("season") == str(season) and g.get("game_type") == "REG" and g.get("week") == str(newest) and g.get("home_score") in (None, "", "NA")]
+    return newest - 1 if left else newest
 
 
 def role(pos, rows, tcar):
@@ -181,7 +192,10 @@ def main():
     RAW, ROOT = args[0], args[1]
     assert not (flags - {"--stale-ok"}), f"unknown flag: {sorted(flags - {'--stale-ok'})}"
     seasons = sorted(int(f[:4]) for f in os.listdir(os.path.join(ROOT, "data/stats")) if f[:4].isdigit() and f.endswith(".json"))
-    season = seasons[-1]; d, P = load_stats(ROOT, season); W = int(d["weeks"])
+    season = seasons[-1]; d, P = load_stats(ROOT, season); W = finished_week(RAW, season, int(d["weeks"]))
+    if W < int(d["weeks"]):   # leave the week in progress out of everything below
+        for p in P.values(): p["rows"] = [r for r in p["rows"] if r["w"] <= W]
+        P = {k: p for k, p in P.items() if p["rows"]}
     if d.get("final"): print(f"{season} is final: no weekly edition"); return
     if W < 3: print("fewer than 3 weeks played: no edition yet"); return
     tcar = team_carries(P)
