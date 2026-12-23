@@ -120,7 +120,8 @@ export function kdstStats(state) {
 // - injury tags (data/depth.json): Out, IR, PUP, NFI, suspended or Doubtful = no points (Doubtful players played 1% of
 //   the time, 139 reports, 2020-2025). A tag left over from a game already played says nothing about the next one, so an
 //   Out or Doubtful tag counts from the Thursday after his team's last game (Wednesday brings the new week's first
-//   practice reports); until then, and for a player on IR whom Sleeper projects to return, the projection decides.
+//   practice reports); until then, and for a player on IR whom Sleeper projects to return, the projection decides. On a Monday, with the site on
+//   the next week already, a tag on one of Monday night's teams is about tonight: it counts there and not for the next week (Dec 23).
 // Later weeks: the rest-of-season model's rate x his chance of playing (it has the injury tags in it). When he's ruled
 // out of next week, the games he's expected to play fall in the weeks after it.
 // The projected weeks start with the first one that has at least half its teams still to play, so on Sunday night and
@@ -142,6 +143,13 @@ export function staleTag(tag, updatedAt, lastGame) {
  *  (Christmas) waits for the following week's Thursday. 1970-01-01 was a Thursday, so Thursdays are multiples of 7.
  *  build_ros.py's tags_fresh_from() is the same rule. */
 export const tagsFreshFrom = lastDay => Math.ceil((lastDay + 2) / 7) * 7;
+/** His injury status for the week the site is on: {injury: a tag about that week's game, lastWeekTag: one about the game before it}. behind: teams that
+ *  still have a game in the week before (Monday night's, once the site has moved on): their Out and Doubtful tags are about that game (Dec 23: they
+ *  were read as about the week after, so a player ruled out on Monday stood at 0 for the next week until Tuesday's build). */
+export function injuryStatus(news, id, ros, team, behind = []) {
+  const tag = injuryTag(news, id), t = NFLVERSE_TEAM[team] || team, stale = staleTag(tag, news?.depth?.updatedAt, ros?.lastGame?.[t]) || (WEEK_OUT.test(tag || '') && behind.includes(t));
+  return { injury: stale ? null : tag, lastWeekTag: stale ? tag : null };
+}
 const statPts = (cols, vals, sc) => cols.reduce((a, c, i) => a + (sc[c] ? sc[c] * vals[i] : 0), 0);
 // clock (engines/gameClock.js, optional; Dec 22): a week whose last game is over by Sleeper's schedule is behind us, whatever the file says (an
 // old file, or the hours between Monday night and the morning's build).
@@ -160,6 +168,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
     const play = Object.keys(teamGames).filter(t => !(ros.byes[t] || []).includes(weeks[0]));
     if (play.length && play.filter(t => teamGames[t].has(weeks[0])).length < play.length / 2) { overWeek = weeks[0]; weeks = weeks.slice(1); }
   }
+  const behind = overWeek == null ? [] : Object.keys(teamGames).filter(t => teamGames[t].has(overWeek));   // see injuryStatus
   const w0 = weeks[0], wk = news?.week, sl = news?.sleeper;
   const isWeek = (doc, w) => inSeason && doc && Number(doc.season) === Number(ros.season) && w != null;
   const modelFor = w => !!(isWeek(wk, w) && wk.p && Number(wk.week) === w), linesFor = w => (isWeek(sl, w) ? sl.weeks?.[w] || null : null);
@@ -196,20 +205,18 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       const line = Object.fromEntries(ros.stats.map((s, i) => [s, p.pg[i] || 0]));
       const perGame = scoreLine(line, p.pos, settings.scoring);
       const g = teamGames[p.team];
-      const tag = injuryTag(news, id), stale = staleTag(tag, news?.depth?.updatedAt, ros.lastGame?.[p.team]);
+      const { injury, lastWeekTag } = injuryStatus(news, id, ros, p.team, behind), tag = injury || lastWeekTag, stale = !!lastWeekTag;
       const avail = p.avail;
       const weekly = Object.fromEntries(weeks.map(w => [w, g.has(w) ? perGame * avail : 0]));
-      let next = 'ros';
+      const tonight = overWeek != null && g.has(overWeek) ? weekPts(id, p, line, perGame, avail, tag, staleTag(tag, news?.depth?.updatedAt, ros.lastGame?.[p.team]), overWeek) : null, over = tonight?.pts || 0;
+      let next = 'ros', from = tonight?.out && stale ? overWeek : null;   // from: the game his tag rules him out of; the ones he's expected to play fall in the weeks after it
       if (w0 != null && g.has(w0)) {
         const x = weekPts(id, p, line, perGame, avail, tag, stale, w0);
-        weekly[w0] = x.pts; next = x.next;
-        if (x.out) {
-          const n = [...g].filter(w => w >= w0 && w <= ROS_THROUGH).length;
-          if (n > 1) for (const w of weeks.slice(1)) if (g.has(w)) weekly[w] = perGame * Math.min(1, avail * n / (n - 1));
-        }
+        weekly[w0] = x.pts; next = x.next; if (x.out) from = w0;
+        const n = from == null ? 0 : [...g].filter(w => w >= from && w <= ROS_THROUGH).length;
+        if (n > 1) for (const w of weeks.slice(1)) if (g.has(w)) weekly[w] = perGame * Math.min(1, avail * n / (n - 1));
       }
-      const over = overWeek != null && g.has(overWeek) ? weekPts(id, p, line, perGame, avail, tag, stale, overWeek).pts : 0;
-      players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail, ppg: perGame * avail, weekly, over, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, injury: stale ? null : tag, lastWeekTag: stale ? tag : null };
+      players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail, ppg: perGame * avail, weekly, over, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, injury, lastWeekTag };
     }
   }
   const kdstOk = kdst && kdst.teams && kdst.season === (state?.season ?? ros?.season) && inSeason;
@@ -242,7 +249,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
   // who've been started have data, so the usual "best player left over" would sit far below the waiver wire). With
   // every team projected, the usual replacement level works and no override is needed.
   const kdstReplacement = kdstOk ? {} : Object.fromEntries(Object.entries(kd.posAvg).map(([pos, a]) => [pos, a * weeks.length]));
-  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, byes: inSeason ? ros.byes || null : null, overWeek, weekModel: !!weekModel, sleeperWeek: !!slWeek, inSeason: !!inSeason, kdstReplacement, kdst: !!kdstOk, kdstInLeague: kdstOk ? kdst.inLeague || { K: false, DST: false } : null, kdstUncounted: kdstOk ? kdst.uncounted || null : null, unprojected: ros ? unprojectedKeys(settings.scoring, ros.stats) : [] };
+  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, byes: inSeason ? ros.byes || null : null, overWeek, behind, weekModel: !!weekModel, sleeperWeek: !!slWeek, inSeason: !!inSeason, kdstReplacement, kdst: !!kdstOk, kdstInLeague: kdstOk ? kdst.inLeague || { K: false, DST: false } : null, kdstUncounted: kdstOk ? kdst.uncounted || null : null, unprojected: ros ? unprojectedKeys(settings.scoring, ros.stats) : [] };
 }
 
 /** One sentence on where next week's points come from, for the pages that show them. */

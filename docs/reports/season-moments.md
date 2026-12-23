@@ -1,6 +1,7 @@
 # Change report: every tab at the odd moments of a season (Dec 22, 2026)
 
 Status: **live since Dec 23**, on the owner's OK. Reviewed once (Gemini, Dec 22); this is the version after that review.
+**Follow-up of Dec 23, injury status (its own section below): live since Dec 23, on the owner's OK; no review notes had come back by then.**
 
 **Owner's ask (Dec 22):** "Normal audits read the site on an ordinary day. The bugs we keep missing only show up at odd moments: games in progress, playoff weeks, ties, missing data." Run this site through a check like the
 dynasty site's, fix what it finds, wrong numbers and wrong start / sit advice first. Bug fixes only: no new features, no model, projection or ranking changes.
@@ -8,11 +9,12 @@ dynasty site's, fix what it finds, wrong numbers and wrong start / sit advice fi
 ## The check
 
 `node tests/site/check_moments.mjs` (adapted from the dynasty site's; `tests/site/moments.mjs` builds the made-up league, `tests/site/fixtures/sched-2026.json` has the real 2026 schedule with kickoff times). It opens the real pages with
-the clock set to a moment, answers for Sleeper, ESPN and every data file as of then, and reads all 18 views at 1280 px, and at 390 px for thirteen of the cases. No network. Two halves, about ten minutes each (`SHARD=1/2`, `2/2`); a job
+the clock set to a moment, answers for Sleeper, ESPN and every data file as of then, and reads all 18 views at 1280 px, and at 390 px for fourteen of the cases. No network. Two halves, about ten minutes each (`SHARD=1/2`, `2/2`); a job
 of its own in `checks.yml`.
 
-- **61 moments:** Thursday night to Tuesday morning of a playoff week, 8 minutes after a kickoff, Weeks 1-4, a bye week, the last regular week, every playoff week, championship week to its last kickoff, a Week 18 final, January to August;
-  ties, a commissioner's change, re-seeded brackets, two-week rounds and finals, byes, divisions before and after the bracket, a median game, superflex, kickers and D/ST in two scorings, an auction, ESPN; a starter ruled out, one hurt mid-game.
+- **65 moments:** Thursday night to Tuesday morning of a playoff week, 8 minutes after a kickoff, Weeks 1-4, a bye week, the last regular week, every playoff week, championship week to its last kickoff, a Week 18 final, January to August;
+  ties, a commissioner's change, re-seeded brackets, two-week rounds and finals, byes, divisions before and after the bracket, a median game, superflex, kickers and D/ST in two scorings, an auction, ESPN; a starter ruled out, one hurt mid-game;
+  players on IR whom Sleeper projects to return, on a Wednesday, a Saturday with games on and a Monday; a starter ruled out of Monday night's game (Dec 23).
 - **49 kinds of missing data:** Sleeper down in part or in full, no bracket, lineups or their points never read, and each data file missing, empty or a week old. Plus a league saved days ago, the same with Sleeper down, an ESPN league last synced
   on Tuesday or the week before, a page left open overnight, one failed request, half a sync.
 - **At each one:** no page errors, junk values, endless "Loading" or endless requests; the right week; nobody whose game has started is offered, moved or shown without his points; each number is the data file's in the league's scoring, kickers and defenses included;
@@ -20,7 +22,7 @@ of its own in `checks.yml`.
 
 **Result, Dec 23:** the live version failed 1,053 of 13,169 checks; this change passes all 13,254 (some checks only run when a page shows the thing they check). The version reviewed on Dec 22 failed 90 of the same 13,254, all in cases and questions added since.
 
-`tests/engines/check_moments_engine.mjs` (78) tests the rules themselves; `tests/site/check_models.mjs` has eighteen more that hold kickers and defenses in a league's scoring to the Stats page, to nine decimals; `tests/report/test_report_redraft.py` has eight more for the Weekly Report's week.
+`tests/engines/check_moments_engine.mjs` (91) tests the rules themselves; `tests/site/check_models.mjs` has eighteen more that hold kickers and defenses in a league's scoring to the Stats page, to nine decimals; `tests/report/test_report_redraft.py` has eight more for the Weekly Report's week.
 
 This site shows no win chance for a single game, so "two teams add up to 100%" was checked as: playoff chances add up to the league's playoff spots, and bye chances to its byes.
 
@@ -65,6 +67,31 @@ of them, in five of the six seasons (the top two of each division, places by quo
 Found while testing the fixes, before anything was pushed: new files were imported with a hand-typed `?v=0`, which `stamp_versions.mjs` skipped without a word (browsers could have kept old code). The script now replaces any stamp, and
 `check_stamps.mjs` tests it.
 
+### Follow-up, Dec 23: injury status
+
+Found with the owner's two real leagues, while getting a live check of Thursday's game ready. A player on IR whom Sleeper projects to return this week keeps his full projection (the rule of Dec 21, `accuracy.md`: "with his IR badge"). Only the
+Cheat Sheet had the badge.
+
+| What a visitor saw | Now |
+| --- | --- |
+| "Best lineup" could start a player on IR without a word. On Dec 23 a real superflex team had Davante Adams at FLEX, 22.0 points: on IR, not activated | The Cheat Sheet's badge (IR, PUP, NFI, SUS, DNP) beside his name, and a line under the lineup: not cleared as of (the time of the tags, which come once a day), he counts in full, check that he's active |
+| Waivers named players on IR as stashes, streamers and bids without a word; in a real keeper league the first stash on the list was one | The badge (also O and D for this week, DNP when the tag is about last week's game), and what the badges mean, with their date, at the end of the page |
+| The Cheat Sheet's note said that "Out, IR and Doubtful players score 0" above ranked players marked IR | It says when a player on IR counts |
+| On a phone nothing in the lineup said that a starter had missed his last game (that column is hidden there) | The DNP badge |
+
+The same check on the live version: 135 of 14,181 fail, every one of them a bug in this section; this change passes all 14,251 (some checks only run when a page shows the thing they check).
+
+**These four change no number, order or pick:** every tab of two real leagues, 13,159 lines, reads the same before and after apart from the badges and those sentences.
+
+**A fifth one, found with the new cases, does change numbers, on Mondays only.** On a Monday the site is on the next week already. A player ruled out of Monday night's game read "0.0 · Out" for that next week too, so he was benched for it, left off the
+weekly Cheat Sheet, and his rest of season left the week out; Tuesday's build put it right. His tag is about tonight. Now it counts for tonight's game only (`injuryStatus` in `vorp.js`, one rule for the numbers and the badge), his projection for
+the next week stands, and he's marked DNP. In the made-up league, Monday noon of Week 16: a wide receiver's Week 17 goes 0.0 -> 14.5 and the lineup 133.9 -> 139.2.
+The weeks after that come down a little for him (by a quarter at most, late in the season), since he's no longer taken to miss the next week too. Every projection on every day from Week 8 to Week 17, in three scorings and three playoff formats: 7,055,421 of 7,056,612 are the
+same, and the other 1,191 are Mondays, players ruled out of or doubtful for that night's game. The same fault for Sunday's teams was fixed on Dec 21 (`accuracy.md`); Monday's were missed.
+
+Why the check had missed these: its made-up league never had anyone on IR on a roster, and it skipped the numbers of anyone with an injury tag. Now four moments put players on IR or listed Out into the lineup, the bench and the free agents, and at every
+moment whoever is on IR has to be marked, nobody else, and an Out or Doubtful tag has to count for the right week.
+
 ## Numbers that change, and when
 
 On a day with no games, one thing moves: kickers and defenses in a league that scores them its own way. The rest is the same: 61,380 projections and values are identical in five scorings and three playoff formats, and so are odds, all-play, schedules,
@@ -80,6 +107,7 @@ power rankings, bids, streamers, stashes, the Cheat Sheet and trades in 18 made-
 | League with a median game | Playoff and bye odds: each simulated week now has both results | A bubble team 27% -> 41%; second place's bye 100% -> 98% |
 | Any league | 100% / 0% before it's settled | >99% / <1% |
 | Two or more divisions, no bracket yet | Any 100% / 0%; the playoff column once the last game is over | >99% / <1%; "—" |
+| Mondays, a player ruled out of Monday night's game (Dec 23) | His next week, and what follows from it (lineup, Cheat Sheet, bids, rest of season, trade value) | 0.0 -> his projection (14.5 for one receiver); the weeks after it a little lower |
 | This week's lineups not read | Bids, trade totals, power rankings | Count from next week: a trade read 210.3 -> 220.4 over two weeks, now 105.0 -> 107.9 over the one that can be counted |
 
 The lineup itself changes only where the old one used someone who had played. Players on the field count what they have so far, not what they may still score; the page says so.
@@ -101,7 +129,11 @@ The lineup itself changes only where the old one used someone who had played. Pl
 - **Monday.** Once fewer than half the teams have a game left, the site is on the coming week (the owner's rule), so Monday's lineup is already next week's.
 - **Rest-of-season totals and trade values** drop a game the morning after it's played, not at kickoff. Taking it out at kickoff would move every trade value several times each Sunday.
 - **ESPN leagues' K and D/ST scoring** isn't read from ESPN, so those stay in standard scoring, and the pages say so.
-- **Players who missed last week** show 0 on the Stats page and a projection elsewhere until Thursday: already parked for January (`weekly-models.md`).
+- **Players who missed last week** show 0 on the Stats page and a projection elsewhere until Thursday: already parked for January (`weekly-models.md`). **The same goes for players on IR whom Sleeper projects,** until they're activated. For that test, from the
+  dynasty site's projection log, midweek, Weeks 13-15: 13 times a player on IR had a point or more from Sleeper, and 8 times he played; 90 points projected, 56 scored. Dec 23's three (Adams, Jeremiyah Love, TreVeyon Henderson) were projected a week earlier too, and none played.
+- **The trade pages** (Trade Calc, Trade Chart, Buy & Sell) don't show injury status; the market values in them already take injuries in.
+- **After a bye,** an Out tag left from the game before it counts as new on the Tuesday and Wednesday of the next week (`tagsFreshFrom` goes by the team's last game). No byes are left this season; for January with the tag test.
+- **Power rankings count a player in a team's IR spot,** the weekly lineup doesn't (its note says so), so a week's total can differ between the two views: by 0.4 and 3.8 points for two real teams on Dec 23.
 - **First downs, long-touchdown and yardage bonuses** aren't in any projection; the pages list the keys left out. The same now goes for a D/ST's fourth-down stops: at 2 points each about 1.3 a game (0.6 to 2.6 by team, Weeks 1-15), much the same
   for every defense. Counting them needs a new column in the stats file and a change on both sites' Stats pages, so it's a projection change.
 - **Division winners** still get no automatic spot in the simulated odds (the page says so, and nobody reads 100% or 0% there). After the season the bracket decides.

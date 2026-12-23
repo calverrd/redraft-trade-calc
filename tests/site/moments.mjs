@@ -61,6 +61,8 @@ const STD9 = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'FLEX', 'FLEX'];
  *   fresh ('pre_draft' | 'in_season': a new league year with no games yet)
  *   out: { mine: 'RB' }: that starter of yours is ruled out with the inactives, 90 minutes before kickoff; hurt: true: a starter of yours leaves a
  *     game being played, tagged Out;  tie / custom: your playoff game ends level / was changed by the commissioner afterwards
+ *   ir: your best starter and best bench player still to play, and half the free agents, are on IR while Sleeper projects them to return; your next
+ *     best starter and some free agents are listed Out, and Sleeper's lines for them are still up;  listed: only that, your best starter first
  *   moves: other teams have picked up free agents since an earlier look at the league; stale: {file: days old}
  */
 export function buildSeason(ROOT, FIX, M) {
@@ -89,7 +91,7 @@ export function buildSeason(ROOT, FIX, M) {
 
   // ---------- players and rosters ----------
   const pprOf = p => { const x = Object.fromEntries(ros0.stats.map((s, i) => [s, p.pg[i] || 0])); return 0.04 * x.pass_yd + 4 * x.pass_td - 2 * x.pass_int + 0.1 * x.rush_yd + 6 * x.rush_td + x.rec + 0.1 * x.rec_yd + 6 * x.rec_td; };
-  const inj0 = base('depth.json').inj || {};
+  const inj0 = base('depth.json').inj || {}, back = new Set(), listed = new Set();   // back: on IR, listed: Out, though Sleeper projects them (M.ir)
   const avg = o => { const v = Object.values(o || {}); return v.length ? v.reduce((a, x) => a + x, 0) / v.length : 0; };
   const kOwner = Object.fromEntries(TEAMS.map(t => [String(kd0.teams[t]?.kicker), t]));
   // a player's usual points (our weekly number, else his rest-of-season line): lineups and made-up scores are drawn around it
@@ -159,6 +161,12 @@ export function buildSeason(ROOT, FIX, M) {
     }
     if (M.hurt) { const id = mineL.find(x => x !== '0' && gameOf(W, tmOf(x)) && st(gameOf(W, tmOf(x))) === 'in_game' && usual(x) >= 6); if (id) { hurt = { id, w: W, part: 0.5 * (now - gameOf(W, tmOf(id)).ko) / GAME }; story.hurt = id; } }
     if (M.out) { const id = mineL.find(x => x !== '0' && posOf(x) === M.out.mine && gameOf(W, tmOf(x)) && !isOn(x) && x !== story.openWeak && gameOf(W, tmOf(x)).ko - now < 90 * MIN); if (id) { story.out = id; absent.add(`${id}|${W}`); } }
+    if (M.ir || M.listed) {
+      const lined = id => Object.values(sw0.weeks).every(b => b.p[id] && b.cols.reduce((a, c, j) => a + (PPR[c] || 0) * b.p[id][j], 0) >= 3), can = id => gameOf(W, tmOf(id)) && !isOn(id) && healthy(id) && lined(id), top = L => L.filter(can).sort((a, b) => usual(b) - usual(a))[0];
+      if (M.ir) { story.back = top(mineL.filter(id => id !== '0')); story.backBench = top(rosters[me - 1].filter(id => !mineL.includes(id))); [story.back, story.backBench, ...left.filter(id => can(id) && hash(`${id}|ir`) < 0.5)].filter(Boolean).forEach(id => back.add(id)); }
+      story.listed = top(mineL.filter(id => id !== '0' && id !== story.back));
+      [story.listed, ...left.filter(id => can(id) && hash(`${id}|ir`) >= 0.5 && hash(`${id}|ir`) < 0.7)].filter(Boolean).forEach(id => listed.add(id));
+    }
     Object.keys(past).forEach(k => delete past[k]);
   }
   // moves: since an earlier look at this league, four other teams have each picked up one of the best free agents
@@ -301,7 +309,7 @@ export function buildSeason(ROOT, FIX, M) {
     if (!out.usage) out.usage = { ...base('usage.json'), season: season - 1, throughWeek: 18, updated: `${season}-01-12T10:00Z` };
     return (built[key] = out);
   }
-  function depthAt(B) { return { ...base('depth.json'), updatedAt: iso(B) }; }
+  function depthAt(B) { const b = base('depth.json'), put = (S, v) => Object.fromEntries([...S].map(id => [id, v])); return { ...b, updatedAt: iso(B), inj: { ...b.inj, ...put(back, ['IR', 'Knee', '']), ...put(listed, ['Out', 'Ankle', '']) }, out: { ...b.out, ...put(back, 'IR') } }; }
   const stampAt = B => iso(B);
   /** One data file as it was at time t: an object, or undefined when the site's own copy will do. */
   function file(name, t = now) {
@@ -326,7 +334,7 @@ export function buildSeason(ROOT, FIX, M) {
   // Sleeper's live feeds: the schedule and the projections the Stats page reads
   const schedule = (y, t = now) => (y === season ? KO : y === season + 1 || y === season - 1 ? [] : []).map(g => ({ status: st(g, t), date: g.date, home: g.home, away: g.away, week: g.week, game_id: g.id }));
   function projections(url, t = now) {
-    const u = new URL(url), pos = u.searchParams.getAll('position[]'), w = +u.pathname.split('/').pop(), row = (id, stats) => { const g = gameOf(w, tmOf(id)), tm = SITE[tmOf(id)] || tmOf(id), p = posOf(id), nm = nameOf(id); return { status: null, date: g.date, week: w, season: String(season), season_type: 'regular', player_id: id, team: tm, opponent: g.home === tm ? g.away : g.home, game_id: g.id, stats, player: { position: p === 'DST' ? 'DEF' : p, first_name: nm.split(' ')[0], last_name: nm.split(' ').slice(1).join(' '), team: tm, injury_status: (story.hurt === id && w === W) || t >= outFrom(id) ? 'Out' : inj0[id]?.[0] || null } }; };
+    const u = new URL(url), pos = u.searchParams.getAll('position[]'), w = +u.pathname.split('/').pop(), row = (id, stats) => { const g = gameOf(w, tmOf(id)), tm = SITE[tmOf(id)] || tmOf(id), p = posOf(id), nm = nameOf(id); return { status: null, date: g.date, week: w, season: String(season), season_type: 'regular', player_id: id, team: tm, opponent: g.home === tm ? g.away : g.home, game_id: g.id, stats, player: { position: p === 'DST' ? 'DEF' : p, first_name: nm.split(' ')[0], last_name: nm.split(' ').slice(1).join(' '), team: tm, injury_status: (story.hurt === id && w === W) || t >= outFrom(id) ? 'Out' : back.has(id) ? 'IR' : listed.has(id) ? 'Out' : inj0[id]?.[0] || null } }; };
     if (pos.includes('K')) return TEAMS.filter(tm => gameOf(w, tm) && names[kd0.teams[tm]?.kicker]).map(tm => row(String(kd0.teams[tm].kicker), { fgm: 1.7, fgm_30_39: 0.9, fgm_40_49: 0.6, fgm_50p: 0.2, fgmiss_40_49: 0.2, xpm: 2.2, pts_ppr: 8, gp: 1 }));
     const T = lineTable(w, w % 2, t), pjs = Object.entries(T.p).filter(([id]) => pos.includes(posOf(id))).map(([id, v]) => { const s = Object.fromEntries(T.cols.map((c, i) => [c, v[i]]).filter(([, x]) => x)); return row(id, { ...s, gp: 1, pts_ppr: r2((s.pass_yd || 0) * 0.04 + (s.pass_td || 0) * 4 - (s.pass_int || 0) + ((s.rush_yd || 0) + (s.rec_yd || 0)) * 0.1 + ((s.rush_td || 0) + (s.rec_td || 0)) * 6 + (s.rec || 0) - 2 * (s.fum_lost || 0) + 2 * ((s.pass_2pt || 0) + (s.rush_2pt || 0) + (s.rec_2pt || 0))) }); });
     return pjs;

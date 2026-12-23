@@ -4,18 +4,18 @@
 // auction pricing (Base / Inflated / Max Bid), opponents' buying power and budget-drain nominations.
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
-import { h, ACC, warnings } from './dom.js?v=94568ffe';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=b6b2d457';
+import { h, ACC, warnings } from './dom.js?v=122a324a';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=9a9bd695';
 import { save, load } from '../state/leagueState.js?v=f081ea1d';
-import { marketFormat } from '../engines/trade.js?v=7b76c128';
+import { marketFormat } from '../engines/trade.js?v=1f418890';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=86dd19b7';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=6ccf45e2';
-import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=822199af';
-import { pollEspnDraft } from '../adapters/espn.js?v=f120b242';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=19dc8b54';
+import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=762d2340';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=cfea50a1';
+import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=85543540';
+import { pollEspnDraft } from '../adapters/espn.js?v=cf5dfe6e';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=6dff0fee';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=86033284';
+import { LIST_BADGE } from './preseason.js?v=b3ef00ec';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.

@@ -4,12 +4,12 @@
 // tracker, draft plans that were tested, and the track record: every number about how the calls did comes from
 // data/preseason_model.json, written by scripts/preseason/fit_model.py. The 2026 board is a look-back: what the board
 // would have said before the season (model fit on 2012-2025), next to how each player did.
-import { h, ACC, POS_TEXT } from './dom.js?v=94568ffe';
-import { getModel, fmt } from '../model.js?v=b6b2d457';
-import { marketFormat } from '../engines/trade.js?v=7b76c128';
+import { h, ACC, POS_TEXT } from './dom.js?v=122a324a';
+import { getModel, fmt } from '../model.js?v=9a9bd695';
+import { marketFormat } from '../engines/trade.js?v=1f418890';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
 import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=bdb68c3c';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=19dc8b54';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=6dff0fee';
 
 const MODEL_URL = './data/preseason_model.json';
 const INDEX_URL = './data/preseason/index.json';

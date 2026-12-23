@@ -92,7 +92,8 @@ backtests above are the evidence.
 - FantasyPros' ranks are used inside our projection, not shown; the page notes credit them (via DynastyProcess).
 - `week-refresh.yml` (new) refreshes Sleeper's weekly numbers before the Thursday, Sunday and Monday kickoffs.
 - On Mondays and Tuesday mornings next week is Sleeper alone until our matchup model builds for it; the page says which.
-- A player on IR whom Sleeper projects to return next week keeps that projection, with his IR badge.
+- A player on IR whom Sleeper projects to return next week keeps that projection, with his IR badge. (Until Dec 23 only the Cheat Sheet had the badge; now lineups and Waivers do too, `season-moments.md`.)
+- On a Monday the site is on the next week already, and an Out or Doubtful tag on one of Monday night's teams is about tonight's game: it counts for that one, not for the next week (Dec 23).
 - Still untested: the FAAB rule (4% per point a week), the kicker and defense shrink, and Sleeper's projections for weeks
   beyond the next (weekly snapshots started Dec 18; gradable in 2027).
 - Weeks 1-3 have no rest-of-season projections: the model starts in Week 4. A consensus-based version is the clearest

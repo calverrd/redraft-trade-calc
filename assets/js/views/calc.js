@@ -1,12 +1,12 @@
 // Trade Calc: Redraft / Keeper evaluator. Redraft: players only. Keeper: adds keeper surplus, and next year's picks
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
-import { h, ACC, warnings } from './dom.js?v=94568ffe';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=b6b2d457';
+import { h, ACC, warnings } from './dom.js?v=122a324a';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=9a9bd695';
 import { countedWeeks } from '../engines/lineup.js?v=077bebec';
 import { cleanRules } from '../engines/keeper.js?v=0dded8ed';
-import { savedKeeperRules } from './keepers.js?v=19dc8b54';
-import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=7b76c128';
+import { savedKeeperRules } from './keepers.js?v=6dff0fee';
+import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=1f418890';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"

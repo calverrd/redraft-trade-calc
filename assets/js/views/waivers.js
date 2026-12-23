@@ -1,8 +1,9 @@
 // Waiver Wire: the synced league's free agents as Role Forecaster stashes, weekly streamers (QB / TE / K / DST) and
 // bids for your team (FAAB % of your remaining budget, or a claim order in rolling / reverse-standings leagues).
-import { h, teamSelect, warnings } from './dom.js?v=94568ffe';
-import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=b6b2d457';
+import { h, teamSelect, warnings, injuryMark } from './dom.js?v=122a324a';
+import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=9a9bd695';
 import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=620e3648';
+import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
 import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=e25a531c';
 
@@ -10,7 +11,7 @@ const tbl = (head, rows) => h('div', { class: 'overflow-x-auto', style: 'overflo
   h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, head.map(([t, c]) => h('th', { class: `py-1 pr-2 font-semibold ${c || ''}` }, t)))),
   h('tbody', {}, rows)));
 const td = (t, c = '') => h('td', { class: `py-1 pr-2 ${c}` }, t);
-const who = r => h('span', {}, h('span', { class: 'font-medium' }, r.name), ` `, h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${r.pos} · ${r.nflTeam || 'FA'}`));
+const who = (r, mark) => h('span', {}, h('span', { class: 'font-medium' }, r.name), ` `, ...(mark ? [mark, ' '] : []), h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${r.pos} · ${r.nflTeam || 'FA'}`));
 
 export async function render(el) {
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Waivers'));
@@ -24,7 +25,7 @@ export async function render(el) {
   const proj = table.proj;
   if (state.currentWeek > 18 || (proj.inSeason && !proj.weeks.length)) { el.append(h('p', { class: 'text-sm', 'data-season-over': '1' }, "Your league's season is over, so there's nobody left to bid on or stream.")); return; }
   let team = myTeam(state);
-  const body = h('div');
+  const body = h('div'), name = r => who(r, injuryMark(m.statusOf(r.id)));   // a free agent on IR is still in every list here, so it says so beside his name (Dec 23)
   const sel = teamSelect(state.teams, team);
   sel.addEventListener('change', () => { team = sel.value; setMyTeam(state, team); draw(); });
 
@@ -41,7 +42,7 @@ export async function render(el) {
     else {
       const now = !b.live ? '' : b.weeks.includes(b.nextWeek) ? ` Week ${b.nextWeek}'s games are on: a player whose game has started counts from next week.` : ` Week ${b.nextWeek} isn't counted: your lineup for it hasn't been read.`;
       kids.push(tbl([['#', 'text-right'], ['Player'], ['Lineup gain', 'text-right'], [b.faab ? 'Bid' : 'Claim', 'text-right']],
-        b.bids.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td(x.priority, 'text-right tabular-nums text-slate-500'), td(who(x.r)),
+        b.bids.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td(x.priority, 'text-right tabular-nums text-slate-500'), td(name(x.r)),
           td(`+${fmt(x.gain, 1)} pts (${fmt(x.perWeek, 1)}/wk)`, 'text-right tabular-nums'),
           td(b.faab ? `${x.pct}% · $${fmt(x.dollars)}` : `#${x.priority}`, 'text-right tabular-nums font-semibold')))));
       kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, b.faab
@@ -55,19 +56,20 @@ export async function render(el) {
     if (!noProj && b.live) kids.push(h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, 'Only players whose game hasn\'t started.'));
     if (!noProj) kids.push(h('div', { class: 'grid gap-4 sm:grid-cols-2' }, Object.keys(b.streamers).map(pos => h('section', { 'aria-label': `${pos} streamers` },
       h('h4', { class: 'text-sm font-semibold' }, pos),
-      b.streamers[pos].length ? h('ul', { class: 'text-sm' }, b.streamers[pos].map(x => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' }, who(x.r), h('span', { class: 'tabular-nums' }, fmt(x.next, 1)))))
+      b.streamers[pos].length ? h('ul', { class: 'text-sm' }, b.streamers[pos].map(x => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' }, name(x.r), h('span', { class: 'tabular-nums' }, fmt(x.next, 1)))))
         : h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, pos === 'K' || pos === 'DST' ? (table.proj.kdst ? 'None free.' : 'None with starts in this league to project from.') : 'None projected.')))));
 
     // stashes
     if (table.proj.kdst && kd && !noProj) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `${Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST').join(' and ')}: the Schedule Edge projection (team scoring, opponent, betting line, domes) in ${kdstScoringText(table.proj, Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST'))}, from the dynasty calculator.`));
     kids.push(h('h3', { class: 'mt-6 font-semibold' }, 'Role Forecaster stashes'));
     kids.push(b.stashes.length ? tbl([['Player'], ['Role Forecast', 'text-right'], ['Last 4 vs season', 'text-right'], ['ROS PPG', 'text-right hidden sm:table-cell']],
-      b.stashes.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td(who(x.r)),
+      b.stashes.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td(name(x.r)),
         td(`${fmt(x.rf.pred, 1)} (${fmt(x.rf.score)}/100)`, 'text-right tabular-nums'),
         td(`${x.rf.move >= 0 ? '+' : ''}${fmt(x.rf.move)}${x.rf.move >= ROLE_MOVE ? ' ↑' : ''}`, `text-right tabular-nums ${x.rf.move >= ROLE_MOVE ? 'text-emerald-600 font-semibold' : ''}`),
         td(x.r.ppg == null ? '—' : fmt(x.r.ppg, 1), 'text-right tabular-nums hidden sm:table-cell'))))
       : h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, usageFor(usage, state.season) ? 'No free-agent RB, WR or TE with 4+ games.' : "This season's usage data isn't available yet."));
     kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `Role Forecast = next 4 games' PPR points per game from his role (the dynasty calculator's tested model). Rising roles (last 4 games ${ROLE_MOVE}+ points above his season, ↑) first.`));
+    if ([...b.bids, ...Object.values(b.streamers).flat(), ...b.stashes].some(x => injuryMark(m.statusOf(x.r.id)))) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400', 'data-marks': '1' }, `Beside a name: IR, PUP, O (out) or D (doubtful) = his injury status as of ${timeText(m.depth.updatedAt)}; DNP = missed his last game. The Role Forecast doesn't count injuries. A player on IR counts this week only if Sleeper projects him to play, so check that he's active.`));
     body.replaceChildren(...kids);
   }
 

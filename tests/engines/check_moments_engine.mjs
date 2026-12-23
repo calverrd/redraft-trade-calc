@@ -3,7 +3,7 @@
 //   node tests/engines/check_moments_engine.mjs
 import { gameClock, fileClock, playedSince, weekInProgress, easternDay } from '../../assets/js/engines/gameClock.js';
 import { weekLineup, teamWeek, optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
-import { buildProjections, fantasyWeeks, playoffRounds, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
+import { buildProjections, fantasyWeeks, playoffRounds, injuryStatus, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 import { playoffOdds, powerRankings, certain, recorded } from '../../assets/js/engines/leagueMath.js';
 import { waiverBoards } from '../../assets/js/engines/waivers.js';
 import { dataStatus, noteLines, OLD_FILE_MS } from '../../assets/js/engines/freshness.js';
@@ -192,5 +192,29 @@ ok(!isOld(sv(0.1), C, t0) && isOld(sv(0.5), C, t0) && !isOld(sv(0.5), gameClock(
   ok(J(r(15)) === '[100,90]' && J(r(16)) === '[50,80]' && s.settings.playoffs.weeks === 4 && fantasyWeeks(s.settings).end === 18, "each week of a two-week round has its own points, and the season runs to its real end", J([r(15), r(16), s.settings.playoffs]));
   ok(J(s.bracket) === J({ teams: ['1', '2', '3', '4'], byes: [], seeded: true }) && s.lineups.week === 16, "ESPN's own seeds");
 }
+
+// ---------- the injury marks (Dec 23) ----------
+{ const st = (tag, when, team = 'TEN', last = { TEN: '2026-12-20', LA: '2026-12-20' }) => { const r = injuryStatus({ depth: { updatedAt: when, inj: tag ? { 1: [tag] } : {} } }, '1', { lastGame: last }, team); return `${r.injury || '-'} ${r.lastWeekTag || '-'}`; };
+  ok(st('IR', '2026-12-21') === 'IR -' && st('PUP', '2026-12-23') === 'PUP -', 'IR and PUP are his status any day');
+  ok(st('Out', '2026-12-23T09:55Z') === '- Out' && st('Doubtful', '2026-12-21T09:55Z') === '- Doubtful', "Out or Doubtful before Thursday is about last week's game");
+  ok(st('Out', '2026-12-24T09:55Z') === 'Out -', "from Thursday it's about this week's");
+  ok(st('Out', '2026-12-23T09:55Z', 'LAR') === '- Out', "the Rams under Sleeper's code"); ok(st('Out', '2026-12-23T09:55Z', 'TEN', {}) === 'Out -', 'no game date: the tag as it is');
+  const mon = (tag, team, behind) => { const r = injuryStatus({ depth: { updatedAt: '2026-12-28T09:52Z', inj: { 1: [tag] } } }, '1', { lastGame: { DET: '2026-12-20', LA: '2026-12-20', TEN: '2026-12-27' } }, team, behind); return `${r.injury || '-'} ${r.lastWeekTag || '-'}`; };
+  ok(mon('Out', 'DET', ['DET', 'NYG']) === '- Out' && mon('Doubtful', 'LAR', ['LA']) === '- Doubtful' && mon('IR', 'DET', ['DET']) === 'IR -' && mon('Out', 'TEN', ['DET']) === '- Out', "on a Monday, with the site on the next week, a tag on tonight's teams is about tonight");
+  const no = [injuryStatus({ depth: null }, '1', null, 'TEN'), injuryStatus({ depth: { inj: {} } }, 'espn:9', null, '')]; ok(no.every(r => r.injury === null && r.lastWeekTag === null), 'no file, no tag: no mark', JSON.stringify(no));
+  const D = f => JSON.parse(fs.readFileSync(new URL(`../../data/${f}.json`, import.meta.url))), ros = D('projections_ros'), depth = D('depth'), news = { depth, sleeper: D('sleeper_week'), week: D('proj') }, P = buildProjections({ ros, settings: DEFAULT_SETTINGS, news }).players, tagged = Object.keys(ros.players).filter(id => depth.inj[id] || depth.out[id]);
+  const off = tagged.filter(id => { const r = injuryStatus(news, id, ros, ros.players[id].team); return r.injury !== P[id].injury || r.lastWeekTag !== P[id].lastWeekTag; }); ok(tagged.length > 0 && !off.length, `the same status as in the projections (${tagged.length} players)`, off.slice(0, 5).join());
+  // Monday morning's files: two teams still to play tonight, the site on the week after, a starter of theirs ruled out
+  const w = ros.asofWeek + 1, sl = news.sleeper.weeks[w + 1] || Object.values(news.sleeper.weeks).at(-1), sleeper = { ...news.sleeper, weeks: { [w]: sl, [w + 1]: sl } }, best = Object.keys(ros.players).filter(id => ros.players[id].games.includes(w) && ros.players[id].games.includes(w + 1) && !depth.inj[id] && !depth.out[id] && (P[id].weekly[P[id] && w] || 0) > 10 && sl.p[id])[0];
+  if (best) { const A = ros.players[best].team, B = Object.values(ros.players).find(p => p.team !== A && p.games.includes(w)).team, left = new Set([A, B]), day = n => new Date(Date.UTC(2026, 11, 28 + n)).toISOString().slice(0, 10);
+    const R = { ...ros, lastGame: Object.fromEntries(Object.keys(ros.lastGame).map(t => [t, left.has(t) ? day(-8) : day(-1)])), players: Object.fromEntries(Object.entries(ros.players).map(([id, p]) => [id, left.has(p.team) ? p : { ...p, games: p.games.filter(x => x !== w) }])) };
+    const at = tag => buildProjections({ ros: R, settings: DEFAULT_SETTINGS, news: { sleeper, depth: { updatedAt: `${day(0)}T09:52Z`, inj: tag ? { [best]: [tag, 'Ankle', ''] } : {}, out: {} } } }), un = at(''), out = at('Out'), p = out.players[best], q = un.players[best];
+    ok(un.nextWeek === w + 1 && un.overWeek === w && [...un.behind].sort().join() === [A, B].sort().join(), 'the site is on the next week, and two teams are behind', J([un.nextWeek, un.overWeek, un.behind]));
+    ok(q.weekly[w + 1] > 0 && p.weekly[w + 1] === q.weekly[w + 1] && p.injury === null && p.lastWeekTag === 'Out', "ruled out of Monday night's game: his number for the next week stands", J([p.weekly, q.weekly]));
+    ok(q.over > 0 && p.over === 0, "and he counts 0 for Monday's", J([p.over, q.over]));
+    ok(Math.abs(p.ros - q.ros) < 1e-9, 'his rest of season stands too', J([p.ros, q.ros]));
+    const on18 = tag => buildProjections({ ros: R, settings: { ...DEFAULT_SETTINGS, playoffs: { ...DEFAULT_SETTINGS.playoffs, startWeek: 16 } }, news: { sleeper, depth: { updatedAt: `${day(0)}T09:52Z`, inj: tag ? { [best]: [tag, 'Ankle', ''] } : {}, out: {} } } }).players[best], a = on18('Out'), n = R.players[best].games.filter(x => x >= w && x <= 17).length;
+    ok(a.weekly[18] > 0 && Math.abs(a.weekly[18] - a.perGame * Math.min(1, a.avail * n / (n - 1))) < 1e-9 && a.weekly[w + 1] === on18('').weekly[w + 1], "the games he's expected to play fall in the weeks after tonight's", J([a.weekly, a.avail, n])); }
+  else ok(false, 'a starter to test Monday with'); }
 
 for (const f of fails) console.log('FAIL', f); console.log(`\n${pass} passed, ${fails.length} failed`); process.exitCode = fails.length ? 1 : 0;

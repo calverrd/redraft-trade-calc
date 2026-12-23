@@ -27,5 +27,10 @@ export function teamSelect(teams, selected, { label = 'Your team', prefix = '', 
 }
 /** Lines about data that's old or missing (model.js notes), above what they're about; nothing when there are none. */
 export const warnings = lines => (lines.length ? h('div', { class: 'my-2 rounded border border-amber-500/50 bg-amber-500/5 p-2 text-sm text-amber-800 dark:text-amber-200 space-y-1', role: 'note', 'data-warnings': '1' }, lines.map(t => h('p', {}, t))) : null);
+/** His injury status, beside his name wherever a page says whom to start or add (Dec 23: only the Cheat Sheet did). s: model.js statusOf: this week's
+ *  tag, or DNP for one left over from his last game. null when he has neither. */
+export const injuryCode = t => /^Doubtful/i.test(t) ? 'D' : /^Out/i.test(t) ? 'O' : /^IR/i.test(t) ? 'IR' : /^Sus/i.test(t) ? 'SUS' : /^PUP/i.test(t) ? 'PUP' : /^NFI/i.test(t) ? 'NFI' : t;
+export const injuryMark = s => (s?.injury ? h('span', { class: 'text-[10px] font-semibold text-red-600 dark:text-red-400', 'data-injury': s.injury, title: s.injury }, injuryCode(s.injury))
+  : s?.lastWeekTag ? h('span', { class: 'text-[10px] font-semibold text-amber-700 dark:text-amber-300', 'data-missed': s.lastWeekTag, title: `Missed his last game (${s.lastWeekTag})` }, 'DNP') : null);
 /** Position colours for text (rankings, lists). */
 export const POS_TEXT = { QB: 'text-rose-700 dark:text-rose-300', RB: 'text-emerald-700 dark:text-emerald-300', WR: 'text-sky-700 dark:text-sky-300', TE: 'text-amber-700 dark:text-amber-300', K: 'text-violet-700 dark:text-violet-300', DST: 'text-slate-600 dark:text-slate-300' };

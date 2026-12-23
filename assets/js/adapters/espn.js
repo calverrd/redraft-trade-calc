@@ -7,8 +7,8 @@
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=f081ea1d';
 import { mapEspnScoring } from './scoringMap.js?v=a5d14550';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=822199af';
-import { playoffRounds } from '../engines/vorp.js?v=a2667327';
+import { playoffByes } from './sleeper.js?v=85543540';
+import { playoffRounds } from '../engines/vorp.js?v=21b39cc7';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];

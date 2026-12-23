@@ -1,14 +1,14 @@
 // League page, Phase 2: standings with all-play, playoff odds and remaining strength of schedule, and a Weekly / ROS
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
-import { h, ACC, teamSelect, warnings } from './dom.js?v=94568ffe';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=b6b2d457';
-import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=24c5e144';
+import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=122a324a';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=9a9bd695';
+import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=d3629f2f';
 import { teamWeek } from '../engines/lineup.js?v=077bebec';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
-import { fantasyWeeks, weekSource } from '../engines/vorp.js?v=a2667327';
-import { notes } from './chart.js?v=1b499a44';
+import { fantasyWeeks, weekSource } from '../engines/vorp.js?v=21b39cc7';
+import { notes } from './chart.js?v=a9bad209';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
@@ -92,21 +92,25 @@ export async function renderDash(el) {
       if (['mix', 'blend', 'sleeper', 'week-model'].includes(p.next)) return p.lastWeekTag ? 'missed his last game' : `week ${w} matchup`;
       return p.source === 'starts' ? `${p.starts} start${p.starts === 1 ? '' : 's'} so far` : p.source === 'schedule-edge' ? `Schedule Edge${proj.kdstInLeague?.[p.pos] ? '' : ' (standard scoring)'}` : `${Math.round(p.avail * 100)}% to play`;
     };
+    // on IR (PUP, NFI, suspended), though Sleeper projects a return: he counts in full (engines/vorp.js), so say it's on you to check (Dec 23). With
+    // the time: tags come once a day, so an activation can be a few hours ahead of them
+    const mark = id => { const x = injuryMark(m.statusOf(id)); return x ? [' ', x] : []; }, back = L.lineup.filter(x => x.id && !x.held && proj.players[x.id]?.injury && proj.players[x.id].weekly[w] > 0), many = back.length > 1;
     const small = s => h('span', { class: 'text-xs font-normal text-slate-500 dark:text-slate-400' }, ` · ${s}`);
-    const bench = L.bench.map(id => ({ id, v: pts(id)?.value ?? null })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1));
+    const bench = L.bench.map(id => ({ id, v: pts(id)?.value ?? null })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1)), shown = [...L.lineup.filter(x => x.id && !x.held).map(x => x.id), ...bench.filter(b => b.v > 0).map(b => b.id)], dnp = shown.some(id => proj.players[id]?.lastWeekTag);
     const kd = proj.kdst ? ['K', 'DST'].filter(p => state.settings.starterSlots.some(s => s.count > 0 && s.eligible.includes(p))) : [];
     return h('div', {},
       warnings([...m.notes(WEEK_FILES), ...(blind ? [`Week ${w}'s lineups haven't been read, so spots already used by players who have played aren't known here.`] : [])]),
       h('h3', { class: 'font-semibold' }, `Best lineup for week ${w}`),
       tableBox([head('Slot'), head('Player'), head(L.scored != null ? 'Points' : 'Proj', 'text-right'), head('', 'hidden sm:table-cell')],
         L.lineup.map(x => h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${x.held ? 'text-slate-500 dark:text-slate-400' : ''}`, ...(x.held ? { 'data-held': x.id } : {}) }, cell(x.slot, 'text-xs text-slate-500'),
-          cell(x.id ? [`${nm(x.id)} (${posOf(x.id)})`, x.held ? small(gone(x.id)) : null] : 'empty: no projected player', x.id ? 'font-medium' : 'text-red-600'),
+          cell(x.id ? [`${nm(x.id)} (${posOf(x.id)})`, ...(x.held ? [small(gone(x.id))] : mark(x.id))] : 'empty: no projected player', x.id ? 'font-medium' : 'text-red-600'),
           cell(fmt(x.pts, 1), 'text-right tabular-nums'), cell(x.id ? (x.held ? (x.pts == null ? 'points not read yet' : gone(x.id) === 'played' ? 'final' : 'so far') : why(x.id)) : '', 'text-xs text-slate-500 hidden sm:table-cell')))),
       h('p', { class: 'mt-1 text-sm' }, blind ? `Players still to play: ${fmt(L.total, 1)} points. What your lineup has scored so far hasn't been read.` : `Projected: ${fmt(L.total, 1)} points${L.lineup.some(x => x.held) ? `: ${fmt(L.scored, 1)} so far and ${fmt(L.total - L.scored, 1)} from players yet to start` : ''}.${L.lineup.some(x => x.held && gone(x.id) === 'playing now') ? ' Players in a game now count only what they have so far.' : ''}${L.unread ? ` ${L.unread} player${L.unread > 1 ? 's have' : ' has'} started but ${L.unread > 1 ? 'their' : 'his'} points aren't read yet, so they aren't in it.` : ''}`),
+      back.length ? h('p', { class: 'mt-1 text-sm text-amber-700 dark:text-amber-300', 'data-not-cleared': '1' }, `Not cleared as of ${timeText(m.depth.updatedAt)}: ${back.map(x => `${nm(x.id)} (${injuryCode(proj.players[x.id].injury)})`).join(', ')}. Sleeper projects ${many ? 'them' : 'him'} to play in week ${w}, so ${many ? 'they count' : 'he counts'} in full here. Check that ${many ? "they're" : "he's"} active before you start ${many ? 'them' : 'him'}.`) : null,
       h('h4', { class: 'mt-3 font-semibold text-sm' }, 'Bench'),
       h('ul', { class: 'text-sm' }, [...bench, ...(L.late || []).map(id => ({ id, late: gone(id) }))].map(b => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' },
-        h('span', {}, `${nm(b.id)} (${posOf(b.id)})`), h('span', { class: 'tabular-nums text-slate-500' }, b.late ? b.late : b.v == null ? 'no projection' : `${fmt(b.v, 1)}${proj.players[b.id] && !proj.players[b.id].weekly[w] ? ` · ${why(b.id)}` : ''}`)))),
-      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, `${weekSource(proj)}${proj.sleeperWeek ? ` Sleeper's numbers are from ${timeText(m.sleeper.built)}.` : ''}${kd.length ? ` ${kd.map(p => (p === 'DST' ? 'D/ST' : p)).join(' and ')}: the Schedule Edge projection, in ${kdstScoringText(proj, kd)}.` : ''}${live && !blind ? ` A player whose game has started can't be moved, so he keeps his spot and his points (your lineup as of ${timeText(state.syncedAt)}).` : ''} IR players are left out.`));
+        h('span', {}, `${nm(b.id)} (${posOf(b.id)})`, ...(b.late || !(b.v > 0) ? [] : mark(b.id))), h('span', { class: 'tabular-nums text-slate-500' }, b.late ? b.late : b.v == null ? 'no projection' : `${fmt(b.v, 1)}${proj.players[b.id] && !proj.players[b.id].weekly[w] ? ` · ${why(b.id)}` : ''}`)))),
+      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, `${weekSource(proj)}${proj.sleeperWeek ? ` Sleeper's numbers are from ${timeText(m.sleeper.built)}.` : ''}${kd.length ? ` ${kd.map(p => (p === 'DST' ? 'D/ST' : p)).join(' and ')}: the Schedule Edge projection, in ${kdstScoringText(proj, kd)}.` : ''}${live && !blind ? ` A player whose game has started can't be moved, so he keeps his spot and his points (your lineup as of ${timeText(state.syncedAt)}).` : ''}${dnp ? ' DNP = missed his last game, no word yet on this one.' : ''} Players in your IR spots are left out.`));
   }
 
   // ---------- ROS: power rankings + playoff weeks ----------
