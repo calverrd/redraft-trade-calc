@@ -2,7 +2,7 @@
 // bids for your team (FAAB % of your remaining budget, or a claim order in rolling / reverse-standings leagues).
 import { h, teamSelect, warnings, injuryMark } from './dom.js?v=122a324a';
 import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=d947ab25';
-import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=76b82ceb';
+import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=2eb26d84';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
 import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=e25a531c';
@@ -39,16 +39,16 @@ export async function render(el) {
     if (noProj) kids.push(h('p', { class: 'mt-3 text-sm text-slate-500 dark:text-slate-400' }, state.currentWeek < 1 ? "The season hasn't started, so there are no bids or streamers yet." : 'No bids or streamers until there are projections.'));
     else kids.push(h('h3', { class: 'mt-4 font-semibold' }, b.faab ? 'Bids for your team' : 'Claim order for your team'));
     if (noProj) { /* said above */ }
-    else if (!b.bids.length) kids.push(h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, b.weeks.length ? 'No free agent would make your best lineup for the weeks left.' : `No bids: week ${b.nextWeek} is the last one, and your lineup for it hasn't been read.`));
+    else if (!b.bids.length) kids.push(h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, b.locked ? `No bids: your roster is full, everyone on it has started week ${b.nextWeek}, and it's the last one, so nobody can be dropped.` : b.weeks.length ? 'No free agent would make your best lineup for the weeks left.' : `No bids: week ${b.nextWeek} is the last one, and your lineup for it hasn't been read.`));
     else {
       const now = !b.live ? '' : b.weeks.includes(b.nextWeek) ? ` Week ${b.nextWeek}'s games are on: a player whose game has started counts from next week.` : ` Week ${b.nextWeek} isn't counted: your lineup for it hasn't been read.`;
-      const drops = b.bids.some(x => x.drop) ? `, after dropping the player named (your roster is full; he's the one your best lineup misses least${state.mode === 'keeper' ? ', so check him against your keepers first' : ''}, and claims further down may need a different one)` : '';
+      const drops = b.bids.some(x => x.drop) ? `, after dropping the player named (your roster is full; he's the one your best lineup misses least${state.mode === 'keeper' ? ', so check him against your keepers first' : ''}, and claims further down may need a different one${b.bids.some(x => x.later) ? `; "after week ${b.nextWeek}" = a claim that runs once this week's games are over, so only the weeks after it count` : ''})` : '';
       kids.push(tbl([['#', 'text-right'], ['Player'], ['Lineup gain', 'text-right'], [b.faab ? 'Bid' : 'Claim', 'text-right']],
         b.bids.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td(x.priority, 'text-right tabular-nums text-slate-500'), td(name(x.r)),
-          td([`+${fmt(x.gain, 1)} pts (${fmt(x.perWeek, 1)}/wk)`, x.drop ? h('div', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-drop': x.drop }, `drop ${nameOf(x.drop)}`) : null], 'text-right tabular-nums'),
+          td([`+${fmt(x.gain, 1)} pts (${fmt(x.perWeek, 1)}/wk)`, x.drop ? h('div', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-drop': x.drop, 'data-later': x.later ? '1' : null }, `drop ${nameOf(x.drop)}${x.later ? ` after week ${b.nextWeek}` : ''}`) : null], 'text-right tabular-nums'),
           td(b.faab ? `${x.pct}% · $${fmt(x.dollars)}` : `#${x.priority}`, 'text-right tabular-nums font-semibold')))));
       kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, b.faab
-        ? `Lineup gain = what he adds to your best lineup over week${b.weeks.length > 1 ? 's' : ''} ${b.weeks.join(', ')}${drops}. Bid = ${FAAB_PCT_PER_POINT}% of your remaining $${fmt(b.remaining)} (of $${fmt(b.budget)}) per point a week, capped at 100%: a starting rule, not fitted. ${b.lastWeek ? `Week ${b.lastWeek} is your league's last, so money you don't spend now is worth nothing: the percentages are far too low, so put as much as it takes on the first name.` : 'Late in the season unspent FAAB is worth nothing, so bid up.'}${now}`
+        ? `Lineup gain = what he adds to your best lineup over week${b.weeks.length > 1 ? 's' : ''} ${b.weeks.join(', ')}${drops}. Bid = ${FAAB_PCT_PER_POINT}% of your remaining $${fmt(b.remaining)} (of $${fmt(b.budget)}) per point a week, capped at 100%: a starting rule, not fitted. ${b.lastWeek && !b.remaining ? `You have no money left, so only $0 claims are open to you, if your league allows them.` : b.lastWeek ? `Week ${b.lastWeek} is your league's last, so money you don't spend now is worth nothing: the percentages are far too low, so put as much as it takes on the first name.` : 'Late in the season unspent FAAB is worth nothing, so bid up.'}${now}`
         : `Rolling or reverse-standings waivers: put in claims in this order. Lineup gain = what he adds to your best lineup for the weeks left${drops}.${now}`));
     }
 

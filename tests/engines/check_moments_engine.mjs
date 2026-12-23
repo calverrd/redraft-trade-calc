@@ -152,6 +152,22 @@ ok(near(rosLineupPoints(['mq', 'mr'], wt.proj, wst.settings.starterSlots, wprog(
   const started = () => ({ started: id => ['q1', 'q2', 'r1'].includes(id), of: () => ({ week: 16, started: id => ['q1', 'q2', 'r1'].includes(id), spots: [{ slot: 'QB', playerId: 'q1', points: 20 }, { slot: 'RB', playerId: 'r1', points: 15 }] }) });
   const locked = run(lg(['q1', 'q2', 'r1', 'r2']), tab(), started);
   ok(show(locked) === '[["z","r2",1]]', 'nobody whose game has started is named: the backup QB would go, but he has played, so the spare back does', show(locked));
+  // (Gemini, Dec 23) a full roster in a week that's on. q1 20/18, r1 15/15, r2 5/5, r3 4/4 with trade values 50, 60, 9, 1; the free agent 18/19
+  {
+    const M = { q1: ['QB', 20, 18, 50], r1: ['RB', 15, 15, 60], r2: ['RB', 5, 5, 9], r3: ['RB', 4, 4, 1], a: ['RB', 18, 19, 40] };
+    const mt = weeks => ({ rows: Object.entries(M).map(([id, x]) => ({ id, pos: x[0], value: x[3] })), proj: { nextWeek: 16, weeks, players: Object.fromEntries(Object.entries(M).map(([id, x]) => [id, { pos: x[0], weekly: { 16: x[1], 17: x[2] } }])) } });
+    const mon = (done, weeks = [16, 17], held = { QB: 'q1', RB: 'r1' }) => { const s = id => done.includes(id); return run(lg(['q1', 'r1', 'r2', 'r3']), mt(weeks), () => ({ started: s, of: () => ({ week: 16, started: s, spots: Object.entries(held).map(([slot, id]) => ({ slot, playerId: id, points: id ? 10 : 0 })) }) })); };
+    const is = b => J(b.bids.map(x => [x.r.id, x.drop, x.gain, x.later, x.perWeek]));
+    ok(is(mon(['q1', 'r1', 'r2', 'r3'])) === '[["a","r3",4,true,4]]', 'everyone has played: the claim runs after the week, so anyone can go and only week 17 counts (it was a bid with no drop and no cost)', is(mon(['q1', 'r1', 'r2', 'r3'])));
+    ok(is(mon(['r1', 'r2', 'r3', 'a'])) === '[["a","r3",4,true,4]]', 'Monday, only your quarterback left: he is not the drop (the bid had vanished)', is(mon(['r1', 'r2', 'r3', 'a'])));
+    ok(is(mon([])) === '[["a","r3",7,false,3.5]]', 'nobody has played: now, both weeks', is(mon([])));
+    // r3 has played, r2 hasn't: dropping r2 now keeps both weeks (18 for 15, 19 for 15), waiting only the second
+    ok(is(mon(['r3'])) === '[["a","r2",7,false,3.5]]', 'a spare who has not played: drop him now, both weeks count', is(mon(['r3'])));
+    const empty = mon(['q1', 'r1', 'r2', 'r3'], [16, 17], { QB: 'q1', RB: null });
+    ok(is(empty) === '[["a","r3",4,true,4]]' && !empty.locked, "an empty spot he could still fill this week doesn't count when nobody can be dropped for him in time", is(empty));
+    const last = mon(['q1', 'r1', 'r2', 'r3'], [16], { QB: 'q1', RB: null });
+    ok(!last.bids.length && last.locked && !mon([], [16]).locked, "the league's last week and everyone has played: no bid, and it says why");
+  }
   ok(full.lastWeek === null && run(lg(['q1']), { ...tab(), proj: { ...tab().proj, weeks: [17] } }).lastWeek === 17, "the league's last week is known");
 }
 
