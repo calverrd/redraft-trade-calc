@@ -1,6 +1,6 @@
 # Change report: traded picks on the Draft board, who to drop on Waivers
 
-Status: built locally Dec 23, 2026 (branch `traded-picks-board` off main 8ca6090); **not pushed**. Gemini's pass on the first version (faff9cd) came back Dec 23 with one bug, fixed below; the fix needs its confirmation, then the owner's `push`.
+Status: built locally Dec 23, 2026 (branch `traded-picks-board` off main 8ca6090); pushed the same day (the owner typed it). Gemini found one bug in the first version (faff9cd), fixed below, and confirmed the fix (ebfa462).
 Asked for by the owner: "yes" to fixing traded picks on the Draft tab, then "fix anything that we currently need to fix."
 
 ## What was wrong
@@ -57,4 +57,4 @@ Hand-set: `SAME_COST` 0.05 points, the cut below which a bid already isn't liste
 | `pickNoAt`, `boardGrid`, the early stop, ties, keeper values, the wording | Confirmed by Gemini | none | |
 | Waiver-bid plan: units, $0 rows, price against worth | Two right, one half right: see the plan's last section | plan only | |
 
-**For the confirmation pass:** the block from `if (!openSpots && spots)` to `bids.splice(BID_SIZE)` in `engines/waivers.js` is new since the last look, and so are `locked` and the two notes. Where I'd look hardest: a claim "after the week" gives up this week's points, so when both ways are within 0.05 the page says now.
+**Confirmation pass, Dec 23:** all five points confirmed, no blockers. One small wording gap, left for later: when a week is on and your lineup for it couldn't be read, a player who has already played can be named as "drop X" without "after week N". The numbers are right (that week isn't counted, and the note says so).

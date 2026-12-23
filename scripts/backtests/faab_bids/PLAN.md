@@ -44,3 +44,5 @@ case, 16% at the 90th. The average by week peaks in Week 3 (12%) and stays at 4 
 | Starting against remaining budget | fair: the text left the step out | one unit, before scoring |
 | Ten $0 rows a week hide under-bidding | right. In the 39 leagues already seen: 38% of claimed players went for $0, 74% of rows once the ten are in; the 67th percentile goes from 5% of the budget to $0 | win rate checked where the price is above $0. The same bar on *claimed* players isn't used: being claimed is only known afterwards. It's reported |
 | The fit isn't about your roster, the rule is | right | said, and what a pass may be called |
+
+Second pass, the same day: the bar on players priced above $0 agreed.
