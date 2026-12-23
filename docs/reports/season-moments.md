@@ -1,7 +1,7 @@
 # Change report: every tab at the odd moments of a season (Dec 22, 2026)
 
 Status: **live since Dec 23**, on the owner's OK. Reviewed once (Gemini, Dec 22); this is the version after that review.
-**Follow-up of Dec 23, injury status (its own section below): live since Dec 23, on the owner's OK; no review notes had come back by then.**
+**Follow-up of Dec 23, injury status (its own section below): live since Dec 23, on the owner's OK. Gemini confirmed it the same day, no blockers.**
 
 **Owner's ask (Dec 22):** "Normal audits read the site on an ordinary day. The bugs we keep missing only show up at odd moments: games in progress, playoff weeks, ties, missing data." Run this site through a check like the
 dynasty site's, fix what it finds, wrong numbers and wrong start / sit advice first. Bug fixes only: no new features, no model, projection or ranking changes.
