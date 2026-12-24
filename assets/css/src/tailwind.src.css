@@ -1,3 +1,32 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* The draft board's Players and Odds views (views/draft.js, Dec 24): tiles greyed out once drafted, and the heat map. */
+@layer components {
+  .db-qb { --pc: #f43f5e; } .db-rb { --pc: #10b981; } .db-wr { --pc: #0ea5e9; } .db-te { --pc: #f59e0b; } .db-k { --pc: #8b5cf6; } .db-dst { --pc: #64748b; }
+  .db-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(82px, 1fr)); grid-auto-flow: dense; gap: 6px; }
+  @media (min-width: 900px) { .db-tiles { grid-template-columns: repeat(var(--cols, 12), minmax(0, 1fr)); } }
+  .db-rd { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 12px; font-weight: 700; }
+  .db-rd::after { content: ''; flex: 1; height: 1px; background: rgba(120, 130, 145, .28); }
+  .db-tile { position: relative; min-width: 0; min-height: 76px; padding: 6px 7px 5px; border-radius: 10px; text-align: left; line-height: 1.15; overflow: hidden; display: flex; flex-direction: column;
+    background: color-mix(in srgb, var(--pc) 24%, #fff); border: 1.5px solid color-mix(in srgb, var(--pc) 62%, #fff); color: #14181d; transition: opacity .25s; }
+  .dark .db-tile { background: color-mix(in srgb, var(--pc) 34%, #0d1014); border-color: color-mix(in srgb, var(--pc) 72%, #0d1014); color: #f6f7f9; }
+  .db-tile.gone { background: #e8ebef; border-color: #dfe3e8; color: #667080; }
+  .dark .db-tile.gone { background: #14171c; border-color: #1f242b; color: #7d8793; }
+  .db-tile.gone .db-ln { text-decoration: line-through; text-decoration-thickness: 1px; }
+  .db-tile.gone.mine { border-color: #D97757; }
+  .db-tile.slid { box-shadow: 0 0 0 2px #facc15; }
+  .db-tile.dim { opacity: .22; }
+  .db-tile[aria-expanded="true"] { box-shadow: 0 0 0 2px #D97757; }
+  .db-sm { display: flex; justify-content: space-between; gap: 4px; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .db-ln { font-size: 13px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .db-card { grid-column: 1 / -1; border-radius: 12px; border: 1px solid rgba(120, 130, 145, .4); padding: 10px 12px; font-size: 13px; }
+  .hm { background: rgb(var(--hl)); color: #14181d; }
+  .dark .hm { background: rgb(var(--hd)); color: #fff; }
+  .hm-t { border-collapse: separate; border-spacing: 3px; font-size: 12px; }
+  .hm-t td.hm { height: 36px; min-width: 48px; text-align: center; border-radius: 7px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .hm-t td.hm.went { outline: 2px solid #D97757; outline-offset: -2px; }
+  .hm-t .who { position: sticky; left: 0; z-index: 2; text-align: left; min-width: 132px; max-width: 200px; background: #fff; }
+  .dark .hm-t .who { background: #0f172a; }
+}

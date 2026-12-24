@@ -2,15 +2,18 @@
 // live polling while the draft is on (every pick not on the board yet is added), the snake best-available list in the
 // Pre-Season tab's order (ADP moved by the tested calls, with its Target / Avoid / Dart badges and odds), and
 // auction pricing (Base / Inflated / Max Bid), opponents' buying power and budget-drain nominations.
+// (Dec 24, owner) Snake drafts have three views: Picks (the grid), Players (every player as a tile in ADP order, greyed out once
+// he's drafted) and Odds (the chance each player is still there at your picks: engines/availability.js).
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
-import { h, ACC, warnings } from './dom.js?v=3fb192dc';
+import { h, ACC, warnings, segGroup, segBtn } from './dom.js?v=3fb192dc';
 import { getModel, fmt, myTeam, teamName } from '../model.js?v=c97c388e';
 import { save, load } from '../state/leagueState.js?v=23d65e3d';
 import { marketFormat } from '../engines/trade.js?v=68a62628';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=aff17af0';
 import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=93fdd0df';
 import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=3b7b0d23';
+import { boardOdds, waitCost, SLID } from '../engines/availability.js?v=8b82a018';
 import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=abd5ed52';
 import { pollEspnDraft } from '../adapters/espn.js?v=b7f43a55';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=64afd0aa';
@@ -24,6 +27,13 @@ export const POLL_MS = { sleeper: 10000, espn: 20000 };
 // two ahead without a long page).
 
 const CELL = { QB: 'bg-rose-50 dark:bg-rose-950', RB: 'bg-emerald-50 dark:bg-emerald-950', WR: 'bg-sky-50 dark:bg-sky-950', TE: 'bg-amber-50 dark:bg-amber-950', K: 'bg-violet-50 dark:bg-violet-950', DST: 'bg-slate-100 dark:bg-slate-800' };
+// heat for a chance: 0 red, 50% yellow, 100% green; darker stops in dark mode, where the text is white
+const PC = { QB: 'db-qb', RB: 'db-rb', WR: 'db-wr', TE: 'db-te', K: 'db-k', DST: 'db-dst' };   // whole class names, or the css build drops them
+const HEAT = { l: [[230, 124, 115], [255, 214, 102], [87, 187, 138]], d: [[143, 42, 42], [140, 102, 20], [20, 112, 70]] };
+const heat = p => { const x = Math.max(0, Math.min(1, p || 0)) * 2, i = Math.min(1, Math.floor(x)), f = x - i, c = H => H[i].map((v, k) => Math.round(v + (H[i + 1][k] - v) * f)).join(','); return `--hl:${c(HEAT.l)};--hd:${c(HEAT.d)}`; };
+const pct = p => (p == null ? '—' : p >= 0.995 ? '>99%' : p < 0.005 ? '<1%' : `${Math.round(100 * p)}%`);
+const VIEW_KEY = 'rtc_draft_view_v1', BOARDS = [['picks', 'Picks'], ['players', 'Players'], ['odds', 'Odds']];
+const viewSaved = () => { try { const v = localStorage.getItem(VIEW_KEY); return BOARDS.some(([k]) => k === v) ? v : 'picks'; } catch { return 'picks'; } };
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const short = n => { const p = String(n || '').split(' '); return p.length > 1 ? `${p[0][0]}. ${p.slice(1).join(' ')}` : n; };
 
@@ -60,7 +70,8 @@ export async function render(el) {
   const nameOf = id => rowById.get(id)?.name || state.players[id]?.name || id;
   const posOf = id => rowById.get(id)?.pos || state.players[id]?.pos || '';
   // opens on the next-draft plan once a keeper league's draft is done; a redraft league has no plan, so it stays on the board
-  const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, tilt: TILT.default, spread: 'top', q: '' };
+  const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, tilt: TILT.default, spread: 'top', q: '',
+    board: viewSaved(), open: null, every: false, moreP: false, moreO: false };
 
   // the next draft's keepers, from the Keepers tab (its rules and locks); keeper leagues only
   function plan() {
@@ -99,16 +110,102 @@ export async function render(el) {
     if (!live && !P) kids.push(h('p', { class: 'text-sm' }, 'Not a keeper league: the next draft starts empty.'));
     if (live && !state.draft.draftId && !state.draft.picks.length) kids.push(h('p', { class: 'text-sm' }, "This league has no draft set up yet. Once it does, sync the league again and the board shows it."));
 
-    if (!auction) kids.push(snakeBoard(live ? state.draft.slotToTeam : P?.slotToTeam || {}, picks, live ? [] : (P?.kept || []), live ? state.season : P?.season ?? state.season + 1));
-    else kids.push(auctionPanel(picks, keepers, live, orders.get(live ? state.season : P?.season ?? state.season + 1)));
+    if (!auction) {
+      const season = live ? state.season : P?.season ?? state.season + 1, B = gridOf(live ? state.draft.slotToTeam : P?.slotToTeam || {}, picks, live ? [] : (P?.kept || []), season), list = pool(orders.get(season));
+      const O = boardOdds(list.rows, B.grid, { kept: new Set(keepers.map(k => k.playerId)) });
+      kids.push(nextPanel(list, O));
+      kids.push(segGroup('Draft board view', ...BOARDS.map(([k, t]) => segBtn(S.board === k, t, { 'data-board': k, onclick: () => { S.board = k; try { localStorage.setItem(VIEW_KEY, k); } catch { /* not remembered */ } draw(); } }, 'px-4 py-2'))));
+      kids.push(S.board === 'players' ? playersBoard(list, B, O) : S.board === 'odds' ? oddsBoard(list, B, O) : snakeBoard(B));
+    } else kids.push(auctionPanel(picks, keepers, live, orders.get(live ? state.season : P?.season ?? state.season + 1)));
     // your needs count your picks so far, or in the plan your planned keepers
     if (!auction) kids.push(bestPanel(taken, live ? picks : keepers.map(k => ({ playerId: k.playerId, teamId: k.teamId })), orders.get(live ? state.season : P?.season ?? state.season + 1)));
-    body.replaceChildren(...kids);
+    body.replaceChildren(...kids.filter(Boolean));
   }
 
-  function snakeBoard(slotToTeam, picks, planned, season) {
+  const gridOf = (slotToTeam, picks, planned, season) => {
     const rounds = state.draft.rounds || 15;
-    const { grid, off } = boardGrid({ rounds, numTeams: N, slotToTeam, picks, planned: planned.map(k => ({ ...k, round: k.round })), traded: (state.tradedPicks || []).filter(t => t.season === season), order: state.draft.order, reversalRound: state.draft.reversalRound });
+    return boardGrid({ rounds, numTeams: N, slotToTeam, picks, planned: planned.map(k => ({ ...k, round: k.round })), traded: (state.tradedPicks || []).filter(t => t.season === season), order: state.draft.order, reversalRound: state.draft.reversalRound });
+  };
+  // the players the odds and the Players view use, in ADP order: the Pre-Season tab's board when there is one, else market value's order
+  function pool(order) {
+    const rowsIn = order ? order.rows.filter(r => r.price < 400).map(r => ({ ...r, ppw: r.ppw })) : bestAvailable(rows, new Set(), {}, 400).map((r, i) => ({ ...r, price: i + 1, ppw: undefined }));
+    rowsIn.sort((a, b) => a.price - b.price); const n = {};
+    rowsIn.forEach((r, i) => { r.spot = i + 1; r.posNo = n[r.pos] = (n[r.pos] || 0) + 1; });
+    return { rows: rowsIn, adp: !!order, lists: order?.lists || new Map() };
+  }
+  const cellLabel = c => `${c.round}.${String(c.pickNo - (c.round - 1) * N).padStart(2, '0')}`;
+  const myCells = O => O.open.filter(c => c.ownerId === mine);
+  const hm = (p, ...kids) => h('span', { class: 'hm rounded-md px-1.5 py-0.5 text-xs font-bold tabular-nums', style: heat(p) }, ...kids);
+  const NOTE = 'text-xs text-slate-500 dark:text-slate-400', PANEL = 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3';
+
+  /** Your next pick: how far away it is, who has a real chance to be there, and what waiting one more turn costs at each position. */
+  function nextPanel(list, O) {
+    const me = myCells(O); if (O.done || !me.length) return null;
+    const c = me[0], away = O.open.filter(x => x.pickNo < c.pickNo).length, p = O.at(c.pickNo), up = c.pickNo === O.now;
+    const likely = away ? list.rows.filter(r => (p.get(r.id) || 0) >= 0.4).slice(0, 5) : [];   // a real chance: 40% or better (judgement)
+    const W = me[1] ? waitCost(list.rows, O, c.pickNo, me[1].pickNo) : [], worst = W.length ? W.reduce((a, b) => (b.lost > a.lost ? b : a)) : null;
+    return h('section', { class: PANEL, style: 'border-left:4px solid #D97757', 'aria-label': 'Your next pick', 'data-next': '1' },
+      h('p', {}, h('b', {}, up && state.draft.status === 'drafting' && S.view === 'live' ? `You're on the clock at ${cellLabel(c)}` : `Your next pick: ${cellLabel(c)}`), h('span', { class: 'text-sm text-slate-500' }, away ? ` · ${away} pick${away === 1 ? '' : 's'} away` : up ? ' · up now' : '')),
+      likely.length ? h('p', { class: 'mt-1 flex flex-wrap items-center gap-1.5' }, h('span', { class: NOTE }, 'Best with a real chance to be there:'), ...likely.map(r => hm(p.get(r.id), `${r.name} ${pct(p.get(r.id))}`))) : null,
+      W.length ? h('details', { class: 'mt-1', open: S.wait ?? (typeof innerWidth === 'number' && innerWidth >= 640), ontoggle: e => { S.wait = e.target.open; } },
+        h('summary', { class: 'cursor-pointer text-sm py-1' }, `Waiting until ${cellLabel(me[1])} costs most at `, h('b', {}, `${worst.pos}: ${worst.lost.toFixed(1)} points a week`)),
+        h('div', { class: 'mt-1 grid grid-cols-2 sm:grid-cols-4 gap-1.5', 'data-wait': '1' }, ...W.map(w => h('div', { class: `${PC[w.pos]} rounded-lg px-2 py-1.5 text-xs border-l-4 bg-slate-50 dark:bg-slate-800/60 min-w-0`, style: 'border-left-color:var(--pc)' },
+          h('div', { class: 'flex justify-between font-bold' }, w.pos, h('span', { class: `tabular-nums ${w === worst ? 'text-rose-700 dark:text-rose-300' : ''}` }, `−${Math.max(0, w.lost).toFixed(1)}`)), h('div', { class: 'truncate' }, w.from.name), h('div', { class: 'truncate text-slate-500 dark:text-slate-400' }, `→ ${w.to.name}`)))),
+        h('p', { class: `${NOTE} mt-1` }, "The likeliest best one left at each pick, and the points a week you'd expect to lose by waiting: what players taken at those prices have scored, from the Pre-Season tab's curves. Not a call on who to take.")) : null);
+  }
+
+  /** Every player as a tile in ADP order; greyed out once he's drafted, so what's still lit is what's left. */
+  function playersBoard(list, B, O) {
+    const at = new Map(); for (const c of B.grid.flat()) { const id = c.pick?.playerId || c.planned?.playerId; if (id) at.set(id, c); }
+    const s0 = O.now && O.made ? O.start(O.now) : null, size = S.moreP ? list.rows.length : (state.draft.rounds + 1) * N, me = myCells(O).filter(c => O.done || c.pickNo !== O.now).slice(0, 6), out = [];
+    const shown = list.rows.slice(0, size);
+    // his spot among the players in the draft: keepers aren't picked, so they don't push anyone back
+    const kept = new Set([...at].filter(([, c]) => c.keeper || c.planned).map(([id]) => id)); let k = 0; for (const r of list.rows) r.inDraft = kept.has(r.id) ? null : ++k;
+    const openBefore = no => B.grid.flat().filter(c => c.pickNo < no && !c.keeper && !c.planned).length + 1;
+    const card = r => h('div', { class: 'db-card', 'data-card': r.id }, h('b', {}, r.name), h('span', { class: 'text-slate-500' }, ` ${r.pos}${r.team || r.nflTeam ? ' · ' + (r.team || r.nflTeam) : ''} · ADP ${fmt(r.price, 1)}`), badge(list.lists.get(r.id)),
+      typeof r.beat === 'number' ? h('span', { class: 'text-slate-500' }, ` · beats his price ${Math.round(100 * r.beat)}%, flops ${Math.round(100 * r.flop)}%`) : null,
+      !at.has(r.id) && me.length ? h('div', { class: 'mt-2 flex flex-wrap items-center gap-1.5' }, h('span', { class: NOTE }, 'Still there at your picks:'), ...me.map(c => hm(O.at(c.pickNo).get(r.id), `${cellLabel(c)} ${pct(O.at(c.pickNo).get(r.id))}`))) : null);
+    for (let i = 0; i < shown.length; i += N) {
+      const row = shown.slice(i, i + N), left = row.filter(r => !at.has(r.id)).length;
+      out.push(h('div', { class: 'db-rd' }, i / N < state.draft.rounds ? `Round ${i / N + 1}` : 'After the last pick', h('span', { class: `${NOTE} font-normal` }, left === row.length ? '' : left ? `${left} of ${row.length} left` : 'all gone')));
+      for (const r of row) {
+        const c = at.get(r.id), k2 = c && (c.keeper || c.planned), went = c && !k2 ? openBefore(c.pickNo) : 0, d = went ? went - r.inDraft : 0, clock = O.now ? openBefore(O.now) : 0;
+        const slid = !c && s0 && r.inDraft < clock && (s0.get(r.id) ?? 1) <= SLID ? clock - r.inDraft : 0, [first, ...rest] = r.name.split(' '), last = r.pos === 'DST' ? r.name.split(' ').pop() : rest.join(' ') || first, kind = list.lists.get(r.id);
+        out.push(h('button', { type: 'button', 'data-tile': r.id, 'aria-expanded': String(S.open === r.id), onclick: () => { S.open = S.open === r.id ? null : r.id; draw(); }, title: c ? `${r.name}: ${k2 ? 'kept by' : `went ${cellLabel(c)} to`} ${teamName(state, c.ownerId)}` : r.name,
+          class: `db-tile ${PC[r.pos] || ''}${c ? ' gone' : ''}${c && c.ownerId === mine ? ' mine' : ''}${slid ? ' slid' : ''}${S.pos !== 'All' && r.pos !== S.pos ? ' dim' : ''}` },
+          h('span', { class: 'db-sm' }, h('span', {}, String(r.spot)), h('span', {}, `${r.pos}${r.posNo}`)), h('span', { class: 'mt-1 text-[10.5px] truncate' }, r.pos === 'DST' ? '' : first), h('span', { class: 'db-ln', style: last.length > 9 ? 'font-size:11px' : null }, last),
+          h('span', { class: 'db-sm mt-auto pt-1' }, ...(c ? [h('span', {}, k2 ? 'keeper' : cellLabel(c)), k2 ? null : h('span', { class: d >= 6 ? 'text-emerald-700 dark:text-emerald-400' : d <= -6 ? 'text-rose-700 dark:text-rose-400' : '' }, d > 0 ? `+${d}` : d < 0 ? `−${-d}` : 'even')]
+            : [h('span', {}, kind ? LIST_BADGE[kind][0] : r.inj ? r.inj : ''), slid ? h('span', { class: 'rounded px-1 bg-yellow-400 text-stone-900' }, `+${slid}`) : null]))));
+        if (S.open === r.id) out.push(card(r));
+      }
+    }
+    return h('section', { class: PANEL, 'aria-label': 'Player board', 'data-players': '1' }, posChips(),
+      h('p', { class: `${NOTE} my-2` }, `In ${list.adp ? 'ADP' : 'market value'} order. Grey = drafted, with where he went and how many picks before (−) or after (+) his spot.${O.made && !O.done ? " Yellow = he's slid: he had a 25% chance or less to last this long." : ''} Tap a player for his odds.`),
+      h('div', { class: 'db-tiles', style: `--cols:${Math.min(14, N)}` }, ...out), size < list.rows.length ? h('button', { type: 'button', class: 'mt-2 w-full rounded py-2 text-sm bg-slate-100 dark:bg-slate-800', onclick: () => { S.moreP = true; draw(); } }, `Show all ${list.rows.length}`) : null);
+  }
+
+  /** The heat map: players still there by your picks (or every pick for the next few rounds). */
+  function oddsBoard(list, B, O) {
+    const went = new Map(B.grid.flat().filter(c => c.pick && !c.keeper).map(c => [c.pick.playerId, c])), mineOnly = !S.every && myCells(O).length > 0;
+    const cols0 = mineOnly ? myCells(O) : O.open.slice(0, 3 * N), up = !O.done && cols0.length > 1 && cols0[0].pickNo === O.now, cols = up ? cols0.slice(1) : cols0;   // the pick that's up has everyone at 100%; every pick: three rounds ahead
+    if (!cols.length) return h('p', { class: 'text-sm' }, 'No open picks left in this draft.');
+    const P = cols.map(c => O.at(c.pickNo)), last = cols[cols.length - 1].pickNo;
+    // whoever is under 3% at every pick shown is named in one line instead of a red row (Show all brings the rows back)
+    let L = list.rows.filter(r => P[0].has(r.id) && (S.pos === 'All' || r.pos === S.pos) && r.price <= last + 2 * N); const all = L.length, low = O.done || S.moreO ? [] : L.filter(r => P.every(p => (p.get(r.id) ?? 0) < 0.03));
+    if (!S.moreO) L = L.filter(r => !low.includes(r)).slice(0, 48);
+    const head = () => cols.map(c => h('th', { scope: 'col', class: `text-[11px] font-bold text-center px-1 ${c.ownerId === mine ? 'text-[#B85636] dark:text-[#E08A6A]' : 'text-slate-500'}`, title: teamName(state, c.ownerId) }, cellLabel(c)));
+    const body = L.flatMap((r, i) => { const g = O.done ? went.get(r.id) : null; return [i && i % 12 === 0 ? h('tr', { 'aria-hidden': 'true' }, h('td', { class: 'who' }), ...head()) : null,
+      h('tr', { 'data-odds': r.id }, h('th', { scope: 'row', class: `who ${PC[r.pos] || ''}` }, h('div', { class: 'border-l-4 pl-1.5 py-0.5', style: 'border-color:var(--pc)' }, h('div', { class: 'font-semibold truncate' }, r.name), h('div', { class: 'text-[10.5px] font-normal text-slate-500 dark:text-slate-400 truncate' }, `${r.pos} · ADP ${fmt(r.price, 1)}${g ? ` · went ${cellLabel(g)}` : ''}`))),
+        ...cols.map((c, j) => h('td', { class: `hm${g && g.pickNo === c.pickNo ? ' went' : ''}`, style: heat(P[j].get(r.id)) }, pct(P[j].get(r.id)))))]; });
+    return h('section', { class: PANEL, 'aria-label': 'Odds he is still there', 'data-heat': '1' },
+      h('div', { class: 'flex flex-wrap items-center gap-2' }, posChips(), segGroup('Which picks', segBtn(mineOnly, 'My picks', { onclick: () => { S.every = false; draw(); } }), segBtn(!mineOnly, 'Every pick', { onclick: () => { S.every = true; draw(); } }))),
+      h('p', { class: `${NOTE} my-2` }, O.done ? 'This draft is over: these are the odds as they stood before the first pick. An outlined cell is where he went.' : `The chance each player is still there, from his ADP and who's gone so far.${up ? ` ${cellLabel(cols0[0])} is up now, so it isn't shown.` : ''}`),
+      low.length ? h('p', { class: `${NOTE} mb-2`, 'data-sunk': String(low.length) }, h('b', {}, `Under 3% to reach ${cellLabel(cols[0])}: `), low.slice(0, 8).map(r => r.name).join(', ') + (low.length > 8 ? ` and ${low.length - 8} more` : '') + '.') : null,
+      h('div', { class: 'overflow-x-auto' }, h('table', { class: 'hm-t' }, h('thead', {}, h('tr', {}, h('th', { class: 'who' }), ...head())), h('tbody', {}, ...body))),
+      all > L.length ? h('button', { type: 'button', class: 'mt-2 w-full rounded py-2 text-sm bg-slate-100 dark:bg-slate-800', onclick: () => { S.moreO = true; draw(); } }, `Show all ${all}`) : null);
+  }
+
+  function snakeBoard({ grid, off }) {
     const anyTraded = grid.some(row => row.some(c => c.moved));
     const head = h('tr', {}, h('th', { class: 'sticky left-0 bg-white dark:bg-slate-900 px-1 text-xs' }, 'Rd'),
       ...grid[0].map(c => h('th', { class: `px-1 py-1 text-xs font-semibold min-w-[6.5rem] ${c.teamId === mine ? 'text-[#B85636]' : ''}` }, c.teamId ? teamName(state, c.teamId) : `Slot ${c.slot}`)));
@@ -135,6 +232,8 @@ export async function render(el) {
 
   const badge = kind => kind ? [' ', h('span', { class: `text-[10px] px-1.5 rounded ${LIST_BADGE[kind][1]}`, 'data-list-badge': kind }, LIST_BADGE[kind][0])] : null;   // the space lets a phone's narrow column wrap
 
+  const posChips = () => h('div', { class: 'flex flex-wrap gap-1 text-sm' }, ...['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'].map(p => h('button', { type: 'button', 'aria-pressed': String(S.pos === p), class: `px-2 py-1 rounded ${S.pos === p ? ACC : 'bg-slate-100 dark:bg-slate-800'}`, onclick: () => { S.pos = p; draw(); } }, p)));
+
   function bestPanel(taken, picks, order) {
     const needs = myNeeds(picks), odd = v => (typeof v === 'number' ? `${Math.round(100 * v)}%` : '—');
     // the Pre-Season tab's order when it has a board for this draft; else market value over replacement
@@ -142,7 +241,7 @@ export async function render(el) {
     if (S.pos !== 'All') list = list.filter(r => r.pos === S.pos);
     if (S.needOnly) list = list.filter(r => r.need);
     list = list.slice(0, 40);
-    const chips = h('div', { class: 'flex flex-wrap gap-1 text-sm' }, ...['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'].map(p => h('button', { type: 'button', 'aria-pressed': String(S.pos === p), class: `px-2 py-1 rounded ${S.pos === p ? ACC : 'bg-slate-100 dark:bg-slate-800'}`, onclick: () => { S.pos = p; draw(); } }, p)));
+    const chips = posChips();
     const need = h('input', { type: 'checkbox', checked: S.needOnly, 'aria-label': 'Only positions I still need' });
     need.addEventListener('change', () => { S.needOnly = need.checked; draw(); });
     const td = (cls, ...c) => h('td', { class: `py-1 pr-1 sm:pr-2 ${cls}` }, ...c), num = 'tabular-nums';

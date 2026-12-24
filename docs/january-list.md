@@ -24,6 +24,7 @@ Gemini's pass, and nothing goes up until the owner types "push".
 | 10 | Expert ranks in the weekly number | Open, needs permission | |
 | 11 | Untested ideas | Playoff odds: live. The other two open | Any time |
 | 12 | The weather shares | Open | January, with the dynasty site |
+| 13 | Draft Board: Players and Odds | Built, waiting (branch `draft-views`) | Before August 2027. Gemini's audit first |
 
 **Before you build**
 
@@ -86,6 +87,9 @@ than 0.05, by 0.34 at most. One build for both, or a daily check that they match
 scored are live, from the night work.
 
 **12. The weather shares. Both sites.** In January the dynasty site refits them and looks at heat by itself (its J45). Copy `wx.py` and `weather-effect.json` here then (`docs/reports/weather.md`).
+
+**13. Draft Board: Players and Odds** (Dec 24, `docs/reports/draft-views.md`). Players grey out as they're drafted, a heat map of who will still be there, and what waiting a turn costs. Tested, passed. The dynasty site has the same
+views on a branch of its own. In August, look at the first real draft on it.
 
 ## Bugs that are left, and why
 

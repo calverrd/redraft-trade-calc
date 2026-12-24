@@ -139,6 +139,57 @@ for (const width of [1280, 390]) {
   await ctx.close();
 }
 
+// (Dec 24) Players and Odds: the drafted players are the grey tiles, the heat map has my open picks and nobody who's gone, and a new pick greys its
+// tile at the next poll without a reload. The made-up league's first picks stand in for five players of this season's real board, so they're on the list.
+for (const width of [1280, 390]) {
+  shown = 4; status = 'drafting';
+  const season = body[dPath].season, board0 = JSON.parse(fs.readFileSync(path.join(ROOT, `data/preseason/${season}.json`), 'utf8')), byAdp = [...board0.players].sort((a, b) => a.adp - b.adp);
+  [0, 1, 4, 8, 13].forEach((at, i) => { byAdp[at].id = allPicks[i].player_id; });
+  const ctx = await browser.newContext({ viewport: { width, height: 900 } }), errors = [];
+  await ctx.route('**/*', route => {
+    const u = new URL(route.request().url());
+    if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : u.pathname.endsWith(`/data/preseason/${season}.json`) ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(board0) }) : route.continue();
+    if (u.hostname !== 'api.sleeper.app') return route.abort();
+    const p = u.pathname.replace(/^\/v1/, ''), b = p === dPath ? draftBody() : p === pPath ? picksBody() : body[p];
+    return b !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(b) }) : route.fulfill({ status: 404, body: '' });
+  });
+  const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message)); await page.clock.install();
+  await page.goto(`${BASE}#league`); await page.fill('#f-league', L); await page.click('form button[type=submit]'); await page.waitForSelector('#view h3:text-is("League synced")');
+  await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-board]');
+  {
+    const board = async v => { await page.click(`[data-board="${v}"]`); }, gone = () => page.$$eval('[data-tile].gone', t => t.map(x => x.dataset.tile).sort().join());
+    const on = await page.$$eval('[data-pick] [data-player]', t => t.map(x => x.dataset.player).sort().join());
+    await board('players');
+    const tiles = await page.$$eval('[data-tile]', t => t.map(x => x.dataset.tile)), listed = on.split(',').filter(x => tiles.includes(x)).sort().join();
+    ok(tiles.length > 60 && await gone() === listed && listed.split(',').length === 4, `${width}: Players: the drafted players are the grey tiles`, `${await gone()} / ${on}`);
+    ok(await page.$$eval('[data-tile]', t => t.every(x => /db-(qb|rb|wr|te|k|dst)/.test(x.className) && getComputedStyle(x).getPropertyValue('--pc').trim())), `${width}: every tile has its position's color in the built css`);
+    // how far each one was from his spot, and who has slid: past his spot isn't enough, his odds to last this long must have been 25% or less
+    const T = await page.$$eval('[data-tile]', t => t.slice(0, 24).map(x => ({ id: x.dataset.tile, spot: +x.querySelector('.db-sm span').textContent, end: x.querySelector('.db-sm:last-child').innerText.split(/\s+/).pop(), gone: x.classList.contains('gone'), slid: x.classList.contains('slid') })));
+    const want = allPicks.slice(0, 4).map((p, i) => { const t = T.find(x => x.id === p.player_id), d = i + 1 - t.spot; return [t.end, t.end === 'keeper' ? 'keeper' : d > 0 ? `+${d}` : d < 0 ? `−${-d}` : 'even']; }), past = T.filter(x => !x.gone && x.spot < 5);
+    ok(want.every(([a, b]) => a === b) && new Set(want.map(x => x[1])).size > 2, `${width}: Players: each drafted player's distance from his spot (${want.map(x => x[0]).join(', ')})`, JSON.stringify(want));
+    ok(past.length === 2 && !T.some(x => x.slid), `${width}: Players: two are still there past their spots, at better odds than 25%, so neither is marked as slid`, JSON.stringify(past));
+    await page.click('[data-tile]:not(.gone)'); ok(/ADP/.test(await page.textContent('[data-card]')) && /%/.test(await page.textContent('[data-card]')), `${width}: a tap opens his card with his odds`); await page.click('[data-tile][aria-expanded="true"]');
+    shown = 5; await page.clock.runFor(10500); await page.waitForFunction(n => document.querySelectorAll('[data-tile].gone').length === n, listed.split(',').length + 1, { timeout: 5000 }).catch(() => {});
+    ok((await gone()).split(',').length === listed.split(',').length + 1, `${width}: Players: a new pick greys his tile at the next poll`, await gone());
+    const sl = await page.$$eval('[data-tile]', t => t.slice(0, 4).filter(x => !x.classList.contains('gone')).map(x => [x.classList.contains('slid'), x.innerText.split(/\s+/).pop()]));
+    ok(sl.length === 2 && sl[0][0] && sl[0][1] === '+3' && !sl[1][0], `${width}: Players: one pick later the first of them is marked as slid (${sl[0]?.[1]}), the other isn't`, JSON.stringify(sl));
+    if (width < 500) ok(await page.evaluate(() => [...document.querySelectorAll('[data-tile], [data-next], [data-wait] > div')].every(x => x.getBoundingClientRect().right <= innerWidth + 1)), `${width}: Players: nothing past the edge of the screen`);
+    const pick = T.filter(x => !x.gone)[9].id; await page.click(`[data-tile="${pick}"]`); const card = await page.$$eval('[data-card] .hm', c => c.map(x => x.textContent.trim().split(' '))); await page.click('[data-tile][aria-expanded="true"]');
+    await board('odds');
+    const row = await page.evaluate(id => { const r = document.querySelector(`[data-odds="${id}"]`), H = [...document.querySelectorAll('.hm-t thead th')].slice(1).map(x => x.textContent); return r ? [...r.querySelectorAll('td.hm')].map((c, i) => [H[i], c.textContent]) : []; }, pick);
+    ok(card.length > 1 && JSON.stringify(row.slice(0, card.length)) === JSON.stringify(card) && new Set(card.map(x => x[1])).size > 1, `${width}: Odds: his row reads the same as his card (${card.slice(0, 3).map(x => x.join(' ')).join(', ')})`, JSON.stringify([card, row]));
+    const hm = await page.evaluate(() => ({ heads: [...document.querySelectorAll('.hm-t thead th')].slice(1).map(x => x.textContent), rows: [...document.querySelectorAll('[data-odds]')].map(x => x.dataset.odds), cells: [...document.querySelectorAll('.hm-t td.hm')].map(x => x.textContent), box: (b => [b.scrollWidth > b.clientWidth, b.getBoundingClientRect().right <= innerWidth + 1])(document.querySelector('.hm-t').parentElement) }));
+    ok(hm.heads.length > 3 && hm.rows.length > 20 && hm.cells.length === hm.heads.length * hm.rows.length && hm.cells.every(x => /^([<>]?\d+%|—)$/.test(x)) && !on.split(',').some(x => hm.rows.includes(x)), `${width}: Odds: my open picks by players still there, a chance in every cell`, JSON.stringify([hm.heads, hm.rows.length, hm.cells.slice(0, 5)]));
+    const sunk = await page.evaluate(() => { const e = document.querySelector('[data-sunk]'), low = [...document.querySelectorAll('[data-odds]')].filter(r => [...r.querySelectorAll('td.hm')].every(c => /^(<1|1|2)%$/.test(c.textContent))).length; return { n: e ? +e.dataset.sunk : 0, text: e?.textContent || '', low }; });
+    ok(sunk.n > 0 && !sunk.low && /^Under 3% to reach \d+\.\d\d: /.test(sunk.text), `${width}: Odds: the ${sunk.n} players under 3% at every pick shown are named in one line, none has a row`, JSON.stringify(sunk));
+    ok(hm.box[1], `${width}: the heat map scrolls in its own box`); ok(/Your next pick|on the clock/.test(await page.textContent('[data-next]')) && await page.locator('[data-wait] > div').count() === 4, `${width}: the next-pick panel, with what waiting costs at four positions`);
+    await page.reload(); await page.waitForSelector('[data-board]'); ok(await page.locator('[data-heat]').count() === 1, `${width}: the view is remembered after a reload`);
+    await board('picks'); ok(await page.locator('[data-pick] [data-player]').count() === 5, `${width}: back to Picks`);
+  }
+  ok(!errors.length, `${width}: Players and Odds: no page errors`, errors.slice(0, 3).join(' | '));
+  await ctx.close();
+}
+
 // leaving the Draft tab stops polling
 {
   shown = 4; status = 'drafting';

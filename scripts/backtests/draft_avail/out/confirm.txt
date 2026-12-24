@@ -1,0 +1,18 @@
+{2023: (319, {'': 319, 'reversal': 43, 'date': 135, 'teams': 85, 'rounds': 13, 'idp': 25}), 2024: (401, {'': 401, 'idp': 27, 'reversal': 40, 'teams': 100, 'date': 139, 'rounds': 8, 'gaps': 1}), 2025: (405, {'': 405, 'teams': 75, 'idp': 26, 'date': 171, 'reversal': 75, 'rounds': 6}), 2026: (500, {'': 501, 'date': 153, 'reversal': 41, 'teams': 59, 'idp': 26, 'keepers': 2, 'rounds': 3, 'gaps': 1})}
+2025: 405 drafts (115 superflex), rows 672123 | race 0.4065 | ghosts 0.4870 gap -0.0806 [-0.0824,-0.0785] | plain 0.4388 gap -0.0323 [-0.0617,-0.0160] | right side of 50%: 81.3% vs ghosts 80.4%
+2026: 500 drafts (106 superflex), rows 825354 | race 0.4047 | ghosts 0.4840 gap -0.0792 [-0.0807,-0.0777] | plain 0.4235 gap -0.0188 [-0.0203,-0.0174] | right side of 50%: 81.4% vs ghosts 80.7%
+   0%  share 14.8%  said 3.3%  happened 3.7%
+  10%  share 6.5%  said 14.9%  happened 15.0%
+  20%  share 6.1%  said 24.8%  happened 24.9%
+  30%  share 5.8%  said 34.9%  happened 34.3%
+  40%  share 6.1%  said 45.1%  happened 47.3%
+  50%  share 6.4%  said 55.1%  happened 55.0%
+  60%  share 7.7%  said 65.2%  happened 67.6%
+  70%  share 10.3%  said 75.2%  happened 76.5%
+  80%  share 14.8%  said 85.3%  happened 86.2%
+  90%  share 21.4%  said 95.6%  happened 95.8%
+all four seasons: a 10.0634 s 0.0914
+
+real	1m14.005s
+user	2m4.704s
+sys	0m0.366s

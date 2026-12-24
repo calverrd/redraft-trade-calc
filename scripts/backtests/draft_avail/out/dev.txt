@@ -1,3 +1,10 @@
-  File "/home/claude/calverrd/redraft-trade-calc/scripts/backtests/draft_avail/lab.py", line 7
-    rng=np.random.default_rng(20261224); PI={'QB':0,'RB':1,'WR':2,'TE':3,'K':4,'DEF':5}
-IndentationError: unexpected indent
+{2023: (319, {'': 319, 'reversal': 43, 'date': 135, 'teams': 85, 'rounds': 13, 'idp': 25}), 2024: (401, {'': 401, 'idp': 27, 'reversal': 40, 'teams': 100, 'date': 139, 'rounds': 8, 'gaps': 1})}
+G 0.44103 2023: 0.4420 (a 15.78 s 0.140) 2024: 0.4400 (a 3.05 s 0.169)
+N 0.42349 2023: 0.4220 (a 20.19 s 0.141) 2024: 0.4250 (a 5.94 s 0.170)
+L 0.41797 2023: 0.4165 (a 19.28 s 0.081) 2024: 0.4194 (a 6.84 s 0.094)
+shape: L
+2023: 319 drafts (83 superflex), rows 524493 | race 0.4165 | ghosts 0.4935 gap -0.0770 [-0.0793,-0.0745] | plain 0.4396 gap -0.0230 [-0.0280,-0.0193] | right side of 50%: 80.7% vs ghosts 80.1%
+      with needs 0.4225, gap to the race +0.0060 [+0.0051,+0.0069]; by position {'QB': '-0.0017', 'RB': '+0.0011', 'WR': '+0.0007', 'TE': '+0.0062', 'K': '+0.0040', 'DEF': '+0.0991'}
+2024: 401 drafts (111 superflex), rows 634870 | race 0.4194 | ghosts 0.4923 gap -0.0729 [-0.0757,-0.0700] | plain 0.4421 gap -0.0227 [-0.0353,-0.0145] | right side of 50%: 80.8% vs ghosts 80.2%
+      with needs 0.4202, gap to the race +0.0008 [+0.0005,+0.0011]; by position {'QB': '-0.0040', 'RB': '+0.0009', 'WR': '+0.0003', 'TE': '+0.0102', 'K': '-0.0091', 'DEF': '+0.0022'}
+FROZEN: L (2) a 12.5978 s 0.0881 needs [-0.034, 0.084, 0.019, -0.021, 0.0, -0.011, -0.007, -0.011] multipliers [0.97, 1.09, 1.02, 0.98, 1.0, 0.99, 0.99, 0.99]
