@@ -7,8 +7,8 @@
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
 import { mapEspnScoring } from './scoringMap.js?v=a370b127';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=abd5ed52';
-import { playoffRounds } from '../engines/vorp.js?v=fc28972f';
+import { playoffByes } from './sleeper.js?v=b4fd6c2c';
+import { playoffRounds } from '../engines/vorp.js?v=5e80d0ec';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];
@@ -139,7 +139,7 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
     for (const e of entries) { const pid = resolve(e.playerId); if (!pid) continue; (e.lineupSlotId === IR ? ir : roster).push(pid); }
     return {
       teamId: String(t.id),
-      name: t.name || [t.location, t.nickname].filter(Boolean).join(' ') || `Team ${t.id}`,
+      name: t.name?.trim() || [t.location, t.nickname].map(x => x?.trim()).filter(Boolean).join(' ') || `Team ${t.id}`,
       ownerIds: (t.owners || []).map(hashMemberId),
       division: t.divisionId != null && divisions.length ? String(t.divisionId) : null,
       record: { wins: num(o.wins), losses: num(o.losses), ties: num(o.ties) },

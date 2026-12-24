@@ -2,13 +2,13 @@
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=3fb192dc';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=c97c388e';
-import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds } from '../engines/leagueMath.js?v=4d01aa1c';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=f5099232';
+import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds } from '../engines/leagueMath.js?v=be0e46ae';
 import { teamWeek, lineupMoves, lateFlex, MOVE_MIN } from '../engines/lineup.js?v=2f55d2d9';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
-import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=fc28972f';
-import { notes } from './chart.js?v=d2ac887e';
+import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=5e80d0ec';
+import { notes } from './chart.js?v=f84fe886';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
@@ -50,8 +50,8 @@ export async function renderDash(el) {
     const rec = `${t.record.wins}-${t.record.losses}${t.record.ties ? `-${t.record.ties}` : ''}`;
     return h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${t.teamId === team ? 'bg-sky-50 dark:bg-sky-950' : ''}` },
       cell(rank, 'text-right tabular-nums text-slate-500'), cell(t.name, 'font-medium'), hasDiv ? cell(divName(t.division), 'hidden md:table-cell') : null,
-      cell(rec, 'text-right tabular-nums'), cell(fmt(t.pf, 1), 'text-right tabular-nums hidden sm:table-cell'), cell(fmt(t.pa, 1), 'text-right tabular-nums hidden md:table-cell'),
-      cell(`${a.w}-${a.l}${a.t ? `-${a.t}` : ''}`, 'text-right tabular-nums hidden sm:table-cell'),
+      cell(rec, 'text-right tabular-nums whitespace-nowrap'), cell(fmt(t.pf, 1), 'text-right tabular-nums hidden sm:table-cell'), cell(fmt(t.pa, 1), 'text-right tabular-nums hidden md:table-cell'),
+      cell(`${a.w}-${a.l}${a.t ? `-${a.t}` : ''}`, 'text-right tabular-nums whitespace-nowrap hidden sm:table-cell'),
       cell(`${a.luck >= 0 ? '+' : ''}${fmt(a.luck, 1)}`, `text-right tabular-nums hidden md:table-cell ${a.luck > 0.5 ? 'text-amber-700 dark:text-amber-400' : a.luck < -0.5 ? 'text-sky-700 dark:text-sky-400' : ''}`),
       !hasPo ? null : cell(od.final && !od.waiting ? (!o.playoff ? 'out' : o.avgSeed ? `#${Math.round(o.avgSeed)} seed` : 'in') : pctTxt(o.playoff, o.settled), 'text-right tabular-nums'),
       !hasPo ? null : cell(pctTxt(o.bye, o.settledBye), 'text-right tabular-nums hidden sm:table-cell'),

@@ -1,14 +1,13 @@
 // Trade Chart: every player's blended redraft value for the synced league (or default 12-team PPR settings), tiered,
 // with overall and position rank, 30-day market trend and rest-of-season points per game.
 import { h, ACC, warnings, searchKey } from './dom.js?v=3fb192dc';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=c97c388e';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=f5099232';
 import { kdstScoringText, kdstStarted } from '../engines/kdst.js?v=8740fb5e';
-import { tiers } from '../engines/trade.js?v=68a62628';
+import { tiers } from '../engines/trade.js?v=2dade810';
+import { scoringName } from '../engines/extras.js?v=4c0430c8';
 
 const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
 const PAGE = 150;
-// scoring worked out from the rest-of-season model's yards (vorp.js EXTRA), in words
-const EXTRA_NAME = { pass_fd: 'passing first downs', rush_fd: 'rushing first downs', rec_fd: 'receiving first downs', pass_cmp: 'completions', pass_inc: 'incompletions', fum: 'fumbles' };
 
 export async function render(el) {
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Trade Chart'));
@@ -95,8 +94,8 @@ export function notes({ table, ros, values, state }) {
   else lines.push(`No rest-of-season projections ${ros ? 'for this season yet' : 'here'}: values are the market alone.`);
   if (ros?.consensus?.used && table.proj.inSeason) lines.push(`Rest-of-season projections: our model blended with FantasyPros' expert consensus rank (${ros.consensus.date}, via DynastyProcess) and injury status.`);
   if (ros?.provisional?.length) lines.push(`${ros.provisional.join(', ')} projections are provisional (they missed the holdout test on points).`);
-  if (table.proj.extras.length) lines.push(`Points for ${table.proj.extras.map(k => EXTRA_NAME[k] || k).join(', ')}: worked out from each player's projected yards, catches, carries and touchdowns, by what players at his position got from them in 2021-2025.`);
-  if (table.proj.unprojected.length) lines.push(`Not in the projections: your scoring's ${table.proj.unprojected.join(', ')} points.`);
+  if (table.proj.extras.length) lines.push(`Points for ${table.proj.extras.map(scoringName).join(', ')}: worked out from each player's projected yards, catches, carries and touchdowns, by what players at his position got from them in 2021-2025.`);
+  if (table.proj.unprojected.length) lines.push(`Not in the projections: your scoring's points for ${table.proj.unprojected.map(scoringName).join(', ')}.`);
   const on = kdstStarted(state), kd = on.length === 2 ? 'Kickers and defenses' : on[0] === 'K' ? 'Kickers' : on.length ? 'Defenses' : '';   // the ones the league starts (Dec 23, audit)
   if (kd && table.proj.kdst) lines.push(`${kd}: the Schedule Edge projection (each team's scoring, the opponent, the betting line, domes) in ${kdstScoringText(table.proj, on)}, from the dynasty calculator. No market value.`);
   else if (kd && state) lines.push(kd + ' are valued from the points they have scored in your league\'s lineups (no market value).');

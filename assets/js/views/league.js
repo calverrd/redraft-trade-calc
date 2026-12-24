@@ -2,17 +2,18 @@
 // playoff odds and the Weekly / ROS views (leagueDash.js).
 import { h, ACC } from './dom.js?v=3fb192dc';
 import { load, clear } from '../state/leagueState.js?v=23d65e3d';
-import { readLeague, isOld } from '../sync.js?v=b125a90b';
-import { playersIndex as loadPlayers, schedule } from '../model.js?v=c97c388e';
+import { readLeague, isOld } from '../sync.js?v=cc77b55a';
+import { playersIndex as loadPlayers, schedule } from '../model.js?v=f5099232';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
-import { renderDash } from './leagueDash.js?v=eed1b476';
+import { renderDash } from './leagueDash.js?v=135300bc';
 
 // a failed load isn't kept, so the next Sync tries again
 const playersIndex = () => loadPlayers().catch(e => { throw new Error(`Couldn't load the player list (${e.message}). Try again in a moment.`); });
 // The NFL season a date belongs to: Jan-Feb still count as last year's season (the playoffs end in February).
 const seasonNow = (d = new Date()) => (d.getMonth() < 2 ? d.getFullYear() - 1 : d.getFullYear());
 
-function setPill(state) {
+/** The label beside the site's name: which kind of league is synced (app.js sets it on every tab). */
+export function setPill(state) {
   const pill = document.getElementById('league-pill');
   if (pill) pill.textContent = state ? `${state.platform === 'espn' ? 'ESPN' : 'Sleeper'} · ${state.settings.numTeams} teams · ${state.mode}` : 'No league synced';
 }

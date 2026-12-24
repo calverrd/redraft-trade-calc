@@ -7,18 +7,18 @@
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings, segGroup, segBtn } from './dom.js?v=3fb192dc';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=c97c388e';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=f5099232';
 import { save, load } from '../state/leagueState.js?v=23d65e3d';
-import { marketFormat } from '../engines/trade.js?v=68a62628';
+import { marketFormat } from '../engines/trade.js?v=2dade810';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=aff17af0';
-import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=93fdd0df';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=3b7b0d23';
+import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=62e4e697';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=2eb227ab';
 import { boardOdds, waitCost, SLID } from '../engines/availability.js?v=8b82a018';
-import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=abd5ed52';
-import { pollEspnDraft } from '../adapters/espn.js?v=b7f43a55';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=64afd0aa';
+import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=b4fd6c2c';
+import { pollEspnDraft } from '../adapters/espn.js?v=846d6794';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=8c86ab6b';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=e30c3bee';
+import { LIST_BADGE } from './preseason.js?v=30373a0a';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.

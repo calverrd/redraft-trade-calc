@@ -2,7 +2,7 @@
 // Field meanings below are from Sleeper's API docs (docs.sleeper.com) unless a comment says otherwise.
 
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
-import { playoffRounds } from '../engines/vorp.js?v=fc28972f';
+import { playoffRounds } from '../engines/vorp.js?v=5e80d0ec';
 
 const API = 'https://api.sleeper.app/v1';
 
@@ -148,7 +148,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
     const all = (r.players || []).map(String);
     return {
       teamId: String(r.roster_id),
-      name: owner?.metadata?.team_name || owner?.display_name || `Team ${r.roster_id}`,
+      name: owner?.metadata?.team_name?.trim() || owner?.display_name?.trim() || `Team ${r.roster_id}`,   // (Dec 24, tab audit) a name typed with a space at the end read "on Mr. Smith , not ..."
       ownerIds: [r.owner_id, ...(r.co_owners || [])].filter(Boolean).map(String),
       division: s.division ? String(s.division) : null,
       record: { wins: num(s.wins), losses: num(s.losses), ties: num(s.ties) },

@@ -1,7 +1,7 @@
 // League page math (CLAUDE.md §4 #league): standings, all-play, Monte Carlo playoff odds, remaining strength of
 // schedule, power rankings and the playoff-weeks matrix. A week counts as played once the league's current week is
 // past it (the current week's games may still be going).
-import { fantasyWeeks, playoffRounds } from './vorp.js?v=fc28972f';
+import { fantasyWeeks, playoffRounds } from './vorp.js?v=5e80d0ec';
 import { teamWeek } from './lineup.js?v=2f55d2d9';
 import { easternDay } from './gameClock.js?v=a6614dfd';
 
@@ -242,9 +242,11 @@ export const WIN_V = 4.69;
 /** A player in a game now: his points so far plus this much of his projection still to come. Nobody tells the page how much of the game is left; at halftime it's 0.46 of the projection on average (16,077
  *  player-games, 2022-2026), whatever he did before it. */
 export const LIVE_SHARE = 0.5;
+const NOT_OVER = 1e-9;   // not a chance anyone reads: it only keeps a game that's still on from being exactly 1 or 0. The page shows both as >99% and <1%
 export function winChance(a, b) {   // {total: points so far + still to come, left: still to come}
   const lead = a.total - b.total, left = a.left + b.left;
-  return left > 0 ? normCdf(lead / Math.sqrt(WIN_V * left)) : lead > 0 ? 1 : lead < 0 ? 0 : 0.5;
+  // (Dec 24, tab audit) 50 points up on Monday night with one of hers still playing rounded to exactly 1, which the page reads as "won" (and 1 - 1 as "lost")
+  return left > 0 ? Math.min(1 - NOT_OVER, Math.max(NOT_OVER, normCdf(lead / Math.sqrt(WIN_V * left)))) : lead > 0 ? 1 : lead < 0 ? 0 : 0.5;
 }
 /** The same chance for a lineup worth `gain` points less than the best one, or null when the game's own chance isn't known. All that's left can be the gain: everybody still to play in the set lineup is out. */
 export const chanceWithout = (me, opp, gain) => (me?.chance == null || me.left < gain - 1e-9 ? null : winChance({ total: me.total - gain, left: Math.max(0, me.left - gain) }, opp));

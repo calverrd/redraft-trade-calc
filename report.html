@@ -239,7 +239,7 @@
     const $ = s => document.querySelector(s);
     const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const f1 = v => (v == null || isNaN(v) ? '–' : Number(v).toFixed(1));
-    const sg = v => (v > 0 ? '+' : '') + f1(v);
+    const sg = v => { const t = f1(v); return t === '-0.0' || t === '0.0' ? '0.0' : (v > 0 ? '+' : '') + t; };   // (Dec 24, tab audit) no sign on a zero
     const pct = v => (v == null ? '–' : Math.round(v) + '%');
     function normName(s) {
       return String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/['’.]/g, '').replace(/\b(jr|sr|ii|iii|iv|v)\b/g, '').replace(/[^a-z0-9]+/g, ' ').trim();

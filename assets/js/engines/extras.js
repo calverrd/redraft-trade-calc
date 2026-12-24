@@ -67,3 +67,18 @@ export function extraPoints(line, pos, scoring, keys = EXTRA_KEYS) {
   if (keys === LINE_KEYS) { for (const [k, r] of Object.entries(FROM_ATT)) add[k] = r * (line.pass_att || 0); add.fum = (FUM[pos] || 0) * (line.fum_lost || 0); l = { ...line, ...add }; }
   return Object.entries({ ...add, ...extras(l, pos) }).reduce((a, [k, v]) => a + (scoring[k] || 0) * v, 0);
 }
+
+// Sleeper's scoring keys in words, for the pages that say what a number counts or leaves out (Dec 24, tab audit: a league with yardage bonuses read "bonus_rec_yd_100, rush_td_50p").
+const YDS = { pass: 'passing', rush: 'rushing', rec: 'receiving', rush_rec: 'rushing and receiving' }, FD_POS = { qb: 'quarterbacks', rb: 'backs', wr: 'receivers', te: 'tight ends' };
+const WORDS = { pass_cmp: 'completions', pass_inc: 'incompletions', pass_sack: 'sacks taken', pass_int_td: 'interceptions returned for a touchdown', fum: 'fumbles', bonus_pass_cmp_25: '25-completion games', bonus_rush_att_20: '20-carry games' };
+export function scoringName(k) {
+  if (WORDS[k]) return WORDS[k];
+  let m;
+  if ((m = /^(pass|rush|rec)_fd$/.exec(k))) return `${YDS[m[1]]} first downs`;
+  if ((m = /^bonus_fd_(qb|rb|wr|te)$/.exec(k))) return `first downs by ${FD_POS[m[1]]}`;
+  if ((m = /^bonus_(pass|rush|rec|rush_rec)_yd_(\d+)$/.exec(k))) return `${m[2]}-yard ${YDS[m[1]]} games`;
+  if ((m = /^(pass|rush|rec)_td_(\d+)p$/.exec(k))) return `${m[2]}+ yard ${YDS[m[1]]} touchdowns`;
+  if ((m = /^(pass_cmp|rush|rec)_(\d+)p$/.exec(k))) return `${m[2]}+ yard ${{ pass_cmp: 'completions', rush: 'rushes', rec: 'catches' }[m[1]]}`;
+  if ((m = /^rec_(\d+)_(\d+)$/.exec(k))) return `catches of ${m[1]} to ${m[2]} yards`;
+  return k.replace(/_/g, ' ');
+}

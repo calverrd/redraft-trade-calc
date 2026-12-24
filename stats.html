@@ -153,8 +153,8 @@
 </main>
 <script type="module">
   // first downs, long plays and yardage bonuses in a projection: the same rates as the rest of the site (engines/extras.js). Runs after the page's own script
-  import { extraPoints, EXTRA_KEYS } from './assets/js/engines/extras.js?v=8f69f8f7';
-  setExtras({ extraPoints, EXTRA_KEYS });
+  import { extraPoints, EXTRA_KEYS, scoringName } from './assets/js/engines/extras.js?v=4c0430c8';
+  setExtras({ extraPoints, EXTRA_KEYS, scoringName });
 </script>
 <script>
     // ==== (redraft-trade-calc) shim: what the dynasty hub page supplies to its Stats tab, filled from this site ====
@@ -606,13 +606,15 @@
     }
     // (Dec 11) a negative stat (rushing yards, aDOT) reads with a true minus, as the site's other numbers do
     function statsFmt(k, v) { const t = statsFmt0(k, v); return typeof t === 'string' ? t.replace(/^-(?=\d)/, '−') : t; }
+    // (Dec 24, tab audit) a number that rounds to nothing has no sign: -0.02 read "−0.0"
+    function signed(v, d) { const a = Math.abs(v).toFixed(d); return Number(a) === 0 ? a : `${v > 0 ? '+' : '−'}${a}`; }
     function statsFmt0(k, v) {
       if (k === 'cmpatt') return v || '—';
       if (['snpp', 'tsh', 'aysh', 'rshp'].includes(k)) return v ? `${Math.round(v)}%` : '—';
       if (k === 'usage') return v == null ? '—' : String(Math.round(v));
       if (['wopr', 'tprr', 'tps'].includes(k)) return v ? v.toFixed(2) : '—';
       if (['adot', 'ypt', 'yprr', 'epag', 'xfpg', 'ppg'].includes(k)) return v ? v.toFixed(1) : '—';
-      if (k === 'dxp') return v == null ? '—' : `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(1)}`;
+      if (k === 'dxp') return v == null ? '—' : signed(v, 1);
       if (k === 'pts') return v ? (Math.round(v * 10) / 10).toFixed(1) : '0.0';
       return v == null ? '—' : Math.round(Number(v) || 0).toLocaleString();   // null = not recorded that season (Dec 12)
     }
@@ -1622,7 +1624,7 @@
       const labelSet = new Set(), placed = [];   // skip a label that would sit on top of one already placed
       want.forEach(p => { if (labelSet.has(p)) return; const cx = sx(p.x), cy = sy(p.y); if (placed.some(([px, py]) => Math.abs(px - cx) < (phone ? 44 : 70) && Math.abs(py - cy) < 11)) return; placed.push([cx, cy]); labelSet.add(p); });
       const short = nm => { const s2 = nm.split(' '); return s2.length > 1 ? `${s2[0][0]}. ${s2.slice(1).join(' ')}` : nm; };
-      const sgn = v => `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(view === 'td' ? 2 : 1)}`;
+      const sgn = v => signed(v, view === 'td' ? 2 : 1);
       const tipOf = p => {
         const who = p.grp === 'mine' ? ' · your roster' : p.grp === 'fa' ? ' · free agent' : p.grp === 'other' ? ' · rostered' : '';
         const A = p.a;
@@ -2231,7 +2233,7 @@
       const mSel = document.getElementById('statsMinG'); if (mSel) { mSel.value = String(STV.minG); mSel.disabled = STV.view === 'week' || !!STV.q.trim(); mSel.title = STV.q.trim() ? 'Search shows every player with 1+ game' : ''; }
       const { sc, league, gaps } = statsScoringNow();
       const scEl = document.getElementById('statsScoring');
-      if (scEl) scEl.textContent = league ? `Points: ${league} scoring${gaps.length ? ` (not counted: ${gaps.join(', ')})` : ''}` : 'Points: standard full PPR (sync a league to use its scoring)';
+      if (scEl) scEl.textContent = league ? `Points: ${league} scoring${gaps.length ? ` (not counted: ${gaps.map(k => (EXTRAS && EXTRAS.scoringName ? EXTRAS.scoringName(k) : k)).join(', ')})` : ''}` : 'Points: standard full PPR (sync a league to use its scoring)';
       const current = F.season === STATS.index.current && !F.final;
       const hasRoutes = F.players.some(pl => pl.rows.some(r => r.rt > 0));
       const lo = STV.view === 'week' ? STV.week : STV.view === 'last4' ? Math.max(1, F.weeks - 3) : 1, hi = STV.view === 'week' ? STV.week : F.weeks;

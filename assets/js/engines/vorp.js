@@ -12,7 +12,7 @@
 
 import { nestedSlots, exactStarts } from './lineup.js?v=2f55d2d9';
 
-import { extraPoints, EXTRA_KEYS, LINE_KEYS } from './extras.js?v=8f69f8f7';
+import { extraPoints, EXTRA_KEYS, LINE_KEYS } from './extras.js?v=4c0430c8';
 
 // nflverse team codes (ROS model, kdst.json) vs this site's (Sleeper DST ids): only the Rams differ
 const SITE_TEAM = { LA: 'LAR' };

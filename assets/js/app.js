@@ -1,16 +1,17 @@
 // Tab router. Each tab is a module in views/; a tab that isn't built yet shows which phase builds it.
-import * as league from './views/league.js?v=8241d483';
-import * as calc from './views/calc.js?v=3c67662d';
-import * as chart from './views/chart.js?v=d2ac887e';
-import * as keepers from './views/keepers.js?v=64afd0aa';
-import * as weekly from './views/weekly.js?v=c278e4ca';
-import * as stats from './views/stats.js?v=f18f253e';
-import * as draft from './views/draft.js?v=0ae726aa';
-import * as preseason from './views/preseason.js?v=e30c3bee';
+import * as league from './views/league.js?v=c60c68bf';
+import * as calc from './views/calc.js?v=c22e3b33';
+import * as chart from './views/chart.js?v=f84fe886';
+import * as keepers from './views/keepers.js?v=8c86ab6b';
+import * as weekly from './views/weekly.js?v=1b546d80';
+import * as stats from './views/stats.js?v=38882be5';
+import * as draft from './views/draft.js?v=b2a1a3db';
+import * as preseason from './views/preseason.js?v=30373a0a';
 import { ACC } from './views/dom.js?v=3fb192dc';
-import * as buysell from './views/buysell.js?v=090d0dbe';
-import * as waivers from './views/waivers.js?v=bb24590f';
-import * as cheatsheet from './views/cheatsheet.js?v=7ac2bd5f';
+import * as buysell from './views/buysell.js?v=aa03a87a';
+import * as waivers from './views/waivers.js?v=03a54f7c';
+import * as cheatsheet from './views/cheatsheet.js?v=1a22504f';
+import { load } from './state/leagueState.js?v=23d65e3d';
 
 const TABS = {
   league: el => league.render(el),
@@ -65,6 +66,7 @@ function route() {
   const el = document.createElement('div');
   document.getElementById('view').replaceChildren(el);
   drawnAt = Date.now(); drawn = name;
+  league.setPill(load()?.state || null);   // (Dec 24, tab audit) only the League tab set it, so a page opened or reloaded on any other tab said "No league synced"
   TABS[name](el);
 }
 
