@@ -1,9 +1,11 @@
 # Change report: every tab walked with real leagues (Dec 24, 2026)
 
-Status: built on branch `dec24-tab-audit`. Not pushed. For Gemini's and Fable's review. The audit began on main `a501b8b`; the Draft Board's Players and Odds views went live during it, so the branch was moved onto `9e5e603`
+Status: live Dec 24, 2026 (`1d9e94e`), after Gemini's pass and the owner's "push". Fable hasn't read it yet. The audit began on main `a501b8b`; the Draft Board's Players and Odds views went live during it, so the branch was moved onto `9e5e603`
 (the same changes, line for line, apart from the `?v=` stamps) and those two views were walked too.
 
 **Owner's ask (Dec 24):** "Audit the redraft website. Walk every tab with my real leagues on phone and desktop. Fix bugs only, on your own branch. Leave the branch dec24-same-numbers alone, don't change any models, and don't push. Double check your work. Backtest what needs to be done."
+
+**Gemini's pass (Dec 24):** no blockers, six questions answered, nothing to change. One line in it is too broad: it says fixes 1 and 3 both leave trade values and replacement levels alone. Fix 1 does. Fix 3 moves them a little, see "Numbers that moved".
 
 ## What was walked
 
