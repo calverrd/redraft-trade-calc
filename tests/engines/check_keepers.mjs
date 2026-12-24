@@ -1,5 +1,5 @@
 // Keepers tab engine (ported from legacy/keeper.html), offline: node tests/engines/check_keepers.mjs
-import { DEFAULT_RULES, legalRound, baseClock, costSeq, dollarSeq, overallOf, pickCurve, selectKeepers, solve, buildKeeperCtx, boardLists, VALUE_BLEND } from '../../assets/js/engines/keeper.js';
+import { DEFAULT_RULES, planSeason, planningOwnDraft, legalRound, baseClock, costSeq, dollarSeq, overallOf, pickCurve, selectKeepers, solve, buildKeeperCtx, boardLists, VALUE_BLEND } from '../../assets/js/engines/keeper.js';
 import { marketFormat } from '../../assets/js/engines/trade.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
@@ -123,6 +123,19 @@ ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 
   }
   const oddW = buildKeeperCtx({ state: auc, values, format, names: id => index.player(id), rules: { waiverDollars: -5, waiverDollarsRB: 'x' } });
   ok(oddW.rules.waiverDollars === 1 && oddW.rules.waiverDollarsRB === DEFAULT_RULES.waiverDollarsRB, 'auction: typed waiver prices clamped ($1 at least; not a number = the default)');
+  // (Dec 23, audit) the league renewed for 2027, its draft still to come: the plan is for 2027 (it used to be 2028), in the order the league has set, with
+  // the picks traded for 2027, at what players are worth this season
+  {
+    const own = { ...state, season: 2027, currentWeek: 0, draft: { ...state.draft, status: 'pre_draft', picks: [], slotToTeam: Object.fromEntries(state.teams.map((t, i) => [String(10 - i), t.teamId])) } };
+    const c = buildKeeperCtx({ state: own, values, format, names: id => index.player(id) }), p1 = c.byId.get('1001');
+    ok(planningOwnDraft(own) && planSeason(own) === 2027 && c.nextSeason === 2027 && c.own, 'renewed league: plans its own draft');
+    ok(c.orderSet && own.teams.every((t, i) => c.teamSlot[t.teamId] === 10 - i), 'renewed league: the draft order it has set', JSON.stringify(c.teamSlot));
+    ok(c.owned['5'][2].length === 2 && c.owned['3'][2].length === 0, 'renewed league: the 2nd traded for that season');
+    ok(p1.vy1 === p1.vr && Math.abs(p1.vy2 - (VALUE_BLEND.y1.r * p1.vr + VALUE_BLEND.y1.d * p1.vd)) < 1e-9, 'renewed league: Year 1 = the redraft value (what the Draft tab uses), Year 2 = the next-season blend');
+    ok(boardLists(c, solve(c)).rentals.length === 0, 'renewed league: nobody to sell as a rental, that season is over');
+    const noOrder = buildKeeperCtx({ state: { ...own, draft: { ...own.draft, slotToTeam: {} } }, values, format, names: id => index.player(id) }); ok(!noOrder.orderSet && Object.values(noOrder.teamSlot).sort((x, y) => x - y).join() === '1,2,3,4,5,6,7,8,9,10', 'renewed league, no order yet: slots 1-10 stand in, and it says so');
+    ok(planSeason(state) === 2027 && !planningOwnDraft(state) && planSeason({ ...own, currentWeek: 5 }) === 2028 && planSeason({ ...own, draft: { ...own.draft, status: 'complete' } }) === 2028, 'draft done, or never run on the platform by mid-season: the next one');
+  }
   const noVals = buildKeeperCtx({ state, values: null, format, names: id => index.player(id) });
   ok([...solve(noVals).values.values()].every(v => v.score === 0), 'no values file: every score 0, no NaN');
 }

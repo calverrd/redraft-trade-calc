@@ -7,7 +7,7 @@
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=f081ea1d';
 import { mapEspnScoring } from './scoringMap.js?v=a5d14550';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=1d660eb7';
+import { playoffByes } from './sleeper.js?v=c6eac63f';
 import { playoffRounds } from '../engines/vorp.js?v=df06efe5';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
@@ -280,16 +280,21 @@ export async function syncEspn(leagueId, season, { index, creds, workerUrl, fetc
   return out;
 }
 
-/** Live-draft polling (ESPN): re-read the league (one request, no past weeks) and add only picks after
- *  draft.lastPickSeen (CLAUDE.md schema rules); the draft's status moves on too. Public leagues only: a private league's
+/** Live-draft polling (ESPN): re-read the league (one request, no past weeks) and add every pick whose number isn't on the board yet
+ *  (CLAUDE.md schema rules; pollSleeperDraft says why); the draft's status and order move on too. Public leagues only: a private league's
  *  cookies are never kept (§0), so it can't be polled; the caller says so. Returns the new picks. */
 export async function pollEspnDraft(state, { index, fetchFn, workerUrl } = {}) {
   const raw = await fetchEspnLeague(state.leagueId, state.season, { fetchFn, workerUrl });
   const { state: fresh } = espnToState(raw, { index });
-  const seen = state.draft.lastPickSeen || 0;
-  const added = fresh.draft.picks.filter(p => p.pickNo > seen).sort((a, b) => a.pickNo - b.pickNo);
-  for (const p of added) { if (!state.players[p.playerId] && fresh.players[p.playerId]) state.players[p.playerId] = fresh.players[p.playerId]; state.draft.picks.push(p); }
-  if (added.length) state.draft.lastPickSeen = Math.max(seen, ...added.map(p => p.pickNo));
+  const held = new Map(state.draft.picks.map(p => [p.pickNo, p.playerId]));
+  const added = fresh.draft.picks.filter(p => held.get(p.pickNo) !== p.playerId).sort((a, b) => a.pickNo - b.pickNo);
+  for (const p of added) {
+    if (!state.players[p.playerId] && fresh.players[p.playerId]) state.players[p.playerId] = fresh.players[p.playerId];
+    if (held.has(p.pickNo)) state.draft.picks = state.draft.picks.filter(x => x.pickNo !== p.pickNo);
+    state.draft.picks.push(p);
+  }
+  if (added.length) state.draft.lastPickSeen = Math.max(state.draft.lastPickSeen || 0, ...added.map(p => p.pickNo));
   state.draft.status = fresh.draft.status;
+  if (Object.keys(fresh.draft.slotToTeam).length) state.draft.slotToTeam = fresh.draft.slotToTeam;
   return added;
 }

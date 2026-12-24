@@ -5,9 +5,9 @@
 //   keeper in, untick to lock him out, and every team's keepers and pick values recalculate.
 //   Pick ownership: next season's picks by round (extra = green, traded away = red).
 import { h, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam } from '../model.js?v=a5a913fd';
-import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=0dded8ed';
-import { marketFormat } from '../engines/trade.js?v=121e59ea';
+import { getModel, fmt, myTeam } from '../model.js?v=21110d0f';
+import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=c400e575';
+import { marketFormat } from '../engines/trade.js?v=bc2235cb';
 
 const LS_RULES = 'rtc_keeper_rules', LS_LOCKS = 'rtc_keeper_locks';
 const getLS = (k, league) => { try { return JSON.parse(localStorage.getItem(k) || '{}')[league] || {}; } catch { return {}; } };
@@ -74,7 +74,7 @@ export async function render(el) {
       const keptN = list.filter(pid => res.kept.has(pid)).length;
       return h('section', { class: `min-w-0 rounded border bg-white dark:bg-slate-900 p-3 ${t.teamId === mine ? 'border-sky-400 dark:border-sky-700' : 'border-slate-200 dark:border-slate-800'}`, 'aria-label': `${t.name} keepers`, 'data-team': t.teamId },
         h('div', { class: 'flex flex-wrap items-baseline gap-x-2 mb-2' }, h('span', { class: 'font-semibold' }, t.name),
-          h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${t.wins}-${t.losses} · #${ctx.standRank[t.teamId]} · proj. pick ${ctx.teamSlot[t.teamId]}`),
+          h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, ctx.own ? (ctx.orderSet ? `pick ${ctx.teamSlot[t.teamId]}` : 'draft order not set yet') : `${t.wins}-${t.losses} · #${ctx.standRank[t.teamId]} · proj. pick ${ctx.teamSlot[t.teamId]}`),
           h('span', { class: `ml-auto text-xs ${keptN >= ctx.K ? 'text-emerald-600' : 'text-slate-500'}`, 'data-kept': keptN }, `${keptN}/${ctx.K} kept`)),
         h('div', { class: 'space-y-0.5 text-sm' }, list.map(pid => {
           const p = ctx.byId.get(pid), v = res.values.get(pid) || { score: 0, seq: [] };

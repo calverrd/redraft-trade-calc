@@ -16,15 +16,15 @@ export function snakeTeam(no, N, slotToTeam) {
   return { round: r, slot, teamId: slotToTeam[String(slot)] || null };
 }
 
-/** Add a live draft's new picks to the state's draft: only picks with pickNo > lastPickSeen (spec), then move
- *  lastPickSeen on. Returns {draft, added} (a new draft object; the state's isn't changed in place). */
+/** Add a live draft's new picks to the state's draft: the ones whose number isn't on the board yet (spec; Dec 23, audit: it was only picks after
+ *  lastPickSeen, which a placed keeper pushes past picks still to come), then move lastPickSeen on. Returns {draft, added} (a new draft object; the
+ *  state's isn't changed in place). */
 // (kept for callers that replace a draft rather than add to it; the adapters poll in place: pollSleeperDraft, pollEspnDraft)
 export function applyNewPicks(draft, fresh, { status } = {}) {
-  const seen = draft.lastPickSeen || 0;
-  const added = (fresh || []).filter(p => p.pickNo > seen && p.playerId).sort((a, b) => a.pickNo - b.pickNo);
-  const have = new Set(draft.picks.map(p => p.pickNo));
-  const picks = [...draft.picks, ...added.filter(p => !have.has(p.pickNo))];
-  return { draft: { ...draft, picks, status: status || draft.status, lastPickSeen: Math.max(seen, ...added.map(p => p.pickNo)) }, added };
+  const held = new Map(draft.picks.map(p => [p.pickNo, p.playerId]));
+  const added = (fresh || []).filter(p => p.playerId && held.get(p.pickNo) !== p.playerId).sort((a, b) => a.pickNo - b.pickNo), now = new Set(added.map(p => p.pickNo));
+  const picks = [...draft.picks.filter(p => !now.has(p.pickNo)), ...added];
+  return { draft: { ...draft, picks, status: status || draft.status, lastPickSeen: Math.max(draft.lastPickSeen || 0, ...added.map(p => p.pickNo)) }, added };
 }
 
 /** The board: rows of rounds, one cell per draft slot, each cell {round, slot, teamId, pickNo, pick?, keeper?}.

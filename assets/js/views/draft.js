@@ -1,21 +1,21 @@
 // Live Draft Board (Phase 4). The synced league's draft: the board (snake grid or auction log) with keepers marked,
-// live polling while the draft is on (only picks after lastPickSeen are added), the snake best-available list in the
+// live polling while the draft is on (every pick not on the board yet is added), the snake best-available list in the
 // Pre-Season tab's order (ADP moved by the tested calls, with its Target / Avoid / Dart badges and odds), and
 // auction pricing (Base / Inflated / Max Bid), opponents' buying power and budget-drain nominations.
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=a5a913fd';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=21110d0f';
 import { save, load } from '../state/leagueState.js?v=f081ea1d';
-import { marketFormat } from '../engines/trade.js?v=121e59ea';
-import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
+import { marketFormat } from '../engines/trade.js?v=bc2235cb';
+import { buildKeeperCtx, solve } from '../engines/keeper.js?v=c400e575';
 import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=9f1f60e0';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=08b5f0fa';
-import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=1d660eb7';
-import { pollEspnDraft } from '../adapters/espn.js?v=d11ad9cf';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=50a8665d';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=10102637';
+import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=c6eac63f';
+import { pollEspnDraft } from '../adapters/espn.js?v=93ac7f9f';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=239c46dd';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=f8377c23';
+import { LIST_BADGE } from './preseason.js?v=8d9435d1';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -69,7 +69,7 @@ export async function render(el) {
     const res = solve(ctx);
     const kept = [...res.kept].map(pid => ({ playerId: pid, teamId: res.keeperTeam.get(pid), round: res.effRound.get(pid) ?? ctx.seqOf(pid)[0], cost: ctx.seqOf(pid)[0] }));
     const slotToTeam = Object.fromEntries(Object.entries(ctx.teamSlot).map(([t, s]) => [String(s), t]));
-    return { kept, slotToTeam, season: ctx.nextSeason };
+    return { kept, slotToTeam, season: ctx.nextSeason, own: ctx.own, orderSet: ctx.orderSet };
   }
 
   const body = h('div', { class: 'space-y-4' }), warn = warnings(m.notes(['league', 'values']));
@@ -89,7 +89,7 @@ export async function render(el) {
     // header: whose draft, its state, the view switch
     const label = live
       ? `${state.season} draft · ${state.platform === 'espn' ? 'ESPN' : 'Sleeper'} · ${auction ? 'auction' : `${state.draft.order === 'linear' ? 'linear' : `snake${state.draft.reversalRound > 0 ? ` with a round ${state.draft.reversalRound} reversal` : ''}`}, ${state.draft.rounds} rounds`} · ${state.draft.status === 'drafting' ? 'live: new picks every few seconds' : state.draft.status === 'complete' ? `done (${picks.length} picks)` : 'not started yet: the board fills in as picks are made'}`
-      : `${P ? P.season : state.season + 1} draft plan · keepers from the Keepers tab, in the projected order (worst record first)`;
+      : `${P ? P.season : state.season + 1} draft plan · keepers from the Keepers tab, in ${P?.orderSet ? "the league's draft order" : P?.own ? 'no set order yet' : 'the projected order (worst record first)'}`;
     const tabs = h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'Draft' },
       ...[['live', `${state.season} draft`], ...(state.mode === 'keeper' ? [['plan', 'Next draft']] : [])].map(([k, t]) => h('button', { type: 'button', 'data-dview': k, 'aria-pressed': String(S.view === k), class: `px-3 py-1 ${S.view === k ? ACC : 'bg-white dark:bg-slate-900'}`, onclick: () => { S.view = k; draw(); } }, t)));
     kids.push(h('div', { class: 'flex flex-wrap items-center gap-3' }, tabs, h('p', { class: 'text-sm text-slate-600 dark:text-slate-300', 'data-draft-status': state.draft.status }, label)));
@@ -233,9 +233,11 @@ export async function render(el) {
     polling = true;
     try {
       let added = [];
+      const look = () => `${state.draft.status}|${JSON.stringify(state.draft.slotToTeam)}`, before = look();   // (Dec 23, audit) "drafting now", and an order drawn since the sync, show with the next poll
       if (state.platform === 'sleeper') {
         added = await pollSleeperDraft(state, { index });
-        state.draft.status = await sleeperDraftStatus(state.draft.draftId);
+        const now = await sleeperDraftNow(state.draft.draftId);
+        state.draft.status = now.status; if (Object.keys(now.slotToTeam).length) state.draft.slotToTeam = now.slotToTeam;
       } else if (state.platform === 'espn') {
         added = await pollEspnDraft(state, { index });
       }
@@ -243,9 +245,9 @@ export async function render(el) {
       if (!el.isConnected) { clearInterval(timer); return; }
       const stored = load()?.state;
       if (stored && (stored.leagueId !== state.leagueId || stored.syncedAt !== state.syncedAt)) { clearInterval(timer); return; }
-      const was = pollFailed; pollFailed = false;
-      if (added.length || state.draft.status === 'complete') { try { save(state); } catch { /* not remembered */ } }
-      if (added.length || state.draft.status === 'complete' || was) draw();
+      const was = pollFailed, moved = added.length || look() !== before; pollFailed = false;
+      if (moved || state.draft.status === 'complete') { try { save(state); } catch { /* not remembered */ } }
+      if (moved || state.draft.status === 'complete' || was) draw();
       if (state.draft.status === 'complete') clearInterval(timer);
     } catch {
       // a missed poll: say so (a private ESPN league always misses), and the next one tries again

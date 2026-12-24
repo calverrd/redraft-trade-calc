@@ -23,6 +23,13 @@ export const DEFAULT_RULES = {
 export const VALUE_BLEND = { y1: { r: 0.6, d: 0.4 }, y2: { r: 0.35, d: 0.65 } };
 export const SCORE_Y2 = 0.5;   // keeper score = S1 + 0.5 S2 (the prototype's)
 
+/** Is the draft being planned for this league's own, still to come? (Dec 23, audit) True from the day a league is renewed for the next season until it
+ *  drafts, which is when keepers are picked; the plan used to be for the season after that one. Past Week 1 a draft that never ran on the platform
+ *  (held somewhere else) is behind the league, so the next one is next season's. */
+export const planningOwnDraft = state => !!state && state.draft?.status !== 'complete' && (state.currentWeek || 0) <= 1;
+/** The season whose keepers and picks are being planned. */
+export const planSeason = state => state.season + (planningOwnDraft(state) ? 0 : 1);
+
 export const legalRound = (c, rules) => c >= 1 && !(c === 1 && rules.firstRoundRule === 'A');
 
 /** Where his keeper clock starts: {R (the round he counts as drafted in), kept (times already kept), source}. */
@@ -170,6 +177,9 @@ export function cleanRules(ruleIn = {}) {
 
 export function buildKeeperCtx({ state, values, format, names = () => null, rules: ruleIn = {}, locks = {} }) {
   const rules = cleanRules(ruleIn);
+  // (Dec 23, audit) a renewed league keeps for the season FantasyCalc's redraft values are about, so Year 1 is that value as it stands (what the Draft
+  // tab prices the same draft with) and Year 2 is the next-season blend
+  const own = planningOwnDraft(state), y1 = own ? { r: 1, d: 0 } : VALUE_BLEND.y1, y2 = own ? VALUE_BLEND.y1 : VALUE_BLEND.y2;
   const N = state.settings.numTeams || state.teams.length;
   const T = state.draft?.rounds || 15;
   const auction = state.draftType === 'auction';
@@ -185,8 +195,8 @@ export function buildKeeperCtx({ state, values, format, names = () => null, rule
     // stands in for next season, the mirror of the line above, so he isn't cut to 0.4 x dynasty (Gemini, Dec 19; same
     // rule as trade.js). Only for the blend: o.vr stays 0, so an injured player isn't listed as a rental worth selling now
     const vr = o.vr || o.vd;
-    o.vy1 = VALUE_BLEND.y1.r * vr + VALUE_BLEND.y1.d * o.vd;
-    o.vy2 = VALUE_BLEND.y2.r * vr + VALUE_BLEND.y2.d * o.vd;
+    o.vy1 = y1.r * vr + y1.d * o.vd;
+    o.vy2 = y2.r * vr + y2.d * o.vd;
   }
   const universe = [...byId.values()];
   const teams = state.teams.map(t => {
@@ -196,13 +206,15 @@ export function buildKeeperCtx({ state, values, format, names = () => null, rule
   });
   for (const o of byId.values()) { o.vy1 ||= 0; o.vy2 ||= 0; }
 
-  // projected next-draft slot: worst record picks first, ties by fewer points for (the prototype's)
+  // projected next-draft slot: worst record picks first, ties by fewer points for (the prototype's); this league's own draft: the order it has set
   const order = teams.slice().sort((a, b) => (a.wins - b.wins) || (b.losses - a.losses) || (a.pf - b.pf));
   const teamSlot = {}; order.forEach((t, i) => { teamSlot[t.teamId] = i + 1; });
+  const set = own ? Object.entries(state.draft?.slotToTeam || {}) : [], orderSet = set.length === teams.length && new Set(set.map(([, t]) => t)).size === teams.length;
+  if (orderSet) for (const [slot, t] of set) teamSlot[t] = Number(slot);
   const standRank = {}; order.slice().reverse().forEach((t, i) => { standRank[t.teamId] = i + 1; });
 
-  // next season's picks: owned[team][round] = [original team ids]
-  const nextSeason = state.season + 1, owned = {};
+  // that season's picks: owned[team][round] = [original team ids]
+  const nextSeason = planSeason(state), owned = {};
   for (const t of teams) { owned[t.teamId] = {}; for (let r = 1; r <= T; r++) owned[t.teamId][r] = [t.teamId]; }
   for (const tp of state.tradedPicks || []) {
     if (tp.season !== nextSeason || tp.round > T) continue;
@@ -224,7 +236,7 @@ export function buildKeeperCtx({ state, values, format, names = () => null, rule
     const s = auction ? dollarSeq(c, c.kept, rules, state.settings.auction?.minBid ?? 1, state.players[pid]?.pos || '') : costSeq(c.R, c.kept, rules);
     seqCache.set(pid, s); return s;
   };
-  return { N, T, K, rules, auction, vpd, byId, universe, teams, teamSlot, standRank, owned, nextSeason, clocks, seqOf, locks, hasHistory: !!hist };
+  return { N, T, K, rules, auction, vpd, byId, universe, teams, teamSlot, standRank, owned, nextSeason, own, orderSet, clocks, seqOf, locks, hasHistory: !!hist };
 }
 
 /** Keeper crunch (teams with more positive-surplus keepers than slots) and rental sellers (bottom-half teams with
@@ -234,7 +246,7 @@ export function boardLists(ctx, res) {
   for (const t of ctx.teams) {
     const over = res.overflow.get(t.teamId) || [];
     if (over.length) crunch.push({ team: t, players: over });
-    if (ctx.standRank[t.teamId] > ctx.N / 2) {
+    if (!ctx.own && ctx.standRank[t.teamId] > ctx.N / 2) {   // no rentals to sell before the draft: that season is over
       const r = t.players.filter(pid => ctx.seqOf(pid).length === 0 && (ctx.byId.get(pid)?.vr || 0) > 0)
         .sort((a, b) => ctx.byId.get(b).vr - ctx.byId.get(a).vr).slice(0, 3);
       if (r.length) rentals.push({ team: t, players: r });

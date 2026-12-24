@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import Ajv from 'ajv';
 import { validate, unresolvedIds, save, load, assertNoCredentials, STORAGE_KEY, SCHEMA_VERSION } from '../../assets/js/state/leagueState.js';
 import { makeIndex, espnDstToSleeper } from '../../assets/js/adapters/players.js';
-import { syncSleeper, pollSleeperDraft, playoffByes } from '../../assets/js/adapters/sleeper.js';
+import { syncSleeper, pollSleeperDraft, sleeperDraftNow, playoffByes } from '../../assets/js/adapters/sleeper.js';
 import { espnToState, syncEspn, hashMemberId } from '../../assets/js/adapters/espn.js';
 import { mapEspnScoring } from '../../assets/js/adapters/scoringMap.js';
 import worker from '../../worker/espn-proxy.js';
@@ -119,11 +119,27 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     const red = await syncSleeper(L, { fetchJson: F.stubFetchJson(Object.assign(F.sleeperBodies(), { [`/league/${L}`]: { ...F.sleeperBodies()[`/league/${L}`], settings: { ...F.sleeperBodies()[`/league/${L}`].settings, type: 0 } } })), index, now: NOW });   // max_keepers stays 1, as Sleeper sends for real redraft leagues (Dec 23)
     ok(red.state.mode === 'redraft' && !('keeperHistory' in red.state), 'redraft league: no keeper history');
   }
-  // live polling: only picks after lastPickSeen
+  // live polling: only the picks that aren't on the board yet
   const s2 = clone(state); s2.draft.picks = s2.draft.picks.slice(0, 5); s2.draft.lastPickSeen = 5;
   const fresh = await pollSleeperDraft(s2, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index });
   ok(fresh.length === 6 && s2.draft.picks.length === 11 && s2.draft.lastPickSeen === 11, 'poll: adds only the 6 picks after pick 5');
   ok((await pollSleeperDraft(s2, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index })).length === 0, 'poll: a second poll adds nothing');
+  // (Dec 23, audit) keepers are placed at the round they cost before the draft starts: picks before the last of them still have to arrive
+  {
+    const s3 = clone(state); s3.draft.picks = s3.draft.picks.filter(p => p.pickNo === 9); s3.draft.picks[0].isKeeper = true; s3.draft.lastPickSeen = 9; s3.draft.status = 'drafting';
+    const got = await pollSleeperDraft(s3, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index });
+    ok(got.map(p => p.pickNo).sort((a, b) => a - b).join() === '1,2,3,4,5,6,7,8,10,11' && s3.draft.picks.length === 11, 'poll: with a keeper already at pick 9, picks 1-8 are read too', got.map(p => p.pickNo).join());
+    // a commissioner undoes a pick and it's made again with somebody else: the board follows
+    const b = F.sleeperBodies(), pk = b[`/draft/${F.SLEEPER_DRAFT}/picks`]; pk[3] = { ...pk[3], player_id: '1300' };
+    const fix = await pollSleeperDraft(s3, { fetchJson: F.stubFetchJson(b), index });
+    ok(fix.length === 1 && s3.draft.picks.length === 11 && s3.draft.picks.find(p => p.pickNo === 4).playerId === '1300', 'poll: a pick made over is corrected, not added twice');
+    const nowB = F.sleeperBodies(); nowB[`/draft/${F.SLEEPER_DRAFT}`] = { ...nowB[`/draft/${F.SLEEPER_DRAFT}`], status: 'paused', slot_to_roster_id: { 1: 4, 2: 7, 3: null } };
+    const n = await sleeperDraftNow(F.SLEEPER_DRAFT, { fetchJson: F.stubFetchJson(nowB) });
+    ok(n.status === 'drafting' && JSON.stringify(n.slotToTeam) === '{"1":"4","2":"7"}', 'poll: the draft\'s status and the order it has now', JSON.stringify(n));
+    // before the league sets its order Sleeper sends slot 1 = roster 1 and so on, with draft_order null: that isn't an order
+    const orderOf = async more => { const o = F.sleeperBodies(); o[`/draft/${F.SLEEPER_DRAFT}`] = { ...o[`/draft/${F.SLEEPER_DRAFT}`], ...more }; o[`/draft/${F.SLEEPER_DRAFT}/picks`] = []; const x = (await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(o), index, now: NOW })).state; return Object.keys(x.draft.slotToTeam).length; };
+    ok(await orderOf({ status: 'pre_draft', draft_order: null }) === 0 && await orderOf({ status: 'pre_draft', draft_order: { u1: 1 } }) === 10 && await orderOf({ status: 'drafting', draft_order: null }) === 10, 'sleeper: no draft order until the league sets one or the draft starts');
+  }
 
   // other league shapes
   let msg = '';

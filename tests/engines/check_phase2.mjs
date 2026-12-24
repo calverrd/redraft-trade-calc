@@ -209,6 +209,12 @@ const table = buildValueTable({ ros, values, names, settings, state });
     ok(plan.curve.roundAvg[1] > pickValue({ round: 1, slot: 5.5, numTeams: 10, keepersPerTeam: 1, vals: nvs, discount: 0 }), 'a 1st is worth more than the flat shift says when the top players go back in the pool', `${plan.curve.roundAvg[1].toFixed(0)}`);
     ok(near(itemValue({ kind: 'pick', round: 1 }, { ...cx, plan: null }), pickValue({ round: 1, slot: 5.5, numTeams: 10, keepersPerTeam: 1, vals: nvs, discount: 0.2 }), 1e-9), 'no plan (no league synced): the flat shift, as before');
   }
+  // (Dec 23, audit) a league renewed for next season plans its own draft, not the one after
+  {
+    const own = { ...state, season: 2027, currentWeek: 0, draft: { ...state.draft, status: 'pre_draft', picks: [] } }, pk = nextYearPicks(own, 3);
+    ok(pk[0].season === 2027 && pk.find(p => p.round === 2 && p.originalTeamId === '3').ownerTeamId === '5', 'renewed league: this season\'s picks, with the ones traded for it', JSON.stringify(pk[0]));
+    ok(nextYearPicks(state, 3)[0].season === 2027 && nextYearPicks({ ...own, currentWeek: 6 }, 3)[0].season === 2028, 'draft done, or never held on the platform by mid-season: next season\'s');
+  }
   const nv = nextYearValues(table), vpd = valuePerDollar({ vals: nv, settings, state });
   ok(Number.isFinite(vpd) && vpd > 0 && near(dollarValue({ dollars: 10, vpd, discount: 0.2 }), 10 * vpd * 0.8), 'auction dollars: value per dollar x amount, discounted');
   const surplus = table.rows.slice(0, 40).map(r => keeperSurplus({ id: r.id, table, state, settings, vals: nv, vpd, rule: KEEPER_RULE_DEFAULT }));

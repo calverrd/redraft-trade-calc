@@ -6,7 +6,7 @@
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
 import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=df06efe5';
 import { rosLineupPoints } from './lineup.js?v=077bebec';
-import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND } from './keeper.js?v=0dded8ed';
+import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND, planSeason } from './keeper.js?v=c400e575';
 
 // Blend weight on the market value (the rest goes to scaled VORP). Chosen as an even split, then backtested Dec 21, 2026
 // (2021-2025, FantasyPros' rest-of-season rank standing in for the market; docs/reports/accuracy.md): how well the blend
@@ -150,9 +150,9 @@ export function valuePerDollar({ vals, settings, state }) {
 
 export const dollarValue = ({ dollars, vpd, discount = FUTURE_DISCOUNT.default }) => dollars * vpd * (1 - discount);
 
-/** Who owns each next-season pick: every team owns its own unless traded (state.tradedPicks). */
+/** Who owns each pick of the next draft (keeper.js planSeason): every team owns its own unless traded (state.tradedPicks). */
 export function nextYearPicks(state, rounds) {
-  const season = state.season + 1, out = [];
+  const season = planSeason(state), out = [];
   for (const t of state.teams) for (let r = 1; r <= rounds; r++) {
     const tr = state.tradedPicks.find(p => p.season === season && p.round === r && p.originalTeamId === t.teamId);
     out.push({ season, round: r, originalTeamId: t.teamId, ownerTeamId: tr ? tr.ownerTeamId : t.teamId });

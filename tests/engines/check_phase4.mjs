@@ -106,11 +106,15 @@ for (const [label, tbl, settings, st] of [['made-up league', table, state.settin
   ok(over.factor === 0 && [...over.live].filter(([, v]) => v > 0).every(([, v]) => v >= 1 - 1e-9), 'over-budget picks: live prices floor at the minimum bid');
 }
 
-// ---------- live polling: only picks after lastPickSeen ----------
+// ---------- live polling: only the picks that aren't on the board yet ----------
 {
   const d = { picks: [{ pickNo: 1, playerId: 'a' }, { pickNo: 2, playerId: 'b' }], lastPickSeen: 2, status: 'drafting' };
   const r1 = applyNewPicks(d, [{ pickNo: 1, playerId: 'a' }, { pickNo: 2, playerId: 'b' }, { pickNo: 3, playerId: 'c' }, { pickNo: 4, playerId: 'd' }]);
-  ok(r1.added.length === 2 && r1.draft.picks.length === 4 && r1.draft.lastPickSeen === 4 && d.picks.length === 2, 'new picks: only those after lastPickSeen; lastPickSeen moves on; the old draft untouched');
+  ok(r1.added.length === 2 && r1.draft.picks.length === 4 && r1.draft.lastPickSeen === 4 && d.picks.length === 2, 'new picks: only the ones not on the board; lastPickSeen moves on; the old draft untouched');
+  // (Dec 23, audit) a keeper placed at pick 9 used to hide every pick before it
+  const k = applyNewPicks({ picks: [{ pickNo: 9, playerId: 'k', isKeeper: true }], lastPickSeen: 9, status: 'drafting' }, [{ pickNo: 1, playerId: 'a' }, { pickNo: 2, playerId: 'b' }, { pickNo: 9, playerId: 'k', isKeeper: true }]);
+  ok(k.added.map(p => p.pickNo).join() === '1,2' && k.draft.picks.length === 3 && k.draft.lastPickSeen === 9, 'picks before a placed keeper are added', JSON.stringify(k.added));
+  const redo = applyNewPicks(k.draft, [{ pickNo: 2, playerId: 'z' }]); ok(redo.draft.picks.length === 3 && redo.draft.picks.find(p => p.pickNo === 2).playerId === 'z', 'a pick made over replaces the old one');
   ok(applyNewPicks(r1.draft, [{ pickNo: 4, playerId: 'd' }]).added.length === 0, 'a second read adds nothing');
 }
 
@@ -121,14 +125,14 @@ for (const [label, tbl, settings, st] of [['made-up league', table, state.settin
   st.draft = { ...st.draft, draftId: 'd1', status: 'drafting', lastPickSeen: 2, picks: st.draft.picks.filter(p => p.pickNo <= 2) };
   const t = st.teams[0].teamId, known = Object.keys(st.players).find(id => !st.draft.picks.some(p => p.playerId === id));
   const raw = [
-    { pick_no: 2, round: 1, roster_id: t, player_id: 'old', metadata: { position: 'WR' } },                                   // already seen
+    { pick_no: 2, round: 1, roster_id: t, player_id: st.draft.picks.find(p => p.pickNo === 2).playerId, metadata: { position: 'WR' } },   // already on the board
     { pick_no: 3, round: 1, roster_id: t, player_id: known, metadata: { amount: '12' } },
     { pick_no: 4, round: 1, roster_id: t, player_id: '99001', metadata: { first_name: 'New', last_name: 'Rookie', position: 'RB', team: 'NYJ' } },
     { pick_no: 5, round: 1, roster_id: t, player_id: '99002', metadata: { first_name: 'Line', last_name: 'Backer', position: 'LB' } },
     { pick_no: 6, round: 1, roster_id: 'not-a-team', player_id: known, metadata: {} }
   ];
   const added = await pollSleeperDraft(st, { index, fetchJson: async () => raw });
-  ok(added.map(p => p.pickNo).join() === '3,4' && added[0].amount === 12, 'poll: only picks after lastPickSeen, from this league\'s teams', added.map(p => p.pickNo).join());
+  ok(added.map(p => p.pickNo).join() === '3,4' && added[0].amount === 12, 'poll: only picks not on the board yet, from this league\'s teams', added.map(p => p.pickNo).join());
   ok(st.players['99001']?.name === 'New Rookie' && st.players['99001'].pos === 'RB', "poll: a player newer than players.json is filled from the pick's own data, as a sync does");
   ok(!st.players['99002'] && st.draft.lastPickSeen === 5, 'poll: a non-fantasy pick is left out, and lastPickSeen moves past it (not read again)', String(st.draft.lastPickSeen));
   ok((await pollSleeperDraft(st, { index, fetchJson: async () => raw })).length === 0 && st.draft.picks.length === 4, 'poll: reading the same picks again adds nothing');

@@ -2,11 +2,11 @@
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
 import { h, ACC, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=a5a913fd';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=21110d0f';
 import { countedWeeks } from '../engines/lineup.js?v=077bebec';
-import { cleanRules, buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=50a8665d';
-import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS, marketFormat } from '../engines/trade.js?v=121e59ea';
+import { cleanRules, buildKeeperCtx, solve, planSeason } from '../engines/keeper.js?v=c400e575';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=239c46dd';
+import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS, marketFormat } from '../engines/trade.js?v=bc2235cb';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"
@@ -41,6 +41,7 @@ export async function render(el) {
     }
     return planned;
   };
+  const nextSeason = state ? planSeason(state) : null;
   const ctx = () => ({ table, settings, state, discount: S.discount, keeper: S.mode === 'keeper' && S.surplus, vals, vpd, rule: S.rule, rules, strength: S.strength, plan: S.mode === 'keeper' ? plan() : null });
 
   // player search: "Name (POS, TEAM)" -> id
@@ -54,7 +55,7 @@ export async function render(el) {
   const opts = h('details', { class: 'mt-4 text-sm' });
 
   function itemLabel(it) {
-    if (it.kind === 'pick') return `${state ? state.season + 1 : 'Next year'} ${ord(it.round)}${state ? ` (${teamName(state, it.originalTeamId)})` : ''}`;
+    if (it.kind === 'pick') return `${nextSeason ?? 'Next year'} ${ord(it.round)}${state ? ` (${teamName(state, it.originalTeamId)})` : ''}`;
     if (it.kind === 'dollars') return `$${it.amount} of next year's auction budget`;
     const r = table.byId.get(it.id);
     return r ? label(r) : it.id;
@@ -94,7 +95,7 @@ export async function render(el) {
       } else {
         const owned = fromTeam ? picks.filter(p => p.ownerTeamId === fromTeam.teamId) : Array.from({ length: 15 }, (_, k) => ({ round: k + 1, originalTeamId: null }));
         const ps = h('select', { class: 'mt-2 border rounded px-2 py-1 w-full text-sm bg-white dark:bg-slate-900', 'aria-label': "Next year's picks" },
-          h('option', { value: '' }, `${state ? state.season + 1 : 'Next year'} picks${fromTeam ? ` ${fromTeam.name} owns` : ''}…`),
+          h('option', { value: '' }, `${nextSeason ?? 'Next year'} picks${fromTeam ? ` ${fromTeam.name} owns` : ''}…`),
           owned.map((p, k) => h('option', { value: k }, `${ord(p.round)}${state && p.originalTeamId !== fromTeam?.teamId ? ` (from ${teamName(state, p.originalTeamId)})` : ''}`)));
         ps.addEventListener('change', () => { if (ps.value !== '') { const p = owned[Number(ps.value)]; add({ kind: 'pick', round: p.round, originalTeamId: p.originalTeamId }); } });
         card.append(ps);
