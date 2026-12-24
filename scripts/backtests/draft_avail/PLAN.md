@@ -28,3 +28,6 @@ c in {0, 12, 24, 36, 60, 84, 108, 132} picks made, m in {5, 12, 19, 24, 36} to c
    of the rows within 5 points on 2025 and 2026 together.
 2. **Needs.** Same seasons. Ships only if it beats the plain race in all four seasons and the 90% range of the 2025 and 2026 gaps is below zero.
 Not tested: keeper leagues' drafts (kept players are simply gone, and their picks don't count), auctions (no order of picks), ESPN rooms.
+
+**Before the first result (Dec 24, 9:00 a.m.):** the needs fit was too slow, so it now changes one number at a time, and all fits use 140 random drafts a season. Scores still use up to
+500. No loss had been printed yet.
