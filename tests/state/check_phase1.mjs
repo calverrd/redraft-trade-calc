@@ -116,7 +116,7 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     nb[`/league/${prevL}/transactions/12`] = [{ status: 'complete', type: 'waiver', adds: { [resetPid]: 2 }, status_updated: 5000 }];
     const rn = await syncSleeper(L, { fetchJson: F.stubFetchJson(nb), index, now: NOW });
     ok(rn.state.keeperHistory.draftSeason === 2026 && rn.state.keeperHistory.players[resetPid]?.reset === true, 'keeper history after renewal: last season\'s draft and its transactions (a reset there counts)');
-    const red = await syncSleeper(L, { fetchJson: F.stubFetchJson(Object.assign(F.sleeperBodies(), { [`/league/${L}`]: { ...F.sleeperBodies()[`/league/${L}`], settings: { ...F.sleeperBodies()[`/league/${L}`].settings, type: 0, max_keepers: 0 } } })), index, now: NOW });
+    const red = await syncSleeper(L, { fetchJson: F.stubFetchJson(Object.assign(F.sleeperBodies(), { [`/league/${L}`]: { ...F.sleeperBodies()[`/league/${L}`], settings: { ...F.sleeperBodies()[`/league/${L}`].settings, type: 0 } } })), index, now: NOW });   // max_keepers stays 1, as Sleeper sends for real redraft leagues (Dec 23)
     ok(red.state.mode === 'redraft' && !('keeperHistory' in red.state), 'redraft league: no keeper history');
   }
   // live polling: only picks after lastPickSeen
@@ -133,6 +133,12 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(bothValid(pre.state, 'sleeper preseason') && pre.state.matchups.length === 0, 'sleeper: preseason (week 0) league validates, no matchups');
   const red = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(Object.assign(F.sleeperBodies(), { [`/league/${F.SLEEPER_LEAGUE}`]: { ...F.sleeperBodies()[`/league/${F.SLEEPER_LEAGUE}`], settings: { type: 0, playoff_teams: 4, waiver_type: 0 } } })), index, now: NOW });
   ok(bothValid(red.state, 'sleeper redraft') && red.state.mode === 'redraft' && red.state.settings.waivers.type === 'rolling' && red.state.settings.playoffs.byes === 0, 'sleeper: redraft league, rolling waivers, 4-team playoff 0 byes');
+  // (Dec 23, audit) every redraft league Sleeper sends has max_keepers 1 or more; the type alone says whether it keeps anybody
+  for (const [t, k, want] of [[0, 1, 'redraft'], [0, 3, 'redraft'], [1, 0, 'keeper'], [1, 2, 'keeper']]) {
+    const b = F.sleeperBodies(), key = `/league/${F.SLEEPER_LEAGUE}`; b[key] = { ...b[key], settings: { ...b[key].settings, type: t, max_keepers: k } };
+    const r = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW });
+    ok(r.state.mode === want, `sleeper: type ${t} with max_keepers ${k} is a ${want} league`, r.state.mode);
+  }
   ok(playoffByes(6) === 2 && playoffByes(4) === 0 && playoffByes(8) === 0 && playoffByes(12) === 4 && playoffByes(0) === 0, 'playoff byes rule');
   try { await syncSleeper('abc', { fetchJson: F.stubFetchJson({}), index }); msg = ''; } catch (e) { msg = e.message; }
   ok(/digits/.test(msg), 'sleeper: non-numeric league ID refused before any request');

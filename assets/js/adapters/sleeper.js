@@ -131,7 +131,9 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   const draftType = draft?.type === 'auction' ? 'auction' : 'snake';     // a 'linear' draft is a 'snake' one here (picks, not dollars); draft.order says which way its rounds run
   const auctionBudget = num(ds.budget) || 200;   // 200: Sleeper's default auction budget, used when the draft has none
   const faabBudget = num(st.waiver_budget);
-  const mode = st.type === 1 || num(st.max_keepers) > 0 ? 'keeper' : 'redraft';
+  // settings.type: 0 redraft, 1 keeper, 2 dynasty. (Dec 23, audit) max_keepers says nothing: Sleeper sends 1 or more for redraft leagues too (all
+  // 4,951 real ones checked; of the 352 whose drafts were read, none had a keeper), and reading it made every one of them a keeper league here.
+  const mode = st.type === 1 ? 'keeper' : 'redraft';
 
   // divisions: settings.divisions is the count; names live in league.metadata.division_<n>
   const divisions = [];
