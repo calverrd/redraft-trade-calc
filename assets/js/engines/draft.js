@@ -1,6 +1,6 @@
 // Phase 4: the Live Draft Board's logic (no DOM): the board grid, keepers on it, new picks from a live draft, the snake
 // best-available list, and the auction helpers. Values come from engines/auction.js (draftVorp).
-import { totalRosterSpots } from './vorp.js?v=5e80d0ec';
+import { totalRosterSpots } from './vorp.js?v=0511cbdd';
 
 /** The overall pick of slot s in round r of an N-team draft (Dec 23). Snake: every even round runs backwards. linear: every
  *  round runs forwards. reversalRound (Sleeper's "third round reversal", 0 = none): that round repeats the one before it,

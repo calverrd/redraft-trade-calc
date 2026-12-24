@@ -3,7 +3,7 @@
 // It goes through every 1-for-1, 2-for-1 and 1-for-2 of the two teams' 12 most valuable QBs, RBs, WRs and TEs, keeps those the Trade Calc calls within FINDER.gap of even and that lift the other
 // team's projected lineup by at least FINDER.theirs points a week, and takes the one that lifts yours most. Limits hand-set before any test and never tuned: 10% is a trade both could call fair, half
 // a point a week is enough to point to. Tested on public leagues, Weeks 6, 8 and 10 of 2026, against what the players really scored: scripts/backtests/trade_finder/.
-import { evaluateTrade } from './trade.js?v=c84b294c';
+import { evaluateTrade } from './trade.js?v=705da6ce';
 import { rosLineupPoints, countedWeeks } from './lineup.js?v=2f55d2d9';
 
 export const FINDER = { players: 12, gap: 0.1, theirs: 0.5, show: 5 };
