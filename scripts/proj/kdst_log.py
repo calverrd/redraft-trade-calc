@@ -179,9 +179,14 @@ def snapshot():
     pj = json.load(open(os.path.join(DATA, "proj.json")))
     season, week, teams = int(pj["season"]), int(pj["week"]), [tk(t) for t in pj.get("teams", [])]
     O, S = ours(season, week), sleeper(season, week)
+    # (Dec 23) the kicker number has this run's weather in it, as on the page (proj.json "wx", scripts/proj/wx.py; NUMBERS N205). D/ST has none
+    wx = (pj.get("wx") or {}).get("adj") or {}
     t = {}
     for tm in teams:
         o, s = O.get(tm, [None, None, None]), S.get(tm, [None, None])
+        kx = float((wx.get(tm) or {}).get("K") or 0)
+        if kx and o[0] is not None:
+            o = [round(o[0] * (1 + kx / 100), 2), *o[1:]]
         t[tm] = [o[0], s[0], o[1], s[1], o[2]]
     f = os.path.join(DATA, "projlog", f"{season}-w{week:02d}-kdst.json")
     os.makedirs(os.path.dirname(f), exist_ok=True)
@@ -191,7 +196,7 @@ def snapshot():
     # write under it (a later stats-refresh run on the same proj.json) would carry later numbers under an earlier time
     if any(x.get("run") == run for x in log["snaps"]):
         print(f"  K / D/ST snapshot {season} week {week}: {run} already logged, not added again"); return
-    log["snaps"].append({"run": run, "teams": sorted(t), "t": t})
+    log["snaps"].append({"run": run, "teams": sorted(t), "t": t, **({"wx": {a: b["K"] for a, b in sorted(wx.items()) if a in t and b.get("K")}} if wx else {})})
     write_json_atomic(f, log)
     print(f"  K / D/ST snapshot {season} week {week}: {len(t)} teams ({sum(1 for v in t.values() if v[1] is not None)} with Sleeper K) -> {f}")
 

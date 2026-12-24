@@ -3,12 +3,12 @@
 // Views read league data only from the saved LeagueState, which is read again here when it's too old to advise from (sync.js).
 import { loadIndex } from './adapters/players.js?v=4a849f44';
 import { load } from './state/leagueState.js?v=23d65e3d';
-import { currentLeague, isOld } from './sync.js?v=4cc70cab';
+import { currentLeague, isOld } from './sync.js?v=c4125468';
 import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
 import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=3667a64f';
 import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=8740fb5e';
-import { buildValueTable } from './engines/trade.js?v=5270697a';
-import { DEFAULT_SETTINGS, injuryStatus, siteWeeks, sleeperLines, needsExtras } from './engines/vorp.js?v=d2cebff9';
+import { buildValueTable } from './engines/trade.js?v=661ede89';
+import { DEFAULT_SETTINGS, injuryStatus, siteWeeks, sleeperLines, needsExtras } from './engines/vorp.js?v=a622b769';
 import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, statsUrl } from './config.js?v=edfe995a';
 
 // Files are kept for the visit but read again once they're 10 minutes old (GitHub Pages' own cache time), so a page left open overnight moves on with
@@ -86,7 +86,8 @@ export async function getModel({ sync = true } = {}) {
   const box = needsExtras(settings) ? await getUsage() : null;   // first downs and the like in later weeks (vorp.js extraRates)
   const own = kdstKeys(settings), kdStandard = !!(state && kd) && ['K', 'DST'].some(p => own[p] && !kd.inLeague[p]);   // its own scoring couldn't be worked out
   const over = clock ? Array.from({ length: 18 }, (_, i) => i + 1).filter(w => clock.weekOver(w)).length : '-';
-  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}|${week?.built || '-'}|${sleeper?.built || '-'}|${depth?.updatedAt || '-'}|${stats?.built || '-'}|${lines?.built || '-'}|${box?.updated || '-'}|${over}`;
+  // (Dec 23) week.wx: the forecast in the weekly file is brought up to date by itself before kickoffs (scripts/proj/refresh_wx.py), its other numbers aren't
+  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}|${week?.built || '-'}|${week?.wx?.built || '-'}|${sleeper?.built || '-'}|${depth?.updatedAt || '-'}|${stats?.built || '-'}|${lines?.built || '-'}|${box?.updated || '-'}|${over}`;
   if (key !== tableKey) {
     tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst: kd, news: { week, sleeper, depth, usage: box }, clock });
     tableKey = key;

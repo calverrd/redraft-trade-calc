@@ -473,7 +473,7 @@ def main():
     # (each game's weather / roof tags, each WR before and after); PROJ_WEATHER_WR=1 also applies it (NUMBERS N133).
     # Any failure leaves the projections as they are.
     wx_dir, wx_apply = os.environ.get("PROJ_WEATHER_LOG"), bool(os.environ.get("PROJ_WEATHER_WR"))
-    wx_meta = None   # for the page's badge: when the weather was checked and whether it moved any projection
+    # (Dec 23) Weather is in the shown number now, for every position, by scripts/proj/wx.py below (NUMBERS N205). This older WR-only form is the shadow log's: leave PROJ_WEATHER_WR off, or rain counts twice.
     if wx_dir or wx_apply:
         try:
             import weather
@@ -485,7 +485,6 @@ def main():
                 test["proj"] = test.proj * mult
             moved = int((is_wr & (mult != 1.0)).sum())
             print(f"  weather: {len(tags) // 2} games tagged, {moved} WRs with a rain term, applied={wx_apply}")
-            wx_meta = {"built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "applied": wx_apply, "wr_moved": moved if wx_apply else 0}
             if wx_dir:
                 os.makedirs(wx_dir, exist_ok=True)
                 name = "player_display_name" if "player_display_name" in test.columns else "player_id"
@@ -518,7 +517,14 @@ def main():
         P[r.sleeper_id] = v
     sl_feed = fetch_sleeper(cur, wk)
     MX, MIX_INFO = build_mix(test, sl_feed, games, ids, cur, wk, teams_todo)
-    R, R_INFO = build_ranges(test, train, predict_ppr, sl_feed, games, cur, MX)
+    # (Dec 23, owner) weather in the shown number: a percent by team and position from this run's forecast (wx.py). The page applies it to Proj; the ranges and the log take it here
+    import wx
+    try:
+        prev = json.load(open(OUT)) if os.path.exists(OUT) else None
+    except Exception:  # noqa: BLE001
+        prev = None
+    WX = None if os.environ.get("PROJ_WX_OFF") else wx.for_build(todo, prev, cur, wk)
+    R, R_INFO = build_ranges(test, train, predict_ppr, sl_feed, games, cur, MX, WX)
     doc = {"season": cur, "week": wk, "built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
            "blend": BLEND, "teams": sorted(teams_todo),   # teams still to play this week (others' players are locked)
            "note": "ours: [PPR, QB 6-pt-TD points]; the page blends with Sleeper's projection",
@@ -526,8 +532,8 @@ def main():
     if MX is not None:
         # points to add to Sleeper's full-PPR number (QBs at -2 an interception) for the shown projection; the page adds it to Sleeper's live number
         doc["m"], doc["mix"] = {r.sid: round(float(r.delta), 2) for r in MX.itertuples()}, MIX_INFO
-    if wx_meta:
-        doc["wx"] = wx_meta
+    if WX is not None:
+        doc["wx"] = WX
     if R:
         doc["r"], doc["r_info"] = R, R_INFO   # P20 / P50 / P80 in full PPR and the centre used: [p20, p50, p80, c]
     # (patch 106) Questionable on the report, ruled out on Sleeper by this run: Sleeper ids, for checking a game-day run
@@ -539,10 +545,6 @@ def main():
     if len(P) < 9 * len(teams_todo):
         print(f"Only {len(P)} players projected for {len(teams_todo)} teams; not writing.")
         sys.exit(1)
-    try:
-        prev = json.load(open(OUT)) if os.path.exists(OUT) else None
-    except Exception:  # noqa: BLE001
-        prev = None
     rt = recent[["player_id", "team"]].merge(sl, left_on="player_id", right_on="gsis_id", how="inner")
     team_of = {str(a): b for a, b in zip(rt.sleeper_id, rt.team) if isinstance(a, str)}
     feed_team = {str(x["player_id"]): TEAM_FIX.get(x.get("team") or "", x.get("team") or "") for x in sl_feed if x.get("player_id")}
@@ -575,6 +577,12 @@ def carry_over(doc, prev, team_of, feed_team, teams_todo):
         if isinstance(prev.get("r"), dict) and "r" in doc:
             out["r"] = {**{k: v for k, v in prev["r"].items() if k in keep}, **doc["r"]}
     now = doc.get("m") or {}
+    # (Dec 23) the weather that was in the number a played team showed before kickoff stays in it
+    wx_was, wx_now = prev.get("wx") or {}, doc.get("wx") or {}
+    wx_adj = {t: v for t, v in (wx_was.get("adj") or {}).items() if played(t) and t not in (wx_now.get("adj") or {})}
+    wx_games = {k: {"at": wx_was.get("built"), **v} for k, v in (wx_was.get("games") or {}).items() if k not in (wx_now.get("games") or {}) and all(played(t) for t in k.split("@"))}
+    if wx_adj or wx_games:
+        out["wx"] = {**{"built": wx_was.get("built")}, **wx_now, "adj": {**wx_adj, **(wx_now.get("adj") or {})}, "games": {**wx_games, **(wx_now.get("games") or {})}}
     mix = {sid: v for sid, v in (prev.get("m") or {}).items() if sid not in now and (sid in keep or (sid not in doc["p"] and played(team_of.get(sid) or feed_team.get(sid))))}
     if mix:
         out["m"] = {**mix, **now}
@@ -639,7 +647,7 @@ def build_mix(test, sl_feed, games, ids, cur, wk, teams):
         return None, None
 
 
-def build_ranges(test, train, predict_ppr, sl_feed, games, cur, mx=None):
+def build_ranges(test, train, predict_ppr, sl_feed, games, cur, mx=None, wx_doc=None):
     """P20 / P50 / P80 for this week's players around the shown number, plus the K / D/ST band constants
     (scripts/proj/ranges.py; Stage 3 range lab). Returns (ranges by Sleeper id, info) or (None, None): any failure
     skips the ranges and leaves the projections as they are."""
@@ -664,6 +672,10 @@ def build_ranges(test, train, predict_ppr, sl_feed, games, cur, mx=None):
         if mx is not None:   # (Dec 22) the learned mix is the shown number: ranges centre on it
             x = t.sleeper_id.map(dict(zip(mx.sid, mx.shown))).astype(float)
             c = np.where(x.notna(), x, c)
+        if wx_doc is not None:   # (Dec 23) and on the weather in it, by Sleeper's team for him, as the page
+            import wx
+            tm = {str(x["player_id"]): TEAM_FIX.get(x.get("team") or "", x.get("team") or "") for x in sl_feed if x.get("player_id")}
+            c = c * np.array([wx.of(wx_doc, tm.get(sid) or team, p) for sid, team, p in zip(t.sleeper_id, t.team, t.position)])
         Pq = RG.player_ranges(hist, t, c)
         R = {sid: [round(float(a), 1), round(float(b), 1), round(float(d), 1), round(float(ce), 2)]
              for sid, (a, b, d), ce in zip(t.sleeper_id, Pq, c)}
@@ -704,9 +716,13 @@ def snapshot(doc, todo, sl=None, mx=None):
     sl: this run's Sleeper feed (fetch_sleeper), fetched once in main()."""
     if sl is None:
         sl = fetch_sleeper(doc["season"], doc["week"])
-    S = {}
+    S, back = {}, {}
     for x in sl if isinstance(sl, list) else []:
         st, pl = x.get("stats") or {}, x.get("player") or {}
+        # (Dec 22) a player Sleeper has as ruled out and still projects: [tag, its return date, his game's date], so January can grade the
+        # page's rule for tags left over from last week (index.html injLeft, NUMBERS N197). Nothing reads it yet
+        if x.get("player_id") and str(pl.get("injury_status") or "").startswith(RULED_OUT) and float(st.get("pts_ppr") or 0) > 0:
+            back[str(x["player_id"])] = [pl["injury_status"], (pl.get("metadata") or {}).get("injury_return_date"), x.get("date")]
         if x.get("player_id") and st.get("pts_ppr") is not None:
             q6 = sum(v * float(st.get(k) or 0) for k, v in QB6.items())
             # (Dec 20, Fable review 5) last field: Sleeper's projected interceptions, so the scorecard can grade a QB's
@@ -715,7 +731,9 @@ def snapshot(doc, todo, sl=None, mx=None):
                                       pl.get("injury_status") or "", TEAM_FIX.get(x.get("team") or "", x.get("team") or ""), pl.get("position") or "",
                                       round(float(st.get("pass_int") or 0), 3) if pl.get("position") == "QB" else None]
     rows = {}
-    SH = {} if mx is None else {r.sid: [round(float(r.shown), 2), None if pd.isna(r.consensus) else round(float(r.consensus), 2)] for r in mx.itertuples()}
+    import wx
+    WXD = doc.get("wx")   # (Dec 23) the shown number in the log has the weather in it, as the page's has; the percents go in the snapshot too, so either can be graded
+    SH = {} if mx is None else {r.sid: [round(float(r.shown) * wx.of(WXD, (S.get(r.sid) or [None] * 6)[3], r.position), 2), None if pd.isna(r.consensus) else round(float(r.consensus), 2)] for r in mx.itertuples()}
     # (patch 106, Gemini) late_out players too: Sleeper's feed has dropped them and they have no projection of ours, so
     # without a row here Streamers' "If he sits" would fall back to the depth chart's morning status (Questionable)
     for sid in set(doc["p"]) | set(S) | set(doc.get("late_out") or []):
@@ -737,7 +755,7 @@ def snapshot(doc, todo, sl=None, mx=None):
     log["fields"] = ["ours_ppr", "ours_qb6", "sleeper_ppr", "sleeper_qb6", "status", "team", "pos", "sleeper_pass_int", "shown_ppr", "consensus_ppr"]
     # (Dec 20, Fable review 5) which model made this run: its training window (N1) and commit
     model = {"first_train": FIRST_TRAIN, "sha": (os.environ.get("GITHUB_SHA") or "")[:7] or None}
-    log["snaps"].append({"run": doc["built"], "teams": doc["teams"], "model": model, "p": rows})
+    log["snaps"].append({"run": doc["built"], "teams": doc["teams"], "model": model, "p": rows, "back": back, **({"wx": WXD["adj"]} if WXD else {})})
     write_json_atomic(f, log)
     print(f"  snapshot {doc['built']}: {len(rows)} players ({len(S)} with Sleeper) -> {f}")
 

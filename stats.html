@@ -24,6 +24,7 @@
      9149-9165  depth charts (data/depth-chart.json)
      9539-9557  Sleeper names (data/sleeper-names.json)
      11136-12986  the Stats tab: Players, Schedule Edge, Usage Chart, Projections (lines 11414-13426 of the Dec 22 version)
+     8835-9013 of the Dec 23 version  the Weather tab; and that version's weather in Proj (projWx, wxChip) in the Stats tab
      So Proj, K and D/ST projections, the Role Forecast and usage score, and Schedule Edge are the same formulas on both sites
      (tests/site/check_models.mjs checks each against the numbers it was tested with).
      The dynasty code is unchanged apart from: colours (blue to Claude orange), the "+ Calc" button and KTC / FantasyCalc
@@ -91,7 +92,7 @@
     body { margin: 0; }
     html.in-frame #view-stats > div:first-child { border: 0; background: transparent; padding: 0; }
 </style>
-<link rel="stylesheet" href="./assets/css/tailwind.css?v=0fef6f18">
+<link rel="stylesheet" href="./assets/css/tailwind.css?v=9daee6ff">
 </head>
 <body class="text-[#111827] dark:text-[#e5e7eb]">
 <main class="p-2 sm:p-3">
@@ -145,6 +146,10 @@
         </div>
       </div>
   </section>
+  <!-- the Weather tab (dynasty index.html lines 1104-1107, Dec 23), shown instead of the Stats card with ?view=weather -->
+  <section id="view-weather" class="hidden">
+    <div id="wxRoot" class="space-y-4"></div>
+  </section>
 </main>
 <script>
     // ==== (redraft-trade-calc) shim: what the dynasty hub page supplies to its Stats tab, filled from this site ====
@@ -155,7 +160,7 @@
     const MUTED = 'text-[#5d6672] dark:text-[#98a2ae]';
     let P = [], T = {}, OWN = {}, owners = [], ME = '', V = [], VALUES_REV = 0, SID_OWNER = {}, SLEEPER_TO_PID = new Map();
     let activeLeague = { id: '', name: '', sc: {} };
-    const st = { tab: 'stats', pm: null };
+    const st = { tab: /[?&]view=weather(&|$)/.test(location.search || '') ? 'weather' : 'stats', pm: null };
     const JAN = { j10: false, j17: false };   // the dynasty site's staged January changes: off there too unless ?jan=1
     let SIGNALS = null;                       // rookie signals (dynasty only)
     let DEPTH = null;                         // data/depth.json (RB depth order + injuries), loaded below
@@ -170,7 +175,7 @@
         defSc: pick(DEF_KEY), kSc: pick(K_KEY), not: { K: String(m.not?.K || ''), DST: String(m.not?.DST || '') }, startSlots: Array.isArray(m.startSlots) ? m.startSlots.map(String) : [],
         playoffWeekStart: Number(m.playoffWeekStart) || 15, playoffType: Number(m.playoffType) || 0, playoffTeams: Number(m.playoffTeams) || 6, noPlayoffs: !!m.noPlayoffs };
       T = {}; owners = []; ME = '';
-      m.teams.forEach(t => { const k = String(t.id); T[k] = { n: String(t.n || '') }; owners.push(k); if (t.me) ME = k; });
+      m.teams.forEach(t => { const k = String(t.id); T[k] = { n: String(t.n || ''), ir: Array.isArray(t.ir) ? t.ir.map(String) : [] }; owners.push(k); if (t.me) ME = k; });
       P = []; V = []; OWN = {}; SID_OWNER = {}; SLEEPER_TO_PID = new Map();
       m.players.forEach(x => {
         const sl = String(x.sl || ''); if (!sl) return;
@@ -180,8 +185,9 @@
         if (x.owner && T[String(x.owner)]) { OWN[id] = String(x.owner); SID_OWNER[sl] = String(x.owner); }
         SLEEPER_TO_PID.set(sl, id);
       });
+      owners.forEach(k => { T[k].res = T[k].ir.map(x => SLEEPER_TO_PID.get(x)).filter(x => x != null); });   // on IR: the Weather tab leaves them out of your players
       VALUES_REV++;
-      try { renderStats(); } catch (e) { console.error(e); }
+      if (st.tab === 'weather') wxRedraw(); else try { renderStats(); } catch (e) { console.error(e); }
     }
     // the dynasty Split column (KTC vs FantasyCalc) has no second source here
     function mktSpread() { return null; }
@@ -213,7 +219,7 @@
     function renderMatchups() {} function renderBuySell() {} function renderDepthCharts() {} function renderInjuryAlert() {}
     function muRedrawX() {}
     fetch(`./data/depth.json?t=${Date.now()}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null).then(d => {
-      if (d && (d.inj || d.teams)) { DEPTH = d; try { renderStats(); } catch (e) { /* not ready */ } }
+      if (d && (d.inj || d.teams)) { DEPTH = d; if (st.tab === 'stats') try { renderStats(); } catch (e) { /* not ready */ } }
     });
     // ==== end of shim ====
 
@@ -348,7 +354,7 @@
       if (MU.names || MU.namesLoading) return;
       MU.namesLoading = true;
       fetch('./data/sleeper-names.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null)
-        .then(j => { MU.names = j && j.p ? j : { p: {} }; MU.namesLoading = false; renderMatchups(); if (UV.rook && STV.sub === 'usage' && st.tab === 'stats') renderUsage(); });
+        .then(j => { MU.names = j && j.p ? j : { p: {} }; MU.namesLoading = false; renderMatchups(); wxRedraw(); if (UV.rook && STV.sub === 'usage' && st.tab === 'stats') renderUsage(); });
     }
     // ---- from dynasty-trade-calc index.html lines 11136-12986: the Stats tab: Players, Schedule Edge, Usage Chart, Projections ----
     // STATS TAB: nflverse weekly rows (data/stats/YYYY.json), scored with the active league's own Sleeper rules
@@ -699,7 +705,8 @@
       const M = sfKModel(F, sc), LX = linesIdx(), lgK = M.lgAvg, k = F.k || [], std = k.length ? k.reduce((a, r) => a + kPoints(r, K_STD_SC), 0) / k.length : 0, s = std > 0 ? lgK / std : 1, own = {};
       Object.entries(M.byO).forEach(([t, L]) => { const u = (last4 ? L.slice().sort((a, b) => a.w - b.w).slice(-4) : L); own[t] = (u.reduce((a, g) => a + g.pts, 0) + 8 * lgK) / (u.length + 8); });
       const projOf = (tm, opp, w) => { if (own[tm] == null) return null; const ln = LX && LX.by[`${tm}|${w}`];
-        return { pj: lgK + K2_W.own * (own[tm] - lgK) + (ln ? s * (K2_W.imp * (ln.imp - LX.lgi) + K2_W.sp * (ln.imp - ln.opp) + (ln.dome ? K2_W.dome : 0) + (ln.out && w >= K2_COLD_WK ? K2_W.cold : 0) + K2_W.c0) : 0), ln }; };
+        const wx = projWx('K', tm, w, F.season);   // (Dec 23) this week's weather, as in projOf
+        return { pj: (lgK + K2_W.own * (own[tm] - lgK) + (ln ? s * (K2_W.imp * (ln.imp - LX.lgi) + K2_W.sp * (ln.imp - ln.opp) + (ln.dome ? K2_W.dome : 0) + (ln.out && w >= K2_COLD_WK ? K2_W.cold : 0) + K2_W.c0) : 0)) * (1 + wx / 100), ln, wx }; };
       return { M, own, lgK, projOf };
     }
     function sfKModel(F, sc) {
@@ -1162,7 +1169,7 @@
           ${synced ? grp(pill('data-sfmine', '1', SF.mine, isDst ? 'My D/ST' : isK ? 'My K' : 'My players') + (isTP ? pill('data-sfavail', '1', SF.avail, 'Available') : ''), 'Roster filter') : ''}
         </div>
         ${isDst ? `<div class="text-[11px] font-semibold text-[#A04628] dark:text-[#E08A6A]">${SF.dsort === 'proj' ? `Sorted by projected D/ST points, a total for Weeks ${lo}–${hi} (a bye counts 0): each game = the betting line (the opponent's implied team total, the strongest D/ST signal) plus the defense's own points a game (${formTxt}) and that opponent's effect, both pulled toward average. ${lnNote}` : 'Sorted by matchup only (how generous the opponents are), ignoring how good each defense is and the betting lines. "Projected pts" adds them in.'}</div>` : ''}
-        ${isK ? `<div class="text-[11px] font-semibold text-[#A04628] dark:text-[#E08A6A]">${SF.dsort === 'proj' ? `Sorted by projected kicker points, a total for Weeks ${lo}–${hi} (a bye counts 0): each game = the betting line (how much his team is favored by and its implied points, the main kicker signals), a small dome bonus or late-season outdoor cut, and the team's kicking points a game (${formTxt}) pulled toward average. ${lnNote}` : 'Sorted by matchup only (kicking points the opposing defenses allow), ignoring the team\'s own offense and the betting lines. "Projected pts" adds them in.'}</div>` : ''}
+        ${isK ? `<div class="text-[11px] font-semibold text-[#A04628] dark:text-[#E08A6A]">${SF.dsort === 'proj' ? `Sorted by projected kicker points, a total for Weeks ${lo}–${hi} (a bye counts 0): each game = the betting line (how much his team is favored by and its implied points, the main kicker signals), a small dome bonus or late-season outdoor cut, and the team's kicking points a game (${formTxt}) pulled toward average${PROJ.doc && PROJ.doc.wx ? '; this week\'s has the weather in it' : ''}. ${lnNote}` : 'Sorted by matchup only (kicking points the opposing defenses allow), ignoring the team\'s own offense and the betting lines. "Projected pts" adds them in.'}</div>` : ''}
         ${futW.length ? '' : `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">The ${esc(cur)} regular season is over, so this looks back at its last weeks. A new season's schedule shows here once its first week of stats is in.</div>`}
         <div class="text-[11px] ${MUTED}">${isK ? `Weeks ${lo}–${hi} · K · rows are kickers by team; ${byProj ? 'cells: opponent and projected points (~ = no line yet, estimated)' : `cells grade the defense they face: ${SF.metric === 'pae' ? 'K points above expectation that defense allows' : 'K points that defense allows per game'}, ${formTxt}; opponent, rank (1 toughest · ${nD} easiest)`}, ${ksc.label}. Data through Week ${M.weeks}.` : isDst ? `Weeks ${lo}–${hi} · D/ST · rows are defenses to stream; cells grade the offense they face: ${SF.metric === 'pae' ? 'D/ST points above expectation that offense gives up (what each defense scored against it, minus that defense\'s average in its other games)' : 'D/ST points that offense gives up per game'}, ${formTxt} offense, ${dsc.label}. Cells: opponent, offense rank (1 toughest · ${nD} easiest), ${SF.metric === 'pae' ? 'PAE' : 'points'}. Data through Week ${M.weeks}.` : byEdge ? `Weeks ${lo}–${hi} · ${pos} · <b>Edge</b> = points a game a team's ${pos}s together should score above or below their own average, in ${statsScoringNow().league ? 'your league\'s' : 'standard PPR'} scoring, from ${byLine ? 'the points the defense allows and the betting line (implied team total against its usual). Easy and hard matchups usually differ by a point or two for the whole group' : `${E2 ? 'what each defense allows (this season and last), how the betting market rates the matchup, home or away, and playing indoors, all against the games the team has already played. In past seasons the 8 easiest next-4-week schedules beat the 8 hardest by about ' + SE2_GAP[pos].toFixed(1) + ' points a game for the whole group' : `the points each defense allows this season alone (${F.weeks < 1 || thisW <= 1 ? 'no games to go on yet' : 'last season\'s ratings or the betting lines haven\'t loaded'}). Easy and hard schedules usually differ by a point or two for the whole group`}`}, less for one starter. Cells: opponent, defense rank (1 toughest · ${nD} easiest), edge. Data through Week ${M.weeks}.${small ? ' <b>Small sample:</b> only ' + M.weeks + ' week' + (M.weeks === 1 ? '' : 's') + ' played.' : ''}${po.start && !synced ? ' Playoffs = Weeks 15–17 (sync a league for its own).' : ''}` : `Weeks ${lo}–${hi} · ${pos} · ${SF.metric === 'pae' ? `points above expectation allowed (what an offense scores at ${pos} vs that defense, minus its average in its other games)` : `raw ${pos} points allowed per game`}, ${formTxt} defense, in ${statsScoringNow().league ? 'your league\'s' : 'standard PPR'} scoring. Cells: opponent, defense rank (1 toughest · ${nD} easiest), ${SF.metric === 'pae' ? 'PAE' : 'points allowed'}. The small number by each team is its Edge: about how many points a game its ${pos}s together should score above or below their own average. Data through Week ${M.weeks}.${small ? ' <b>Small sample:</b> only ' + M.weeks + ' week' + (M.weeks === 1 ? '' : 's') + ' played.' : ''}${po.start && !synced ? ' Playoffs = Weeks 15–17 (sync a league for its own).' : ''}`}</div>`;
       let body;
@@ -1708,6 +1715,7 @@
       try { if (st.tab === 'stats' && STV.sub === 'proj') renderProj(); } catch (e) {}
       try { if (st.tab === 'stats' && STV.sub === 'stream' && (SF.pos === 'K' || SF.pos === 'DST')) renderStream(); } catch (e) {}   // (Dec 18, Gemini) D/ST's range drawer waits on proj.json too
       try { renderMatchups(); } catch (e) {}
+      wxRedraw();
       try { const el = document.getElementById('pmn'); if (st.pm && st.pm.nlTab === 'overview' && el && !el.classList.contains('hidden')) renderPmNl(); } catch (e) {}   // (Dec 17) an open card's Week N projection
     }
     const PROJ_BLEND = { QB: 0.6, RB: 0.25, WR: 0.3, TE: 0.45 };
@@ -1722,7 +1730,24 @@
       return t;
     }
     const PROJ_QB6 = { pass_yd: 0.04, pass_td: 6, pass_int: -4, rush_yd: 0.1, rush_td: 6, fum_lost: -2 };
-    // one player's projection in the league's scoring: { v, sl, ours, pos, team, opp, inj } or null
+    // (Dec 23 2026, owner: "If it effects our projections, i want it implemented immediately") Weather in Proj: what the forecast at the last projections run does to a position in that
+    // team's game, in percent (scripts/proj/wx.py, proj.json "wx"; tested in scripts/backtests/weather_proj; NUMBERS N205, N206). Every scoring format moves by the same percent.
+    // 0 indoors, for D/ST, in good weather, and until a run is within 36 hours of kickoff.
+    const WX_PROJ_H = 36, WX_CHIP = 2;   // N206; a chip from 2% on, the Weather tab's own line for "no effect" (N202)
+    const wxCode = tm => { const t = teamKey(tm || ''); return t === 'LAR' ? 'LA' : t; };   // the file has nflverse's team codes
+    function projWx(pos, tm, w, season) {
+      const d = PROJ.doc, x = d && d.wx && d.wx.adj && (w == null || Number(w) === Number(d.week)) && (season == null || Number(season) === Number(d.season)) ? d.wx.adj[wxCode(tm)] : null;
+      return x && isFinite(x[pos]) ? Number(x[pos]) : 0;
+    }
+    const projWxGame = tm => { const G = ((PROJ.doc || {}).wx || {}).games || {}, t = wxCode(tm), k = Object.keys(G).find(x => x.split('@').includes(t)); return k ? G[k] : null; };
+    const WX_SAY = { little: ['a little rain', '🌦️'], rain: ['rain', '🌧️'], heavy: ['heavy rain', '🌧️'], snow: ['snow', '🌨️'], deep: ['heavy snow', '❄️'], w20: ['strong wind', '💨'], w10: ['wind', '💨'], bitter: ['bitter cold', '🥶'], cold: ['freezing cold', '🥶'], hot: ['heat', '🥵'] };
+    // r: a row with v, wx, team. The chip says what the weather in his game has done to his Proj
+    function wxChip(r) {
+      if (!r || !(Math.abs(r.wx || 0) >= WX_CHIP) || !(r.v > 0)) return '';   // a man ruled out projects 0
+      const g = projWxGame(r.team) || {}, L = (g.parts || []).filter(k => WX_SAY[k]), what = L.map(k => WX_SAY[k][0]).join(', ') || 'weather', wind = g.wind != null ? `, ${g.temp}°F, wind ${g.wind} mph${g.pop != null && g.pop >= 30 ? `, ${g.pop}% chance` : ''}` : '';
+      return `<span class="text-[9px] font-bold px-1 rounded bg-sky-500/15 text-sky-800 dark:text-sky-300 shrink-0 whitespace-nowrap" data-wxchip title="In Proj already: ${esc(what)} in the forecast${esc(wind)}. Without it Proj would be ${(r.v / (1 + r.wx / 100)).toFixed(1)}">${(WX_SAY[L[0]] || ['', '🌦️'])[1]} ${wxPct(r.wx)}</span>`;
+    }
+    // one player's projection in the league's scoring: { v, sl, ours, pos, team, opp, inj, wx } or null
     function projOf(sid, sc) {
       if (!PROJ.doc || !PROJ.sl) return null;
       sid = String(sid);
@@ -1750,13 +1775,14 @@
       } else {
         v = six ? o[1] : o[0]; oSc = v;
       }
-      const inj = s && s.player && s.player.injury_status ? s.player.injury_status : '';
+      const inj = s && s.player && s.player.injury_status ? s.player.injury_status : '', team = (s && s.team) || (muNameOf(sid) || {}).tm || '', wx = projWx(pos, team);
+      v *= 1 + wx / 100;   // (Dec 23) the weather in his game
       // (Dec 20, Fable review 5) Doubtful too: the builder drops him (RULED_OUT) and the rest of the page counts him out
       // for the week (INJ_OUT_WK), so Proj no longer falls back to Sleeper's number alone
       if (/^(Out|Doubtful|IR|Sus|PUP)/i.test(inj)) v = 0;
       return { v: Math.max(0, Math.round(v * 10) / 10), sl: slv == null ? null : Math.round(slv * 10) / 10, ours: o ? o[0] : null, oursSc: oSc == null ? null : Math.max(0, Math.round(oSc * 10) / 10), pos,
         mixed: slv != null && !!PROJ.doc.m && PROJ.doc.m[sid] != null,   // his Proj is the learned mix (else the fixed blend, or one source alone)
-        team: (s && s.team) || (muNameOf(sid) || {}).tm || '', opp: (s && s.opponent) || '', inj };
+        team, opp: (s && s.opponent) || '', inj, wx };
     }
     // Stats → Projections K (Dec 2026): our kicker model (kProjector: betting line + place + team kicking pace) for each
     // team's top kicker in Sleeper's K projections; Sleeper's own number beside it. Proj = ours: graded against Sleeper's
@@ -1775,9 +1801,9 @@
         const inj = x.player && x.player.injury_status ? x.player.injury_status : '';
         const ours = o ? Math.round(o.pj * 10) / 10 : null;
         const v = /^(Out|IR|Sus|PUP)/i.test(inj) ? 0 : ours != null ? ours : slv;
-        return { sid, nm: x.player ? `${x.player.first_name} ${x.player.last_name}` : sid, pos: 'K', team: tm, opp: x.opponent || '', inj, v: Math.max(0, Math.round(v * 10) / 10), sl: Math.round(slv * 10) / 10, ours, own: SID_OWNER[sid] ?? null, src: o && o.ln ? o.ln.src : null };
+        return { sid, nm: x.player ? `${x.player.first_name} ${x.player.last_name}` : sid, pos: 'K', team: tm, opp: x.opponent || '', inj, v: Math.max(0, Math.round(v * 10) / 10), sl: Math.round(slv * 10) / 10, ours, own: SID_OWNER[sid] ?? null, src: o && o.ln ? o.ln.src : null, wx: o ? o.wx : 0 };
       }).filter(r => r.v > 0.5 || r.ours);
-      if (KP) note(`Proj = our kicker model: the betting line (how much his team is favored by and its implied points), a small dome bonus or late-season outdoor cut, and the team's kicking pace. Graded against Sleeper's own kicker projections on 2018–2025, each season by weights fit on earlier ones: the better of two kickers 56.0% vs 53.9%, better in 7 of 8 seasons; average miss 3.66 vs 3.72 points.`);
+      if (KP) note(`Proj = our kicker model: the betting line (how much his team is favored by and its implied points), a small dome bonus or late-season outdoor cut, and the team's kicking pace${PROJ.doc.wx ? `, moved by the weather in his game from ${WX_PROJ_H} hours before kickoff` : ''}. Graded against Sleeper's own kicker projections on 2018–2025, each season by weights fit on earlier ones: the better of two kickers 56.0% vs 53.9%, better in 7 of 8 seasons; average miss 3.66 vs 3.72 points.`);
       return out;
     }
     // (Dec 18; owner: "why isn't my lffl league showing dst projections?") Stats → Projections D/ST view: one row per team
@@ -1912,14 +1938,14 @@
           method += `; scaled to this league's scoring: his full-PPR range × ${f1(r.v)} / ${f1(vp)}`;
         }
         const vNow = scaled ? vp : r.v;
-        if (Math.abs(vNow - rr[3]) >= 0.5) method += `; built around ${f1(rr[3])}, and Proj has moved to ${f1(vNow)} in full PPR since (Sleeper's number changed)`;
+        if (Math.abs(vNow - rr[3]) >= 0.5) method += `; built around ${f1(rr[3])}, and Proj has moved to ${f1(vNow)} in full PPR since (Sleeper's number or the forecast changed)`;   // (redraft-trade-calc) or the forecast: week-refresh.yml brings it up to date between builds
       }
       return { q, method, scaled };
     }
     const PROJ_RNG_MINV = 0.5;   // hand-set: smallest full-PPR Proj a range is scaled from (NUMBERS N153)
     function projRangeHtml(r, sc, ksc, isKP) {
       const d = PROJ.doc || {}, f1 = x => (Math.round(x * 10) / 10).toFixed(1);
-      const badge = `<div class="flex flex-wrap gap-1.5 text-[10px] ${MUTED}"><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">Built ${esc(projStamp(d.built) || '—')}</span><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">${d.wx && d.wx.built ? `Weather ${d.wx.applied ? 'applied' : 'checked, not applied'} ${esc(projStamp(d.wx.built))}` : 'No weather adjustment'}</span></div>`;
+      const badge = `<div class="flex flex-wrap gap-1.5 text-[10px] ${MUTED}"><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">Built ${esc(projStamp(d.built) || '—')}</span><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">${!d.wx || !d.wx.built ? 'No forecast in this build' : Object.keys(d.wx.games || {}).length ? `Weather in Proj: forecast of ${esc(projStamp(d.wx.built))}` : `Weather goes into Proj ${WX_PROJ_H} hours before kickoff`}</span></div>`;
       const box = inner => `<div class="rounded-lg border border-[#e3e6eb] dark:border-[#2a3039] bg-[#f6f7f9] dark:bg-[#0f1216] p-2 space-y-1.5">${inner}${badge}</div>`;
       const msg = t => box(`<div class="text-[11px] ${MUTED}">${t}</div>`);
       const R = projRangeQ(r, sc, ksc, isKP); if (R.msg) return msg(R.msg);
@@ -1991,7 +2017,7 @@
           ${ownOpts}
           <input id="projSearch" type="search" placeholder="Find a player…" value="${esc(PROJ.q)}" class="w-36 bg-[#f6f7f9] dark:bg-[#0f1216] border border-[#d6dbe3] dark:border-[#2e3540] rounded-lg px-2.5 py-1.5" />
         </div>
-        <div class="text-[11px] ${MUTED}"><b>Week ${d.week} projections</b>, ${isDP ? `${esc(dsc.label)}. ${kNote}` : isKP ? `${esc(ksc.label)}. ${kNote}` : `${league ? `${esc(league)} scoring` : 'full PPR (sync a league for its scoring)'}. ${hasOurs ? `${d.mix ? `Proj mixes Sleeper's projection and ours (usage, recent scoring, Vegas lines, matchup, teammates out)${projCons() ? `, plus the expert consensus rankings${projRanked() ? '' : ' once this week\'s are out (usually Wednesday or Thursday)'}` : ''}, weighed by a model. Tested on 2022–2026, each season by a model fit on earlier ones, it put ${projCons() ? '57.5' : '57.3'}% of close start / sit pairs in the right order, against Sleeper's 56.5% and the old fixed mix's 57.0%.` : `Sleeper's projection moved toward ours (usage, recent scoring, Vegas lines, matchup, teammates out): ${PROJ_POS.map(p => `${p} ${Math.round(100 * ((d.blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}%`).join(', ')} ours, about level with Sleeper alone in the backtest.${d.m && Object.keys(d.m).length ? ' That is every player still to play: this run made no new mix. Players whose games have started keep the number they had.' : ''}`} Sleeper and Ours (same scoring) show where they disagree.${d.built ? ` Built ${esc(d.built.slice(0, 10))}.` : ''}` : 'Our model\'s file isn\'t posted yet, so these are Sleeper\'s alone.'}`} Proj is shaded within each position (green = top of that position's startable group, red = bottom).${isDP ? '' : ' D/ST projections are under the D/ST pill and on Schedule Edge → D/ST.'}</div>
+        <div class="text-[11px] ${MUTED}"><b>Week ${d.week} projections</b>, ${isDP ? `${esc(dsc.label)}. ${kNote}` : isKP ? `${esc(ksc.label)}. ${kNote}` : `${league ? `${esc(league)} scoring` : 'full PPR (sync a league for its scoring)'}. ${hasOurs ? `${d.mix ? `Proj mixes Sleeper's projection and ours (usage, recent scoring, Vegas lines, matchup, teammates out)${projCons() ? `, plus the expert consensus rankings${projRanked() ? '' : ' once this week\'s are out (usually Wednesday or Thursday)'}` : ''}, weighed by a model. Tested on 2022–2026, each season by a model fit on earlier ones, it put ${projCons() ? '57.5' : '57.3'}% of close start / sit pairs in the right order, against Sleeper's 56.5% and the old fixed mix's 57.0%.${d.wx ? ` The weather in his game is in it from ${WX_PROJ_H} hours before kickoff; a chip shows how much.` : ''}` : `Sleeper's projection moved toward ours (usage, recent scoring, Vegas lines, matchup, teammates out): ${PROJ_POS.map(p => `${p} ${Math.round(100 * ((d.blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}%`).join(', ')} ours, about level with Sleeper alone in the backtest.${d.m && Object.keys(d.m).length ? ' That is every player still to play: this run made no new mix. Players whose games have started keep the number they had.' : ''}`} Sleeper and Ours (same scoring) show where they disagree.${d.built ? ` Built ${esc(d.built.slice(0, 10))}.` : ''}` : 'Our model\'s file isn\'t posted yet, so these are Sleeper\'s alone.'}`} Proj is shaded within each position (green = top of that position's startable group, red = bottom).${isDP ? '' : ' D/ST projections are under the D/ST pill and on Schedule Edge → D/ST.'}</div>
         ${!isDP && !isKP && (PROJ.saved != null || !Object.keys(PROJ.sl).length) ? `<div data-proj-saved class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Sleeper's projections didn't load just now, so ${PROJ.saved != null ? `its numbers here are the ones saved ${PROJ.saved ? new Date(PROJ.saved).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'earlier'}. Injury news since then isn't in them.` : 'Proj is our own number alone, in full PPR.'}</div>` : ''}
         ${SCHED.season === Number(d.season) && !SCHED.data ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Sleeper's schedule didn't load, so players who have already played this week aren't marked.</div>` : ''}
         ${NFL_ST && (NFL_ST.season_type !== 'regular' || Number(NFL_ST.season) > Number(d.season)) ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">These are last season's Week ${esc(d.week)} projections (${esc(d.season)}). New ones start with Week 1.</div>` : ''}
@@ -2028,7 +2054,7 @@
         const o = r.own != null && T[r.own] ? T[r.own].n : '';
         return `<tr class="border-t border-[#e3e6eb] dark:border-[#2a3039]">
           <td class="px-2 py-1 tabular-nums whitespace-nowrap ${MUTED}">${projRangeBtn(r)}${no[r.sid]}</td>
-          <td class="px-2 py-1 sticky left-0 z-[1] bg-white dark:bg-[#171b21]">${(() => { const p = sid2p.get(String(r.sid)); return p ? `<button type="button" data-player="${p.id}" class="font-semibold text-left hover:underline cursor-pointer">${esc(r.nm)}</button>` : `<span class="font-semibold">${esc(r.nm)}</span>`; })()} <span class="text-[10px] ${MUTED}"><span title="${esc(r.pos)}${rk[r.sid]} by this week's projection">${esc(r.pos)}${rk[r.sid]}</span> · ${esc(r.team)}${r.opp ? `${r.away ? ' @ ' : ' vs '}${esc(r.opp)}` : ''}${projBegun(r.team)}</span>${r.inj ? ` <span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300">${esc(r.inj)}</span>` : ''}</td>
+          <td class="px-2 py-1 sticky left-0 z-[1] bg-white dark:bg-[#171b21]">${(() => { const p = sid2p.get(String(r.sid)); return p ? `<button type="button" data-player="${p.id}" class="font-semibold text-left hover:underline cursor-pointer">${esc(r.nm)}</button>` : `<span class="font-semibold">${esc(r.nm)}</span>`; })()} <span class="text-[10px] ${MUTED}"><span title="${esc(r.pos)}${rk[r.sid]} by this week's projection">${esc(r.pos)}${rk[r.sid]}</span> · ${esc(r.team)}${r.opp ? `${r.away ? ' @ ' : ' vs '}${esc(r.opp)}` : ''}${projBegun(r.team)}</span>${r.inj ? ` <span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300">${esc(r.inj)}</span>` : ''}${r.wx ? ` ${wxChip(r)}` : ''}</td>
           ${rngCell(r)}
           <td class="px-2 py-1 text-right tabular-nums font-extrabold"><span class="inline-block min-w-[2.6rem] px-1.5 py-0.5 rounded-md"${projHeat(r)}>${r.v.toFixed(1)}</span></td>
           <td class="px-2 py-1 text-right tabular-nums ${MUTED}">${r.sl == null ? '—' : r.sl.toFixed(1)}</td>
@@ -2050,7 +2076,7 @@
       const pjSort = NLp ? `<div class="pj-rows pj-sort items-center gap-2 text-[11px] font-semibold ${MUTED}"><span>Sort</span>${grp([['v', 'Proj'], ['sl', 'Sleeper'], ['oursSc', 'Ours']].map(([k, l]) => `<button type="button" data-projsort="${k}" class="px-3 min-h-[44px] cursor-pointer ${PROJ.sort === k ? 'acc text-white' : ''}">${l}${PROJ.sort === k && PROJ.dir > 0 ? ' ▴' : ''}</button>`).join(''), 'Sort')}</div>` : '';
       const pjRows = NLp ? `<div class="pj-rows divide-y divide-[#e3e6eb] dark:divide-[#2a3039] -mx-1">${rows.slice(0, PROJ.show).map((r, i) => { const o = r.own != null && T[r.own] ? T[r.own].n : '', p = sid2p.get(String(r.sid));
           return `<div class="px-1 py-2 flex items-center justify-between gap-2 min-h-[52px]"><div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5 min-w-0"><span class="w-5 shrink-0 text-[10.5px] tabular-nums ${MUTED}">${no[r.sid]}</span>${posTag(r.pos)}<span class="text-[10px] font-bold ${MUTED} shrink-0" title="${esc(r.pos)}${rk[r.sid]} by this week's projection">${esc(r.pos)}${rk[r.sid]}</span>${p ? `<button type="button" data-player="${p.id}" class="text-xs font-bold truncate hover:underline cursor-pointer text-left">${esc(r.nm)}</button>` : `<span class="text-xs font-bold truncate">${esc(r.nm)}</span>`}${r.inj ? `<span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 shrink-0">${esc(r.inj)}</span>` : ''}</div>
+            <div class="flex items-center gap-1.5 min-w-0"><span class="w-5 shrink-0 text-[10.5px] tabular-nums ${MUTED}">${no[r.sid]}</span>${posTag(r.pos)}<span class="text-[10px] font-bold ${MUTED} shrink-0" title="${esc(r.pos)}${rk[r.sid]} by this week's projection">${esc(r.pos)}${rk[r.sid]}</span>${p ? `<button type="button" data-player="${p.id}" class="text-xs font-bold truncate hover:underline cursor-pointer text-left">${esc(r.nm)}</button>` : `<span class="text-xs font-bold truncate">${esc(r.nm)}</span>`}${r.inj ? `<span class="text-[9px] font-bold px-1 rounded bg-rose-500/15 text-rose-700 dark:text-rose-300 shrink-0">${esc(r.inj)}</span>` : ''}${wxChip(r)}</div>
             <div class="pl-6 mt-0.5 text-[10.5px] ${MUTED} truncate">${esc(r.team)}${r.opp ? `${r.away ? ' @ ' : ' vs '}${esc(r.opp)}` : ''}${projBegun(r.team)}${tagsOn ? ` · ${o ? esc(o) : 'FA'}` : ''} · Slp ${r.sl == null ? '—' : r.sl.toFixed(1)} / <span${noOursTip(r)}>Ours ${oursOf(r) == null ? '—' : oursOf(r).toFixed(1)}</span></div></div>
             <span class="shrink-0 flex items-center">${projRangeBtn(r, true)}<span class="min-w-[3rem] px-2 py-1 rounded-lg text-center text-xs font-extrabold tabular-nums"${projHeat(r)}>${r.v.toFixed(1)}</span></span></div>${PROJ.open.has(String(r.sid)) ? `<div class="px-1 pb-2">${drawer(r)}</div>` : ''}`; }).join('') || `<div class="p-4 text-xs ${MUTED}">No players match.</div>`}</div>` : '';
       pane.innerHTML = head + cmpBox + pjSort + pjRows + `<div class="${NLp ? 'pj-tbl ' : ''}overflow-x-auto"><table class="w-full text-xs"><thead><tr>
@@ -2394,8 +2420,198 @@
     }
 
     // ==== (redraft-trade-calc) start-up: the hub's wireStats / renderStats, then ask the Stats tab for the league ====
-    wireStats();
-    renderStats();
+    // ---- from dynasty-trade-calc index.html lines 8835-9013 (Dec 23 version, 6c05060; "Early look" from cdb9c8a): the Weather tab. Shown by itself in this site's Weather tab (?view=weather) ----
+    // (redraft-trade-calc) changed: the colours; a forecast asked for again before kickoffs counts as a run (ran); where else the weather goes (Proj takes it in); how a chip scrolls (wxShow); no projections file
+    // ==== Weekly → Weather (Dec 23 2026, owner: "I really like this weekly weather report. Can we add something like this under our weekly tab?") ====
+    // (NUMBERS and METHODS: the dynasty repo's)
+    // This week's games with the live forecast from kickoff on, and what that kind of weather has done to fantasy points. The tab only shows: Proj takes its weather from the projections run's own
+    // forecast (projWx; scripts/proj/wx.py, by the same rule for a game's kinds), and each card says whether it's in yet.
+    //   data/venues.json          when and where each game is (scripts/proj/build_venues.py)
+    //   data/weather-effect.json  each kind of weather's own change in points, 2000-2026 (scripts/backtests/weather_report; METHODS, "Weather tab"). A game's change is the sum of its parts
+    //   api.open-meteo.com        the forecast, asked for by the visitor's own browser: one request for all the open-air stadiums still to play (free, no key; it asks for the credit line below)
+    const WX = { doc: null, fx: null, fc: null, key: '', at: 0, failed: 0, loading: false, f: 'all', open: {} };   // open: hour tables the visitor opened or closed, by home team
+    const WX_API = 'https://api.open-meteo.com/v1/forecast', WX_VARS = 'temperature_2m,precipitation_probability,precipitation,snowfall,weather_code,wind_speed_10m,wind_gusts_10m';
+    const WX_OLD = 36e5, WX_HRS = 4, WX_OVER = 4 * 36e5, WX_AHEAD = 15 * 864e5;   // asked again after an hour; four hourly columns from kickoff; a game is over four hours after it; the service looks 16 days ahead. NUMBERS N204
+    const WX_POS = ['QB', 'RB', 'WR', 'TE', 'K', 'DST'], WX_LAB = { DST: 'D/ST' };
+    // a level is the passing game's sum (QB, WR and TE). NUMBERS N202: fixed in the count's plan before its first run. Red, orange, yellow, green: the owner's order, Dec 23
+    const WX_LV = [
+      { k: 'big', min: -10, n: 'Big effect', say: 'Passing games have come in 10% or more under. Enough to change a close call.', chip: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/40', edge: 'border-rose-400/70 dark:border-rose-500/50' },
+      { k: 'some', min: -5, n: 'Some effect', say: '5–10% under. A tiebreaker between two close players.', chip: 'bg-orange-500/20 text-orange-800 dark:text-orange-300 border-orange-500/50', edge: 'border-orange-400/80 dark:border-orange-500/60' },
+      { k: 'slight', min: -2, n: 'Slight effect', say: '2–5% under. Good to know, not worth a change.', chip: 'bg-amber-400/20 text-amber-800 dark:text-amber-300 border-amber-500/40', edge: 'border-amber-400/70 dark:border-amber-500/50' },
+      { k: 'none', min: Infinity, n: 'No effect', say: 'Start your players as usual.', chip: 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/40', edge: 'border-[#e3e6eb] dark:border-[#2a3039]' }];
+    const WX_ROWS = [['heavy', 'Heavy rain', '¼ inch or more'], ['rain', 'Rain', 'less than that'], ['little', 'A little rain', 'under 0.04 inch'], ['deep', 'Heavy snow', '½ inch or more'], ['snow', 'Snow', 'less than that'],
+      ['w20', 'Wind 20+ mph', 'the average, not gusts'], ['w10', 'Wind 10–19 mph', ''], ['bitter', '20°F or colder', ''], ['cold', '21–32°F', ''], ['hot', 'Above 85°F', ''], ['indoors', 'Indoors', 'a dome or a closed roof']];
+    // the service's sky codes (WMO): the worst of the game's hours is the one shown
+    const WX_SKY = { 0: ['Clear', '☀️'], 1: ['Mostly clear', '🌤️'], 2: ['Partly cloudy', '⛅'], 3: ['Cloudy', '☁️'], 45: ['Fog', '🌫️'], 48: ['Fog', '🌫️'], 51: ['Drizzle', '🌦️'], 53: ['Drizzle', '🌦️'], 55: ['Drizzle', '🌦️'], 56: ['Freezing drizzle', '🌧️'], 57: ['Freezing drizzle', '🌧️'],
+      61: ['Light rain', '🌧️'], 63: ['Rain', '🌧️'], 65: ['Heavy rain', '🌧️'], 66: ['Freezing rain', '🌧️'], 67: ['Freezing rain', '🌧️'], 71: ['Light snow', '🌨️'], 73: ['Snow', '🌨️'], 75: ['Heavy snow', '❄️'], 77: ['Light snow', '🌨️'], 80: ['Light showers', '🌦️'], 81: ['Showers', '🌧️'], 82: ['Heavy showers', '🌧️'],
+      85: ['Snow showers', '🌨️'], 86: ['Heavy snow', '❄️'], 95: ['Storms', '⛈️'], 96: ['Storms', '⛈️'], 99: ['Storms', '⛈️'] };
+    const WX_WORSE = [0, 1, 2, 3, 45, 48, 51, 53, 80, 55, 61, 81, 63, 56, 57, 66, 67, 71, 77, 85, 73, 82, 65, 86, 75, 95, 96, 99];   // mildest to worst (the codes' own order puts light showers above heavy rain)
+    const wxIcon = (c, t, lon) => { const h = new Date(t + (lon || 0) / 15 * 36e5).getUTCHours(), dark = h < 6 || h >= 18; return dark && c <= 1 ? '🌙' : dark && c === 2 ? '☁️' : WX_SKY[c][1]; };   // by the sun at the stadium, near enough
+    // the week on the page: the first with a game still to finish. Kickoffs come from the file, so it turns over by itself after Monday night
+    function wxWeek(now) {
+      const d = WX.doc; if (!d) return null;
+      const all = d.g.map(([w, h, a, ko, id]) => { const s = d.st[id] || [], t = ko ? Date.parse(ko) : NaN; return { w, h: teamKey(h), a: teamKey(a), hn: (d.tm || {})[h] || teamKey(h), an: (d.tm || {})[a] || teamKey(a), ko: isFinite(t) ? t : null, id, place: s[0] || '', city: s[1] || '', lat: s[2], lon: s[3], roof: s[4] || '' }; });
+      // a game with no time posted is still to come unless its week, or a later one, has kicked off
+      const begun = all.reduce((m, g) => (g.ko != null && g.ko <= now ? Math.max(m, g.w) : m), 0), week = all.reduce((m, g) => ((g.ko != null ? g.ko + WX_OVER > now : g.w > begun) ? Math.min(m, g.w) : m), 99);
+      return week === 99 ? { week: null, games: [] } : { week, games: all.filter(g => g.w === week).sort((a, b) => (a.ko || 9e15) - (b.ko || 9e15) || (a.hn < b.hn ? -1 : 1)) };
+    }
+    // a game outdoors that isn't over
+    const wxOpen = (g, now) => g.roof === 'open' && g.lat != null && g.ko != null && g.ko + WX_OVER > now;
+    function wxLoad(force) {
+      if (WX.loading) return;
+      const now = Date.now(), J = u => fetch(u, { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+      if (WX.failed && now - WX.failed < 6e4 && !force) return;   // a minute's wait after a failure: each redraw would ask again at once
+      const W = wxWeek(now), out = W ? W.games.filter(g => wxOpen(g, now)) : [], ids = [...new Set(out.map(g => g.id))], key = W ? `${W.week}|${ids.join()}` : '', far = out.length > 0 && out[0].ko - now > WX_AHEAD;
+      // nothing to ask for: both files are in, and the forecast is under an hour old and covers the games still to play (or there are none, or they're too far off)
+      if (WX.doc && WX.fx && !force && (!ids.length || far || (WX.fc && now - WX.at < WX_OLD && ids.every(i => WX.fc[i]) && WX.key.startsWith(`${W.week}|`)))) return;
+      WX.loading = true;
+      Promise.all([J('./data/venues.json'), WX.fx || J('./data/weather-effect.json')]).then(async ([d, e]) => {
+        const first = !WX.doc; if (d && Array.isArray(d.g) && d.st) WX.doc = d; if (e && e.parts && Array.isArray(e.cols)) WX.fx = e;
+        if (!WX.doc) { WX.failed = Date.now(); return; }
+        const w = wxWeek(now), L = w.games.filter(g => wxOpen(g, now)), S = [...new Set(L.map(g => g.id))]; if (!S.length || L[0].ko - now > WX_AHEAD) { WX.failed = WX.fx ? 0 : Date.now(); return; }
+        if (first) wxRedraw();   // the games are up while the forecast is on its way
+        const at = i => WX.doc.st[i], day = t => new Date(t).toISOString().slice(0, 10), last = Math.min(Math.max(...L.map(g => g.ko)) + WX_OVER + 36e5, now + WX_AHEAD);
+        const j = await fetch(`${WX_API}?latitude=${S.map(i => at(i)[2]).join()}&longitude=${S.map(i => at(i)[3]).join()}&hourly=${WX_VARS}&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=GMT&start_date=${day(Math.min(...L.map(g => g.ko)))}&end_date=${day(last)}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null);
+        const a = Array.isArray(j) ? j : j ? [j] : [];   // one place comes back by itself, several as a list in the order asked
+        if (a.length !== S.length || !a.every(x => x && x.hourly && Array.isArray(x.hourly.time))) { WX.failed = Date.now(); return; }
+        WX.fc = Object.fromEntries(S.map((i, n) => [i, a[n].hourly])); WX.at = Date.now(); WX.key = `${w.week}|${S.join()}`; WX.failed = WX.fx ? 0 : Date.now();
+      }).catch(e => { console.error(e); WX.failed = Date.now(); }).then(() => { WX.loading = false; wxRedraw(); });
+    }
+    // a game's hours. Temperature and wind are the reading at the hour; rain, snow, gusts and the sky cover the hour before their stamp, so each column takes them from the next one
+    function wxHours(g) {
+      const H = WX.fc && WX.fc[g.id]; if (!H || g.ko == null) return null;
+      const at = new Map(H.time.map((t, i) => [Date.parse(`${t}Z`), i])), k0 = Math.floor(g.ko / 36e5) * 36e5, num = (k, i) => { const v = i != null && H[k] ? H[k][i] : null; return v == null || !isFinite(v) ? null : Number(v); };
+      const rows = Array.from({ length: WX_HRS }, (_, n) => { const t = k0 + n * 36e5, a = at.get(t), b = at.get(t + 36e5); return { t, temp: num('temperature_2m', a), wind: num('wind_speed_10m', a), gust: num('wind_gusts_10m', b), pop: num('precipitation_probability', b), mm: num('precipitation', b), snow: num('snowfall', b), code: num('weather_code', b) }; });
+      return rows.every(r => r.temp != null && r.wind != null) ? rows : null;
+    }
+    // the game in one line: averages for wind and temperature, the total that falls, the highest chance; then which kinds of weather that makes it (NUMBERS N203: the count's own classes, and a chance of 50% or 30% in place of an amount)
+    function wxRead(rows) {
+      const v = k => rows.map(r => r[k]).filter(x => x != null), avg = k => v(k).reduce((a, x) => a + x, 0) / v(k).length, sum = k => v(k).reduce((a, x) => a + x, 0), max = k => (v(k).length ? Math.max(...v(k)) : null);
+      const s = { temp: avg('temp'), wind: avg('wind'), gust: max('gust'), pop: max('pop'), mm: sum('mm'), snow: sum('snow') }, wet = s.mm >= 1 || s.pop >= 50, damp = s.mm >= 0.2 || s.pop >= 30;
+      s.white = s.temp <= 34 ? wet || damp : s.snow / 0.7 > s.mm / 2; s.inch = s.white ? (s.snow > 0 ? s.snow : s.mm) / 2.54 : 0;   // 34 °F or colder it falls as snow, about 1 cm for each mm of water; warmer, only when snow is most of it
+      const sky = v('code').filter(c => WX_SKY[c]); s.code = sky.length ? sky.reduce((a, c) => (WX_WORSE.indexOf(c) > WX_WORSE.indexOf(a) ? c : a)) : null;
+      s.parts = [s.white ? (s.inch >= 0.5 ? 'deep' : wet || s.snow >= 0.1 ? 'snow' : '') : s.mm >= 6 ? 'heavy' : wet ? 'rain' : damp ? 'little' : '', s.wind >= 20 ? 'w20' : s.wind >= 10 ? 'w10' : '', s.temp <= 20 ? 'bitter' : s.temp <= 32 ? 'cold' : s.temp > 85 ? 'hot' : ''].filter(Boolean);
+      return s;
+    }
+    // the sum of the parts for one position, and whether any of them is clear by itself (its 90% range leaves out 0). One that isn't is shown faded, as in the table
+    function wxChange(parts, col) {
+      const f = WX.fx, i = f ? f.cols.indexOf(col) : -1, L = f ? parts.map(k => f.parts[k]).filter(Boolean) : []; if (i < 0 || !L.length) return null;
+      return { v: L.reduce((a, x) => a + x.v[i][0], 0), ok: L.some(x => x.ok[i]) };
+    }
+    const wxLevel = parts => { const f = WX.fx; if (!f) return null; const t = parts.reduce((a, k) => a + (f.parts[k] ? f.parts[k].v[0][0] : 0), 0); return WX_LV.find(l => t <= l.min); };
+    // your players by team: rostered, not on your IR or taxi squad, with a projection this week (kickers and D/STs by name alone)
+    function wxMine(week) {
+      const by = {}; if (!owners.length || !T[ME]) return by;
+      const sc = statsScoringNow().sc, off = new Set([...(T[ME].res || []), ...(T[ME].tx || [])]), now = !!PROJ.doc && Number(PROJ.wk) === week;
+      Object.keys(SID_OWNER).forEach(sid => {
+        if (SID_OWNER[sid] !== ME) return;
+        const k = muNameOf(sid), pid0 = SLEEPER_TO_PID.get(sid), pid = pid0 != null && P[pid0] ? pid0 : null; if (!k || k.n[0] === '#' || (pid != null && off.has(pid))) return;
+        const q = now ? projOf(sid, sc) : null, pos = k.pos === 'DEF' ? 'DST' : k.pos, tm = teamKey((q && q.team) || k.tm); if (!WX_POS.includes(pos) || !tm) return;
+        const kd = pos === 'K' || pos === 'DST'; if (now && !kd && !(q && q.v > 0)) return;
+        (by[tm] = by[tm] || []).push({ sid, pid, pos, nm: pos === 'DST' ? `${tm} D/ST` : k.n, v: q && !kd ? q.v : null });
+      });
+      Object.values(by).forEach(L => L.sort((a, b) => (b.v ?? -1) - (a.v ?? -1) || WX_POS.indexOf(a.pos) - WX_POS.indexOf(b.pos) || (a.nm < b.nm ? -1 : 1)));
+      return by;
+    }
+    const wxTime = t => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), wxDay = t => new Date(t).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    const wxRnd = x => Math.sign(x) * Math.round(Math.abs(x)), wxPct = x => { const r = wxRnd(x); return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r)}%`; };   // halves away from 0, up and down alike
+    const wxInch = s => { const x = s.white ? s.inch : s.mm / 25.4; return x >= 0.1 ? x.toFixed(1) : s.white ? 'under 0.1' : x < 0.01 ? 'under 0.01' : x.toFixed(2); };
+    function wxWords(s) {
+      const L = [], has = k => s.parts.includes(k), top = s.pop != null ? ` (${Math.round(s.pop)}% at its highest)` : '', amt = (s.white ? s.inch > 0 : s.mm > 0) ? `, about ${wxInch(s)} inch${/^1\.0$/.test(wxInch(s)) ? '' : 'es'} during the game`.replace('about under', 'under').replace(/(0\.\d+) inches/, '$1 inch') : '';
+      if (has('heavy') || has('deep')) L.push(`<b>${has('deep') ? 'Heavy snow' : 'Heavy rain'}</b>${top}${amt}.`); else if (has('rain') || has('snow')) L.push(`<b>${has('snow') ? 'Snow' : 'Rain'} ${s.pop >= 50 ? 'likely' : 'in the forecast'}</b>${top}${amt}.`);
+      else if (has('little')) L.push(`<b>A chance of rain</b>${top}${amt}.`); else if (s.white) L.push(`A chance of flurries${top}.`);
+      const g = s.gust != null && s.gust >= s.wind + 8 ? `, gusts to ${Math.round(s.gust)}` : ''; if (has('w20')) L.push(`<b>Strong wind</b>: ${Math.round(s.wind)} mph on average${g}.`); else if (has('w10')) L.push(`<b>Windy</b>: ${Math.round(s.wind)} mph on average${g}.`);
+      if (has('bitter')) L.push(`<b>Bitter cold</b>: ${Math.round(s.temp)}°F on average.`); else if (has('cold')) L.push(`<b>Freezing</b>: ${Math.round(s.temp)}°F on average.`); else if (has('hot')) L.push(`<b>Hot</b>: ${Math.round(s.temp)}°F on average.`);
+      return L.join(' ') || 'Nothing in the forecast that has moved fantasy points.';
+    }
+    const wxYours = L => (L.length ? `<p class="text-xs leading-relaxed" data-wxmine><span class="font-bold text-[#A04628] dark:text-[#E08A6A]">Your players${L.some(x => x.v != null) ? ' (Proj)' : ''}:</span> ${L.map(x => `${x.pid != null ? `<button type="button" data-player="${x.pid}" class="font-semibold hover:underline cursor-pointer">${esc(x.nm)}</button>` : `<span class="font-semibold">${esc(x.nm)}</span>`}${x.v != null ? ` <span class="tabular-nums ${MUTED}">${x.v.toFixed(1)}</span>` : ''}`).join(' · ')}</p>` : '');
+    const wxIn = (g, mine) => [...(mine[g.a] || []), ...(mine[g.h] || [])].sort((a, b) => (b.v ?? -1) - (a.v ?? -1));   // yours in a game, by projection
+    function wxTint(v) { const x = wxRnd(v); return x <= -10 ? 'text-rose-700 dark:text-rose-300' : x <= -5 ? 'text-orange-700 dark:text-orange-300' : x <= -2 ? 'text-amber-800 dark:text-amber-300' : x >= 2 ? 'text-emerald-700 dark:text-emerald-300' : ''; }
+    // (Dec 24) more than 36 hours out, a level is an early look and says so. Four days before Week 16's Sunday a game read "Big effect" on a 51% chance with no rain in any hour's amount: that
+    // far out the chance and the amount come from different models. On the 2024-26 archive a 50%+ chance with no amount turned into 1 mm or more in 9 games of 17 (NOTES J45)
+    const wxEarly = (g, now) => g.ko - now > WX_PROJ_H * 36e5;
+    // what the last projections run put into Proj for this game (projWx): its percents, or why there are none
+    function wxInProj(g, s, now) {
+      const d = PROJ.doc; if (!d || !s || Number(d.week) !== g.w || Number(d.season) !== Number(WX.doc.season)) return '';
+      const at = t => `${wxDay(t).replace(/,.*/, '')} ${wxTime(t)}`, ran = Math.max(Date.parse(d.built) || 0, Date.parse((d.wx || {}).built) || 0), x = projWxGame(g.h), L = WX_POS.map(p => [p, projWx(p, g.h)]).filter(y => y[1]), say = t => `<p class="text-[11px] leading-relaxed ${MUTED}" data-wxproj>${t}</p>`;
+      const bold = t => `<b class="text-[#1c2430] dark:text-[#e6e9ee]">${t}</b>`, more = t => ` If there's another run before kickoff, it ${t}.`;
+      if (L.length) { const has = `${L.map(([p, v]) => `${WX_LAB[p] || p} ${wxPct(v)}`).join(', ')}, from the forecast of ${esc(at(Date.parse((x && x.at) || d.wx.built)))}.`; return say(s.parts.length || g.ko <= now ? `${bold('In Proj already:')} ${has} Don't take it off again.` : `${bold('Still in Proj:')} ${has} It looks fine now.${more('takes this out')}`); }
+      if (!s.parts.length || g.ko <= now) return '';   // nothing to put in, or too late to
+      if (!ran) return say('Not in Proj: this week\'s projections file didn\'t load, so Proj is Sleeper\'s number alone.');   // (redraft-trade-calc) no file, no run to name: it said "Invalid Date"
+      if (g.ko - ran > WX_PROJ_H * 36e5) return say(`${wxEarly(g, now) ? 'Forecasts this far out change a lot. ' : ''}Not in Proj yet: a forecast goes in once kickoff is ${WX_PROJ_H} hours away or less.`);
+      return say(x && !x.none ? `Not in Proj: at the last projections run (${esc(at(ran))}) the forecast here was fine.${more('picks this up')}` : `Not in Proj: the last projections run (${esc(at(ran))}) had no forecast for this game.${more('tries again')}`);
+    }
+    function wxCard(g, now, mine) {
+      const rows = wxHours(g), s = rows ? wxRead(rows) : null, lv = s ? wxLevel(s.parts) : null, on = g.ko <= now;
+      const sky = s && s.code != null ? WX_SKY[s.code] : null, icon = sky ? wxIcon(s.code, g.ko, g.lon) : '';
+      const stat = (k, v, x = '') => `<div class="min-w-0"><div class="text-[10.5px] ${MUTED}">${k}</div><div class="text-sm font-bold leading-tight ${x}">${v}</div></div>`;
+      const tr = (h, f, c = 'tabular-nums') => `<tr class="border-t border-[#eef0f3] dark:border-[#232933]"><th scope="row" class="py-1 pr-2 text-left font-medium ${MUTED}">${h}</th>${rows.map(r => `<td class="py-1 px-1 text-center ${c}">${f(r)}</td>`).join('')}</tr>`;
+      const wetRow = s && (s.white ? tr('Snow', r => (r.snow > 0 ? `${(r.snow / 2.54).toFixed(1)}″` : '–')) : rows.some(r => r.mm > 0) ? tr('Rain', r => (r.mm > 0 ? `${r.mm / 25.4 < 0.01 ? '<0.01' : (r.mm / 25.4).toFixed(2)}″` : '–')) : '');
+      const strip = s && s.parts.length && WX.fx ? `<div><div class="text-[10.5px] pb-1 ${MUTED}">Usual change in fantasy points in games like this${WX_POS.some(p => (wxChange(s.parts, p) || { ok: 1 }).ok ? false : true) ? ' (faded: too close to call)' : ''}</div><div class="grid grid-cols-6 gap-1 text-center" data-wxstrip>${WX_POS.map(p => { const x = wxChange(s.parts, p); if (!x) return ''; const say = `${WX_LAB[p] || p}: ${wxPct(x.v)}, about ${(Math.abs(x.v) * 0.15).toFixed(1)} points for a 15-point player${x.ok ? '' : '. Too close to call in past games'}`; return `<div class="rounded-md bg-[#f6f7f9] dark:bg-[#0f1216] py-1" data-wxpos="${p}" title="${say}"><div class="text-[10px] ${MUTED}">${WX_LAB[p] || p}</div><div class="text-xs tabular-nums ${x.ok ? `font-extrabold ${wxTint(x.v)}` : `font-semibold ${MUTED}`}">${wxPct(x.v)}</div></div>`; }).join('')}</div></div>` : '';
+      return `<article data-wxgame="${g.h}" class="scroll-mt-20 rounded-xl border ${lv ? lv.edge : 'border-[#e3e6eb] dark:border-[#2a3039]'} bg-white dark:bg-[#171b21] p-4 space-y-3">
+          <div class="flex items-start justify-between gap-3"><div class="min-w-0"><h3 class="text-sm sm:text-base font-extrabold leading-tight">${icon ? `<span aria-hidden="true">${icon}</span> ` : ''}${esc(g.an)} @ ${esc(g.hn)}</h3><p class="text-[11px] leading-snug mt-0.5 ${MUTED}">${wxDay(g.ko)}, ${wxTime(g.ko)}${on ? ' · <b>under way</b>' : ''}<br>${esc([g.place, g.city].filter(Boolean).join(', '))}</p></div>${lv ? `<span class="shrink-0 px-2 py-1 rounded-md border text-[10.5px] font-extrabold uppercase tracking-wide ${lv.chip}" data-wxlevel="${lv.k}">${wxEarly(g, now) ? '<span data-wxearly>Early look: </span>' : ''}${lv.n}</span>` : ''}</div>
+          ${s ? `<div class="grid grid-cols-4 gap-2">${stat('Sky', sky ? sky[0] : '–')}${stat('Temp', `${Math.round(rows[0].temp)}°F`)}${stat('Wind', `${Math.round(s.wind)} mph`)}${stat(s.white || s.temp <= 34 ? 'Snow' : 'Rain', s.pop != null ? `${Math.round(s.pop)}%` : `${wxInch(s)} in`)}</div>
+          <p class="text-xs leading-relaxed" data-wxwords>${wxWords(s)}</p>${strip}${wxInProj(g, s, now)}
+          <details class="text-[11px]" data-wxhrs="${g.h}"${(WX.open[g.h] ?? !!(lv && lv.k !== 'none')) ? ' open' : ''}><summary class="cursor-pointer font-semibold py-3 sm:py-1 ${MUTED}">Hour by hour</summary><table class="w-full mt-1"><thead><tr><th scope="col" class="py-1 pr-2 text-left font-medium ${MUTED}"><span class="sr-only">Hour</span></th>${rows.map(r => `<th scope="col" class="py-1 px-1 text-center font-bold">${new Date(r.t).toLocaleTimeString([], { hour: 'numeric' })}</th>`).join('')}</tr></thead><tbody>
+            ${tr('Temp', r => `${Math.round(r.temp)}°`)}${tr('Wind', r => `${Math.round(r.wind)}${r.gust != null ? `<span class="${MUTED}"> / ${Math.round(r.gust)}</span>` : ''}`)}${tr(s.white || s.temp <= 34 ? 'Chance of snow' : 'Chance of rain', r => (r.pop != null ? `${Math.round(r.pop)}%` : '–'))}${wetRow}${tr('Sky', r => (WX_SKY[r.code] ? `<span class="sm:hidden text-base leading-none" aria-hidden="true">${wxIcon(r.code, r.t, g.lon)}</span><span class="sr-only sm:not-sr-only">${WX_SKY[r.code][0]}</span>` : '–'), '')}</tbody></table><p class="mt-1 ${MUTED}">Wind is the hour's average / its top gust, in mph.</p></details>`
+          : `<p class="text-xs ${MUTED}" data-wxwords>${WX.loading ? 'Loading the forecast…' : g.lat == null ? 'No forecast: this stadium isn\'t on our list yet.' : g.ko - now > WX_AHEAD ? 'Too far off for a forecast.' : 'No forecast for this game right now.'}</p>`}
+          ${wxYours(wxIn(g, mine))}</article>`;
+    }
+    function renderWeather(focus) {
+      const el = document.getElementById('wxRoot'); if (!el) return;
+      const now = Date.now(); wxLoad(); if (!PROJ.doc && !PROJ.err) projLoad(); muEnsureNames();
+      const card = h => `<div class="bg-white dark:bg-[#171b21] border border-[#e3e6eb] dark:border-[#2a3039] rounded-xl p-4 space-y-3">${h}</div>`, W = wxWeek(now), again = '<button type="button" data-wx="again" class="font-bold text-[#A04628] dark:text-[#E08A6A] hover:underline cursor-pointer min-h-[44px] sm:min-h-0">Try again</button>';
+      const top = (t, sub) => `<div><h2 class="text-sm sm:text-base font-bold">🌦️ Weather${t}</h2><p class="text-xs ${MUTED}">${sub}</p></div>`;
+      if (!W) { el.innerHTML = card(top('', WX.loading ? 'Loading this week\'s games…' : `The schedule didn't load. ${again}`)); return; }
+      if (W.week == null) { el.innerHTML = card(top('', 'The regular season is over. The weather report is back with Week 1.')) + wxTable(); return; }
+      const mine = wxMine(W.week), done = W.games.filter(g => g.ko != null && g.ko + WX_OVER <= now), left = W.games.filter(g => !done.includes(g)), out = left.filter(g => g.roof === 'open' || !g.roof), inn = left.filter(g => !out.includes(g));
+      const lvOf = g => { const r = g.ko != null ? wxHours(g) : null; return r ? wxLevel(wxRead(r).parts) : null; }, has = g => wxIn(g, mine).length > 0, synced = owners.length > 0 && !!T[ME];
+      if (WX.f === 'mine' && !synced) WX.f = 'all';
+      const fresh = WX.at && WX.fc && WX.key.startsWith(`${W.week}|`);
+      const lvN = new Map(out.map(g => { const l = lvOf(g); return [g, l ? WX_LV.indexOf(l) : 9]; }));   // the biggest effect first; by kickoff within a level, and while there's no forecast
+      const roofs = WX.f === 'hit' ? [] : WX.f === 'mine' ? inn.filter(has) : inn, seen = out.filter(g => WX.f === 'all' || (WX.f === 'mine' ? has(g) : lvN.get(g) < 3 || !fresh || !WX.fx)).sort((a, b) => lvN.get(a) - lvN.get(b)), count = k => out.filter(g => (lvOf(g) || {}).k === k);
+      const seg = (v, lab, n) => `<button type="button" data-wx="f" data-v="${v}" aria-pressed="${WX.f === v}" class="px-3 min-h-[44px] sm:min-h-0 sm:py-1.5 font-semibold cursor-pointer ${WX.f === v ? 'acc text-white' : ''}">${lab}${n != null ? ` <span class="${WX.f === v ? '' : MUTED}">${n}</span>` : ''}</button>`;
+      const far = out.length > 0 && out.every(g => g.ko == null || g.ko - now > WX_AHEAD), stat = far ? `Forecasts start about two weeks before kickoff. The first game is ${out[0].ko ? wxDay(out[0].ko) : 'not timed yet'}.`
+        : WX.loading ? 'Loading the forecast…' : fresh ? `Updated ${wxTime(WX.at)}.${WX.failed ? ` A newer one didn't load. ${again}` : ' <button type="button" data-wx="again" class="font-bold text-[#A04628] dark:text-[#E08A6A] hover:underline cursor-pointer">Refresh</button>'}` : out.some(g => wxOpen(g, now)) ? `The forecast didn't load. ${again}` : out.length ? '' : `No outdoor game is ${done.length ? 'left' : 'on'} this week.`;
+      const named = WX_LV.slice(0, 3).map(l => [l, count(l.k)]).filter(x => x[1].length), brief = fresh && WX.fx ? `<div class="flex flex-wrap items-center gap-1.5 text-xs" data-wxbrief>${named.length ? named.map(([l, G]) => G.map(g => `<button type="button" data-wx="go" data-v="${g.h}" class="px-2 min-h-[36px] sm:min-h-0 sm:py-1 rounded-md border font-bold cursor-pointer ${l.chip}">${esc(g.a)} @ ${esc(g.h)} · ${l.n.split(' ')[0]}</button>`).join('')).join('') : `<span class="font-semibold">${out.some(g => !lvOf(g)) ? 'Good weather wherever there\'s a forecast.' : done.length ? 'Good weather for every game still to play.' : 'Good weather everywhere this week.'}</span>`}${named.length && count('none').length ? `<span class="${MUTED}">No effect in the other ${count('none').length} outdoors.</span>` : ''}</div>` : '';
+      const legend = `<dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px] leading-snug">${WX_LV.map(l => `<div class="flex sm:block items-start gap-2"><dt class="shrink-0 w-[92px] sm:w-auto"><span class="inline-block px-1.5 py-0.5 rounded border font-extrabold ${l.chip}">${l.n}</span></dt><dd class="sm:mt-1 ${MUTED}">${l.say}</dd></div>`).join('')}</dl>`;
+      const row = (g, tag) => `<div class="rounded-xl border border-[#e3e6eb] dark:border-[#2a3039] bg-white dark:bg-[#171b21] px-3 py-2.5 space-y-1.5" data-wxin="${g.h}"><div class="flex items-center justify-between gap-2"><div class="min-w-0"><div class="text-xs font-bold truncate">${esc(g.an)} @ ${esc(g.hn)}</div><div class="text-[11px] truncate ${MUTED}">${g.ko ? `${wxDay(g.ko)}, ${wxTime(g.ko)}` : 'Time not set'} · ${esc(g.place)}</div></div><span class="shrink-0 px-1.5 py-0.5 rounded border border-violet-500/40 bg-violet-500/10 text-violet-800 dark:text-violet-300 text-[10px] font-extrabold uppercase" data-wxtag>${tag}</span></div>${wxYours(wxIn(g, mine))}</div>`;
+      const ins = WX.fx && WX.fx.parts.indoors ? WX_POS.map(p => [p, wxChange(['indoors'], p)]).filter(x => x[1] && x[1].ok).map(([p, x]) => [p, x.v]).sort((a, b) => b[1] - a[1]).map(([p, x]) => `${p === 'K' ? 'kickers' : `${WX_LAB[p] || p}s`} ${wxPct(x)}`).join(', ') : '';
+      el.innerHTML = card(`${top(` · Week ${W.week}`, `Live forecasts from kickoff on, for every game outdoors. ${stat}`)}
+          <div class="flex flex-wrap items-center gap-2 text-xs"><div role="group" aria-label="Which games" class="inline-flex overflow-hidden rounded-lg border border-[#d6dbe3] dark:border-[#2e3540] bg-[#f6f7f9] dark:bg-[#0f1216]">${seg('all', 'All games')}${seg('hit', 'With an effect', fresh && WX.fx ? out.filter(g => lvOf(g) && lvOf(g).k !== 'none').length : null)}${synced ? seg('mine', 'My players', left.reduce((a, g) => a + wxIn(g, mine).length, 0)) : ''}</div></div>${brief}${legend}`)
+        + (seen.length ? `<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start" data-wxout>${seen.map(g => (g.ko == null ? row(g, 'Outdoors') : wxCard(g, now, mine))).join('')}</div>` : out.length ? card(`<p class="text-xs">${WX.f === 'mine' ? 'None of your players are in an outdoor game that\'s still to play.' : 'No outdoor game has weather that has moved fantasy points.'}</p>`) : '')
+        + (roofs.length ? `<section class="space-y-2" data-wxroof><h3 class="text-sm font-bold">🏟️ Indoors (${roofs.length})</h3><p class="text-xs ${MUTED}">${ins ? `Against an ordinary day outdoors: ${ins}. ` : ''}A roof that can open is counted as closed: those stayed shut in about 8 games of 10 since 2021, and they open for good weather.</p><div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 items-start">${roofs.map(g => row(g, g.roof === 'dome' ? 'Roof' : 'Roof can open')).join('')}</div></section>` : '')
+        + (done.length && WX.f === 'all' ? `<p class="text-xs ${MUTED}" data-wxdone>Already played this week: ${done.map(g => `${esc(g.a)} @ ${esc(g.h)}`).join(' · ')}.</p>` : '') + wxTable();
+      if (focus) { const f = el.querySelector(focus); if (f) f.focus({ preventScroll: true }); }
+    }
+    function wxTable() {
+      const f = WX.fx; if (!f) return '';
+      const cell = (x, p) => { const i = f.cols.indexOf(p), v = x.v[i][0]; return `<td class="py-1.5 px-0.5 sm:px-2 text-right tabular-nums ${x.ok[i] ? `font-bold ${wxTint(v)}` : MUTED}" title="90% range ${wxPct(x.v[i][1])} to ${wxPct(x.v[i][2])}">${wxPct(v)}</td>`; };
+      return `<section class="bg-white dark:bg-[#171b21] border border-[#e3e6eb] dark:border-[#2a3039] rounded-xl p-4 space-y-3" data-wxtable><div><h3 class="text-sm font-bold">What weather has done to fantasy points</h3><p class="text-xs ${MUTED}">Every regular-season game since ${esc(f.seasons[0])}: ${Number(f.games).toLocaleString('en-US')} outdoors with the weather measured during the game, ${Number(f.indoor_games).toLocaleString('en-US')} indoors. Full PPR, against an ordinary day outdoors. Faded: too close to call.</p></div>
+        <div class="overflow-x-auto"><table class="w-full text-[11px] sm:text-xs"><thead><tr class="${MUTED}"><th scope="col" class="py-1.5 pr-1 sm:pr-2 text-left font-semibold">During the game</th>${WX_POS.map(p => `<th scope="col" class="py-1.5 px-0.5 sm:px-2 text-right font-semibold">${WX_LAB[p] || p}</th>`).join('')}<th scope="col" class="py-1.5 pl-1 sm:pl-2 text-right font-semibold">Games</th></tr></thead><tbody>
+        ${WX_ROWS.filter(([k]) => f.parts[k]).map(([k, n, w]) => `<tr class="border-t border-[#eef0f3] dark:border-[#232933]"><th scope="row" class="py-1.5 pr-1 sm:pr-2 text-left font-semibold">${n}${w ? `<span class="hidden sm:inline font-normal ${MUTED}"> · ${w}</span>` : ''}</th>${WX_POS.map(p => cell(f.parts[k], p)).join('')}<td class="py-1.5 pl-1 sm:pl-2 text-right tabular-nums ${MUTED}">${f.parts[k].g.toLocaleString('en-US')}</td></tr>`).join('')}</tbody></table></div>
+        <div class="text-[11px] leading-relaxed space-y-1.5 ${MUTED}"><p><b>How to use it.</b> A game's change is its parts added up: rain and a 12 mph wind count both. 10% of a 15-point player is a point and a half, so weather settles close calls and rarely more. A running back's points hold up better than a receiver's.</p>
+        <p><b>Proj takes it in by itself,</b> and so do the lineups on My League, the Cheat Sheet and Waivers. Once kickoff is ${WX_PROJ_H} hours away or less, each projections run moves QBs, RBs, WRs, TEs and kickers by a share of these numbers, so don't take it off twice. Each game above says whether it's in yet. A share, because forecasts miss and the betting lines carry a little of it. On 2022–2026 games it had never seen, that made Proj better in 4 of 5 seasons (kickers 4 of 5). D/ST didn't gain: its projection comes from the other team's betting line, and the weather is in that.</p>
+        <p><b>How sure is it?</b> On seasons the numbers had never seen (2010–2026), games called Big came in 14% under for the passing game, Some 7%, Slight 3% and None about even. Any one game can still go either way. Forecasts more than a day out are rough: a day ahead, a call for rain came true about 6 times in 10, and for heavy rain about 3 in 10 (2024–2026).</p>
+        <p>Forecasts by <a href="https://open-meteo.com/" target="_blank" rel="noopener" class="underline">Open-Meteo.com</a>.</p></div></section>`;
+    }
+    // (redraft-trade-calc) shown in the app, the page around this one is what scrolls; the browser stops at the top of the frame
+    const wxShow = el => { if (!el) return; const p = window.parent, f = p !== window && window.frameElement; if (f) p.scrollTo({ top: p.scrollY + f.getBoundingClientRect().top + el.getBoundingClientRect().top - 12, behavior: 'smooth' }); else el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    const wxRedraw = focus => { if (st.tab === 'weather') try { renderWeather(focus); } catch (e) { console.error(e); } };
+    document.addEventListener('click', e => {
+      const b = e.target.closest('#wxRoot button[data-wx]'); if (!b) return;
+      const k = b.dataset.wx, v = b.dataset.v;
+      if (k === 'again') { wxLoad(true); wxRedraw(); }
+      else if (k === 'f') { WX.f = v; wxRedraw(`button[data-wx="f"][data-v="${v}"]`); }
+      else if (k === 'go') { if (WX.f !== 'all') { WX.f = 'all'; wxRedraw(); } wxShow(document.querySelector(`#wxRoot [data-wxgame="${v}"]`)); }
+    });
+    document.addEventListener('click', e => { const d = e.target.closest('#wxRoot summary') && e.target.closest('details[data-wxhrs]'); if (d) WX.open[d.dataset.wxhrs] = !d.open; });   // before it turns, so the other way round
+    // left open, or come back to, the tab asks again once the forecast is an hour old
+    setInterval(() => { if (!document.hidden) wxRedraw(); }, 6e5); document.addEventListener('visibilitychange', () => { if (!document.hidden) wxRedraw(); });
+
+    // (redraft-trade-calc) one page, two tabs: Stats, or with ?view=weather the Weather tab alone
+    if (st.tab === 'weather') { document.getElementById('view-stats').classList.add('hidden'); document.getElementById('view-weather').classList.remove('hidden'); document.title = 'Weather'; renderWeather(); }
+    else { wireStats(); renderStats(); }
     document.addEventListener('click', e => {
       const b = e.target.closest('[data-player]'); if (b && !b.closest('[data-statssort]')) { openPlayerModal(Number(b.dataset.player)); }
     });
@@ -2410,7 +2626,7 @@
         const m = JSON.parse(localStorage.getItem('rtc_stats_page') || 'null');
         if (m && m.type === 'rtc-stats-league') {
           rtcSetLeague(m);
-          if (m.at) document.querySelector('main').insertAdjacentHTML('afterbegin', `<p data-league-asof class="text-[11px] ${MUTED}">Your league as of ${new Date(m.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. Open the Stats tab to read it again.</p>`);
+          if (m.at) document.querySelector('main').insertAdjacentHTML('afterbegin', `<p data-league-asof class="text-[11px] ${MUTED}">Your league as of ${new Date(m.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. Open the ${st.tab === 'weather' ? 'Weather' : 'Stats'} tab to read it again.</p>`);
         }
       } catch (e) {}
     }

@@ -1,16 +1,16 @@
 // Tab router. Each tab is a module in views/; a tab that isn't built yet shows which phase builds it.
-import * as league from './views/league.js?v=b2b0df80';
-import * as calc from './views/calc.js?v=e0d63244';
-import * as chart from './views/chart.js?v=681bf7c6';
-import * as keepers from './views/keepers.js?v=a5ebc5f8';
-import * as weekly from './views/weekly.js?v=35477ed6';
-import * as stats from './views/stats.js?v=857865f7';
-import * as draft from './views/draft.js?v=2cf02bed';
-import * as preseason from './views/preseason.js?v=7f13df6f';
+import * as league from './views/league.js?v=3a69bf18';
+import * as calc from './views/calc.js?v=0ae52ad5';
+import * as chart from './views/chart.js?v=666a96fd';
+import * as keepers from './views/keepers.js?v=9e1142bf';
+import * as weekly from './views/weekly.js?v=dea40639';
+import * as stats from './views/stats.js?v=f8b9c698';
+import * as draft from './views/draft.js?v=d5ea4457';
+import * as preseason from './views/preseason.js?v=2779daae';
 import { ACC } from './views/dom.js?v=3fb192dc';
-import * as buysell from './views/buysell.js?v=f7a1df49';
-import * as waivers from './views/waivers.js?v=914bcaad';
-import * as cheatsheet from './views/cheatsheet.js?v=6d8cd9e9';
+import * as buysell from './views/buysell.js?v=a4d9e7c7';
+import * as waivers from './views/waivers.js?v=432cae10';
+import * as cheatsheet from './views/cheatsheet.js?v=f3cbfe23';
 
 const TABS = {
   league: el => league.render(el),
@@ -18,6 +18,7 @@ const TABS = {
   chart: el => chart.render(el),
   weekly: el => weekly.render(el),
   stats: el => stats.render(el),
+  weather: el => stats.renderWeather(el),
   keepers: el => keepers.render(el),
   buysell: el => buysell.render(el),
   waivers: el => waivers.render(el),
@@ -31,7 +32,7 @@ const TABS = {
 export const GROUPS = [
   { id: 'league', tabs: ['league'] },
   { id: 'trade', tabs: ['calc', 'chart', 'keepers', 'buysell'] },
-  { id: 'weekly', tabs: ['weekly', 'stats', 'waivers', 'cheatsheet'] },
+  { id: 'weekly', tabs: ['weekly', 'stats', 'weather', 'waivers', 'cheatsheet'] },
   { id: 'more', tabs: ['draft', 'preseason'] }
 ];
 const LAST = 'rtc_group_tab';
@@ -57,6 +58,9 @@ function route() {
       ? `${ACC} font-semibold`
       : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800');
   });
+  // the Weekly group's five tabs are wider than a phone (Dec 23, Weather): the open one is brought into view
+  const open = document.querySelector('#tabs [aria-current="page"]'), row = open?.closest('nav');
+  if (row) { const a = open.getBoundingClientRect(), b = row.getBoundingClientRect(); row.scrollLeft += a.left - b.left - (b.width - a.width) / 2; }
   // a fresh container per visit: a tab still loading when you switch away draws into a box that's no longer shown
   const el = document.createElement('div');
   document.getElementById('view').replaceChildren(el);
@@ -66,7 +70,7 @@ function route() {
 
 // A page left open (a phone comes back to the browser the next day) shows what it was drawn with: the advice tabs draw again when you come back
 // to them after a while (Dec 22). Not the tabs where you've built something, like a trade.
-const REDRAW_MS = 10 * 60 * 1000, REDRAWS = ['league', 'waivers', 'cheatsheet'];   // 10 minutes: as long as model.js keeps a file
+const REDRAW_MS = 10 * 60 * 1000, REDRAWS = ['league', 'weather', 'waivers', 'cheatsheet'];   // 10 minutes: as long as model.js keeps a file
 let drawnAt = 0, drawn = '';
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && REDRAWS.includes(drawn) && Date.now() - drawnAt > REDRAW_MS) route(); });
 

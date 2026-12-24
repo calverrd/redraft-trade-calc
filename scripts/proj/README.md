@@ -10,7 +10,12 @@ The page (Stats tab → Projections, League tab → Matchups) shows, since Dec 2
 
 - **Fallback:** no "m" in the file (an older build, a failed step, `PROJ_MIX_OFF=1`) and the page shows step 1, the number it showed before; QBs in 6-point leagues then use the
   6-point versions of both sides. An input the model expects and the build doesn't have (`check_inputs`) also switches the mix off for that run, and the log names it.
-- **Later in the week** (`carry_over`): teams that have played keep their p, m and r from the earlier run, so their number doesn't change after kickoff. "mix" describes this run only.
+- **The weather** (Dec 23 2026; `wx.py`; the dynasty repo's NUMBERS N203, N205, N206 and scripts/backtests/weather_proj): from 36 hours before kickoff, each kind of weather in a game's forecast moves QB, RB, WR, TE and K by a share of what
+  it has done to that position since 2000. Written as "wx": {built, games, adj: {team: percents}}; `stats.html` and `engines/vorp.js` multiply this week's points by it in any scoring. D/ST has none. A game under way keeps what the last run
+  gave it. One request to Open-Meteo a run; no answer = the last run's numbers for up to 24 hours, else none. `PROJ_WX_OFF=1` turns it off. The older WR-only rain (`weather.py`) stays off: `PROJ_WEATHER_WR=1` on top would count rain twice.
+- **Before kickoffs** (`refresh_wx.py`, this repo only; `week-refresh.yml`): the forecast in "wx" is brought up to date without a build.
+- **The Weather tab's schedule** (`build_venues.py` -> `data/venues.json`): every game's kickoff and stadium, from the same games.csv. New stadium: add its coordinates to stadiums.json.
+- **Later in the week** (`carry_over`): teams that have played keep their p, m, r and weather from the earlier run, so their number doesn't change after kickoff. "mix" describes this run only.
 - **The expert consensus** can be a third source between the two steps. It is built, tested and off (`CONSENSUS_ON`): it needs its publisher's permission, then the owner's call (N177).
 - **Tested** (scripts/backtests/stack_lab; games with an offensive snap that Sleeper projected above 0): squared error against step 1 −0.136 [−0.194, −0.076] on 2022–2025 (4 of 4
   seasons) and −0.162 [−0.321, −0.004] in 2026 Weeks 1–15; close start/sit pairs 57.3% right, against 57.0% for step 1 and 56.5% for Sleeper, 2022–2026.

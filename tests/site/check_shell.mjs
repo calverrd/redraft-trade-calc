@@ -76,7 +76,7 @@ for (const width of [1280, 390]) {
     const onGroup = () => page.evaluate(() => [...document.querySelectorAll('#bar [aria-current="true"]')].map(a => a.dataset.group).join());
     ok(await page.evaluate(() => document.querySelectorAll('#bar .bar-item').length) === 4, `${width}: bottom bar has 4 sections`);
     await page.goto(`${BASE}#stats`); await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="stats"]')?.getAttribute('aria-current') === 'page');
-    ok(await onGroup() === 'weekly' && await shown() === 'weekly,stats,waivers,cheatsheet', `${width}: on Stats: Weekly section open, header shows Weekly / Stats / Waivers / Cheat Sheet`, `${await onGroup()} / ${await shown()}`);
+    ok(await onGroup() === 'weekly' && await shown() === 'weekly,stats,weather,waivers,cheatsheet', `${width}: on Stats: Weekly section open, header shows Weekly / Stats / Weather / Waivers / Cheat Sheet`, `${await onGroup()} / ${await shown()}`);
     await page.goto(`${BASE}#chart`); await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="chart"]')?.getAttribute('aria-current') === 'page');
     ok(await onGroup() === 'trade' && await shown() === 'calc,chart,keepers,buysell', `${width}: on Trade Chart: Trades section, its four tabs`, await shown());
     await page.goto(`${BASE}#league`); await page.waitForFunction(() => document.querySelector('#tabs a[data-tab="league"]')?.getAttribute('aria-current') === 'page');

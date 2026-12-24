@@ -2,13 +2,13 @@
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=3fb192dc';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=27844ff0';
-import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=f2e78d1c';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=df132339';
+import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=5c6ed008';
 import { teamWeek } from '../engines/lineup.js?v=c75f527b';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
-import { fantasyWeeks, weekSource, firstDownNote } from '../engines/vorp.js?v=d2cebff9';
-import { notes } from './chart.js?v=681bf7c6';
+import { fantasyWeeks, weekSource, firstDownNote, weatherText } from '../engines/vorp.js?v=a622b769';
+import { notes } from './chart.js?v=666a96fd';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
@@ -94,7 +94,7 @@ export async function renderDash(el) {
     };
     // on IR (PUP, NFI, suspended), though Sleeper projects a return: he counts in full (engines/vorp.js), so say it's on you to check (Dec 23). With
     // the time: tags come once a day, so an activation can be a few hours ahead of them
-    const mark = id => { const x = injuryMark(m.statusOf(id)); return x ? [' ', x] : []; }, back = L.lineup.filter(x => x.id && !x.held && proj.players[x.id]?.injury && proj.players[x.id].weekly[w] > 0), many = back.length > 1;
+    const mark = id => { const x = injuryMark(m.statusOf(id)), wx = weatherText(proj.players[id]); return [...(x ? [' ', x] : []), ...(wx ? [small(wx)] : [])]; }, back = L.lineup.filter(x => x.id && !x.held && proj.players[x.id]?.injury && proj.players[x.id].weekly[w] > 0), many = back.length > 1;
     const small = s => h('span', { class: 'text-xs font-normal text-slate-500 dark:text-slate-400' }, ` · ${s}`);
     const bench = L.bench.map(id => ({ id, v: pts(id)?.value ?? null })).sort((a, b) => (b.v ?? -1) - (a.v ?? -1)), shown = [...L.lineup.filter(x => x.id && !x.held).map(x => x.id), ...bench.filter(b => b.v > 0).map(b => b.id)], dnp = shown.some(id => proj.players[id]?.lastWeekTag);
     const kd = proj.kdst ? ['K', 'DST'].filter(p => state.settings.starterSlots.some(s => s.count > 0 && s.eligible.includes(p))) : [];

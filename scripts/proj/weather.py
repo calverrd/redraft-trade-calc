@@ -20,7 +20,8 @@ from zoneinfo import ZoneInfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 API = "https://api.open-meteo.com/v1/forecast"
-HOURLY = ["rain", "snowfall", "wind_speed_10m", "temperature_2m", "precipitation_probability"]   # the lab's forecast set
+# the lab's forecast set, and (Dec 23) gusts: logged only, no term reads them (NOTES J37)
+HOURLY = ["rain", "snowfall", "wind_speed_10m", "temperature_2m", "precipitation_probability", "wind_gusts_10m"]
 ET = ZoneInfo("America/New_York")   # nflverse gametime is US Eastern for every game
 WINDOW = timedelta(hours=3, minutes=15)   # N131: kickoff to kickoff + 3h15m (the lab's window)
 RAIN_HEAVY_MM = 6.0                       # N132: light > 0 and < 6 mm, heavy >= 6 mm (the lab's cut, weather research)
@@ -69,11 +70,13 @@ def window_weather(hourly, ko):
     if not idx:
         return None
     col = lambda k: [hourly[k][i] for i in idx if hourly.get(k) and hourly[k][i] is not None]
+    gust = col("wind_gusts_10m")
     rain, snow, wind, temp, pop = col("rain"), col("snowfall"), col("wind_speed_10m"), col("temperature_2m"), col("precipitation_probability")
     if not rain or not temp:
         return None
     return {"rain_mm": round(sum(rain), 2), "snow_cm": round(sum(snow), 2) if snow else 0.0,
-            "wind_mph": round(sum(wind) / len(wind), 1) if wind else None, "temp_f": round(sum(temp) / len(temp), 1),
+            "wind_mph": round(sum(wind) / len(wind), 1) if wind else None,
+            "gust_mph": round(max(gust), 1) if gust else None, "temp_f": round(sum(temp) / len(temp), 1),
             "pop_max": max(pop) if pop else None, "n_hours": len(idx)}
 
 

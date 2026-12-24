@@ -3,9 +3,9 @@
 // slots, playoff start, teams, and every valued or rostered player with the Trade Chart's blended value and owner), sizes
 // the frame from its height messages, and opens the Trade Chart searched for a tapped player (as the Weekly tab does).
 import { h, warnings } from './dom.js?v=3fb192dc';
-import { playoffRounds } from '../engines/vorp.js?v=d2cebff9';
+import { playoffRounds } from '../engines/vorp.js?v=a622b769';
 import { uncounted } from '../engines/kdst.js?v=8740fb5e';
-import { getModel, myTeam } from '../model.js?v=27844ff0';
+import { getModel, myTeam } from '../model.js?v=df132339';
 
 // Sleeper's roster_positions names, which the copied page reads (Gemini, Dec 19: one entry per starter, as Sleeper lists them)
 const SLOT = { DST: 'DEF', SF: 'SUPER_FLEX', RB_WR_FLEX: 'WRRB_FLEX', WR_TE_FLEX: 'REC_FLEX' };
@@ -26,7 +26,7 @@ export function leaguePack(state, table) {
     startSlots: state.settings.starterSlots.flatMap(s => Array(Math.max(0, s.count | 0)).fill(SLOT[s.slot] || s.slot)),
     playoffWeekStart: state.settings.playoffs?.startWeek || 15, playoffTeams: state.settings.playoffs?.teams || 6, noPlayoffs: P.startWeek === 0 && P.teams === 0,
     playoffType: extra <= 0 ? 0 : extra >= rounds ? 2 : 1,   // Sleeper's numbers, which the page counts weeks by: 1 = a two-week final, 2 = two-week rounds
-    teams: state.teams.map(t => ({ id: t.teamId, n: t.name, me: t.teamId === mine })), players
+    teams: state.teams.map(t => ({ id: t.teamId, n: t.name, me: t.teamId === mine, ir: t.ir })), players
   };
 }
 
@@ -36,8 +36,12 @@ export function leaguePack(state, table) {
 export function keepForFullPage(key, msg, at) { try { if (msg) localStorage.setItem(key, JSON.stringify({ ...msg, at })); else localStorage.removeItem(key); } catch { /* the full page opens without the league */ } }
 
 let listener = null;
-export function render(el) {
-  const frame = h('iframe', { id: 'stats-frame', src: './stats.html?v=dae735c6', title: 'Stats', style: 'width:100%;min-height:900px;border:0' });
+const PAGE = './stats.html?v=037c65ca';
+export const render = el => show(el, { id: 'stats-frame', src: PAGE, title: 'Stats', text: "This season's stats in your league's scoring, the Usage Chart, Schedule Edge and weekly projections. From the dynasty calculator. " });
+/** The Weather tab: the same page showing only its weather part (Dec 23, owner: "Can that be largely directly copied over to the redraft website?"). */
+export const renderWeather = el => show(el, { id: 'weather-frame', src: PAGE + '&view=weather', title: 'Weather', text: "This week's live forecasts, what that weather has done to fantasy points, and which of your players are in it. From the dynasty calculator. " });
+function show(el, { id, src, title, text }) {
+  const frame = h('iframe', { id, src, title, style: 'width:100%;min-height:900px;border:0' });
   if (listener) window.removeEventListener('message', listener);
   listener = async e => {
     if (e.origin !== location.origin || !e.data || e.source !== frame.contentWindow) return;
@@ -56,8 +60,8 @@ export function render(el) {
     if (e.data.type === 'dtc-height' && e.data.height > 0) frame.style.height = `${Math.ceil(e.data.height) + 4}px`;
   };
   window.addEventListener('message', listener);
-  el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Stats'),
-    h('p', { class: 'text-sm text-slate-600 dark:text-slate-300 mb-3' }, "This season's stats in your league's scoring, the Usage Chart, Schedule Edge and weekly projections. From the dynasty calculator. ",
-      h('a', { href: './stats.html?v=dae735c6', class: 'underline', target: '_blank', rel: 'noopener' }, 'Open full page')),
+  el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, title),
+    h('p', { class: 'text-sm text-slate-600 dark:text-slate-300 mb-3' }, text,
+      h('a', { href: src, class: 'underline', target: '_blank', rel: 'noopener' }, 'Open full page')),
     frame);
 }

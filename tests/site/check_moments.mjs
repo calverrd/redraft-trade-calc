@@ -16,6 +16,8 @@
 //               for this week counts 0, for last week he's marked DNP
 //   Stats       Projections marks players who have played, an old file says so, a finished schedule says so
 //   Weekly      the report recaps the last finished week
+//   Weather     the week with a game still to finish, each game once, a level on every outdoor game; the weather in proj.json is in every page's numbers
+//               (League, Cheat Sheet, Waivers), once, for the right team and position
 //   all         old or missing data is said on the page, never shown as today's
 // DUMP the text and read it too: this only catches what it asks.
 // Usage: node tests/site/check_moments.mjs [root]   (root: the copy of the site to check; default this one)
@@ -23,7 +25,7 @@
 //   DUMP=<folder> (each tab's text; SHOTS=1: a picture too)  OUT=<json of results>
 import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
 import { chromium } from 'playwright';
-import { buildSeason, kickoffs, cronTimes, cronLines, LEAGUE_ID, ESPN_ID, HALF, PPR, KD_STD, KD_ODD, etDate } from './moments.mjs';
+import { buildSeason, kickoffs, cronTimes, cronLines, forecast, LEAGUE_ID, ESPN_ID, HALF, PPR, KD_STD, KD_ODD, etDate } from './moments.mjs';
 const FIX = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..'), ROOT = path.resolve(process.argv[2] || FIX);
 const { ONLY = '', V, DUMP, SHOTS, OUT } = process.env, only = ONLY.split(',').filter(Boolean);
 const HANG = 9e4;   // a moment's 18 tabs take 6 to 20 seconds; a page still busy after 90 is stuck
@@ -85,7 +87,9 @@ const FAILS = {
   ...Object.fromEntries(OPT.map(f => [`empty-${f}`, { at: atOf(f), hollow: re(new RegExp(`${F}${f}\\.json`)), file: f, ...LIVE(f) }])),
   ...Object.fromEntries(['projections_ros', 'sleeper_week', 'proj', 'kdst', 'depth', 'values_redraft', 'usage', 'lines'].map(f => [`old-${f}`, { at: atOf(f), M: { stale: { [`${F}${f}.json`]: 7 } }, file: f, ...LIVE(f) }])),
   'old-everything': { at: AT, M: { staleAll: 7 }, file: 'all' }, 'old-everything-wk17': { at: 'wk17-sun-mid', M: { staleAll: 7 }, file: 'all' },
-  'no-ros-wk17': { at: 'wk17-sun-mid', down: re(/data\/projections_ros\.json/), file: 'projections_ros' }
+  'no-ros-wk17': { at: 'wk17-sun-mid', down: re(/data\/projections_ros\.json/), file: 'projections_ros' },
+  // the Weather tab (Dec 23): the forecast service, the schedule with its stadiums, the table of what weather has done
+  'forecast-down': { at: AT, down: re(/open-meteo/) }, 'no-venues': { at: AT, down: re(/data\/venues\.json/) }, 'no-weather-effect': { at: AT, down: re(/data\/weather-effect\.json/) }
 };
 const PHONE = ['wk16-sun-mid', 'wk16-mon-noon', 'wk17-tue', 'wk1-sun-mid', 'kicker-dst', 'superflex', 'ruled-out', 'ir-return', 'no-projections_ros', 'old-everything', 'nfl-playoffs', 'lineups-unread', 'divisions-wk14-tue', 'kicker-dst-odd'];
 
@@ -116,6 +120,7 @@ async function open(M, { width = 1280, down, hollow, short = false, first, strip
     if (D.hollow(url)) return js(route, {});
     if (own) { const f = u.pathname.slice(1); if (!/^data\//.test(f)) return route.continue(); const o = s.file(f, D.t); return o === undefined ? route.continue() : o === null ? route.fulfill({ status: 404, body: '' }) : js(route, o); }
     if (u.hostname === 'api.sleeper.com') return js(route, D.short ? s.projections(url, D.t).slice(0, 15) : s.projections(url, D.t));
+    if (u.hostname === 'api.open-meteo.com') return js(route, forecast(url));
     if (u.hostname === 'api.sleeper.app') {
       // Sleeper's servers hand out saved copies: the schedule up to 20 minutes old, scores up to 6 (their cache-control, Dec 22), unless the address is new to them (?t=)
       const saved = !u.searchParams.has('t'); if (/^\/schedule\//.test(u.pathname)) return js(route, s.schedule(+u.pathname.split('/').pop(), D.t - (saved ? 20 : 0) * MIN));
@@ -141,9 +146,9 @@ async function open(M, { width = 1280, down, hollow, short = false, first, strip
 }
 
 // ---------- reading a tab ----------
-const TABS = [['league', 'weekly'], ['league', 'ros'], ['calc'], ['chart'], ['weekly'], ['stats', 'players'], ['stats', 'stream'], ['stats', 'usage'], ['stats', 'proj'], ['stats', 'proj', 'K'], ['stats', 'proj', 'DST'],
+const TABS = [['league', 'weekly'], ['league', 'ros'], ['calc'], ['chart'], ['weekly'], ['stats', 'players'], ['stats', 'stream'], ['stats', 'usage'], ['stats', 'proj'], ['stats', 'proj', 'K'], ['stats', 'proj', 'DST'], ['weather'],
   ['keepers'], ['buysell'], ['waivers'], ['cheatsheet', 'ros'], ['cheatsheet', 'week'], ['draft'], ['preseason']];
-const frameOf = (page, tab) => page.frames().find(f => f.url().includes({ stats: 'stats.html', weekly: 'report.html' }[tab] || '#none'));
+const frameOf = (page, tab) => page.frames().find(f => f.url().includes({ stats: 'stats.html', weekly: 'report.html', weather: 'view=weather' }[tab] || '#none'));
 const text = async (page, tab) => { const o = [await page.evaluate(() => document.querySelector('#view')?.innerText || '')]; const fr = frameOf(page, tab); if (fr) { try { o.push(await fr.evaluate(() => document.body.innerText)); } catch { /* reloading */ } } return o.join('\n'); };
 const BUSY = /Loading|Syncing…/;
 async function settle(page, tab) { let last = '', same = 0; for (let i = 0; i < 45; i++) { const x = await text(page, tab); if (x === last && !BUSY.test(x) && x.length > 60) { if (++same >= 2) return x; } else same = 0; last = x; await sleep(110); } return last; }
@@ -201,12 +206,13 @@ function marked(at, { S, D }, rows, W) {
 function oracle({ S, D, M, KD = {} }, id, w) {
   const sc = M.espn ? { ...S.LG.scoring, fum: 0, fum_lost: -2 } : S.LG.scoring, kd = S.file('data/kdst.json', D.t), pos = S.posOf(id), num = x => (Number.isFinite(x) ? x : null);
   if ((pos === 'K' || pos === 'DST') && kdOdd(S)) return num(KD[`${w}|${id}`]);
-  if (pos === 'DST') return num(kd?.teams?.[id]?.dst?.[w]); if (pos === 'K') { const t = Object.values(kd?.teams || {}).find(x => String(x.kicker) === id); return t ? num(t.k?.[w]) : null; }
-  const live = w === rightWeek(S, D.t) && feedUp(D), sw = live ? S.linesNow(w, D.t) : S.file('data/sleeper_week.json', D.t)?.weeks?.[w], pj = S.file('data/proj.json', D.t); const mix = pj?.week === w ? pj.m?.[id] : pj?.week === w - 1 ? 0 : null; if (!sw?.p?.[id] || mix == null) return null;   // the week after the model's: Sleeper alone
+  const pj = S.file('data/proj.json', D.t), wet = (tm, p) => 1 + (pj?.season === S.season && pj.week === w ? pj.wx?.adj?.[{ LAR: 'LA' }[tm] || tm]?.[p] || 0 : 0) / 100;   // the forecast in the projections file, for his team's game that week
+  if (pos === 'DST') return num(kd?.teams?.[id]?.dst?.[w]); if (pos === 'K') { const e = Object.entries(kd?.teams || {}).find(([, x]) => String(x.kicker) === id); return e && num(e[1].k?.[w]) != null ? e[1].k[w] * wet(e[0], 'K') : null; }
+  const live = w === rightWeek(S, D.t) && feedUp(D), sw = live ? S.linesNow(w, D.t) : S.file('data/sleeper_week.json', D.t)?.weeks?.[w]; const mix = pj?.week === w ? pj.m?.[id] : pj?.week === w - 1 ? 0 : null; if (!sw?.p?.[id] || mix == null) return null;   // the week after the model's: Sleeper alone
   if (/^(Out|Doubt)/i.test(tagIn(S, D, id))) return null;   // on IR with a line from Sleeper: his projection decides (accuracy.md), so it's checked like anyone's
   const at = m => sw.cols.reduce((a, c, i) => a + (m[c] || 0) * sw.p[id][i], 0), ppr = at(PPR); if (ppr < 1) return null;
   const k = pos === 'QB' && sc.pass_td >= 5 ? Math.max(0.8, Math.min(1.6, at(QB6) / ppr)) : 1;
-  return Math.max(0, at(sc) + k * mix);
+  return Math.max(0, at(sc) + k * mix) * wet(S.tmOf(id), S.file('data/projections_ros.json', D.t)?.players?.[id]?.pos || pos);   // a back Sleeper lists as a receiver: the site has him as the projections do
 }
 /** The week the site should be on: the first one whose games weren't all final at the last morning build, or the next once under half its teams were left
  *  (docs/reports/accuracy.md, the owner's rule), never past the league's last week. null: the league's season is over. */
@@ -405,13 +411,34 @@ async function stats(at, X, sub, pos, x) {
   if (sub === 'proj') { const pj = S.file('data/proj.json', D.t), wk = +(x.match(/Week (\d+) projections/) || [])[1] || null; if (X.F) return;
     if (pos === 'DST' && kdOdd(S)) ok(`${at}: says what the D/ST scoring leaves out, and only that`, right4th(X, x), (x.match(/.{0,60}DEF scoring.{0,120}/) || [])[0]);
     if (!reg || pj.season !== S.season) ok(`${at}: old projections say so`, /last season's Week \d+ projections|season is over/i.test(x), x.slice(0, 300));
-    else { ok(`${at}: Week ${pj.week} projections`, wk === pj.week, wk); if ((pos !== 'K' || feedUp(D)) && S.games(pj.week).some(g => S.st(g, D.t) !== 'pre_game')) ok(`${at}: players who have started are marked`, / · (played|playing now)/.test(x), x.slice(300, 600)); } }
+    else { ok(`${at}: Week ${pj.week} projections`, wk === pj.week, wk); const begun = S.games(pj.week).filter(g => S.st(g, D.t) !== 'pre_game').flatMap(g => [g.home, g.away]); if (begun.length && !pos) { const R = await frameOf(X.page, 'stats').evaluate(() => { PROJ.show = 600; renderProj(); const r = [...document.querySelectorAll('#projPane table tbody tr')].map(z => z.innerText.replace(/\s+/g, ' ')); PROJ.show = 60; renderProj(); return r; }), tm = r => { const t = (r.match(/ · ([A-Z]{2,3})\b/) || [])[1]; return t === 'LA' ? 'LAR' : t; }   /* with Sleeper's projections down: no opponent beside it, and the Rams as LA */, on = R.filter(r => begun.includes(tm(r))), bad = R.filter(r => tm(r) && begun.includes(tm(r)) !== / · (played|playing now)/.test(r));
+      ok(`${at}: players who have started are marked, nobody else is (${on.length} of ${R.length})`, on.length > 0 && !bad.length, `${on.length}; ${bad.slice(0, 3).join(' | ')}`); } } }
   if (sub === 'stream' && !reg && !M.fresh) ok(`${at}: a finished schedule says so`, /regular season is over/i.test(x), x.slice(0, 300));
   if (sub === 'stream' && reg && !X.F && !M.fresh) { const fr = frameOf(X.page, 'stats'), press = async k => { await fr.evaluate(z => document.querySelector(`[data-sfpre="${z}"]`)?.click(), k); await sleep(250); }; await press('this'); const thisWk = +((await fr.evaluate(() => document.body.innerText)).match(/Weeks? (\d+)(?:–(\d+))? · /) || [])[1]; await press('playoffs');
     const w = (await fr.evaluate(() => document.body.innerText)).match(/Weeks? (\d+)(?:–(\d+))? · /); if (!S.LG.field) ok(`${at}: no "Playoffs" in a league without them`, !(await fr.evaluate(() => !!document.querySelector('[data-sfpre="playoffs"]'))));
     else { const from = Math.min(S.lastWeek, Math.max(S.regEnd + 1, thisWk)); ok(`${at}: "Playoffs" is this league's playoff weeks still to play (${from} to ${S.lastWeek})`, w && +w[1] === from && +(w[2] || w[1]) === S.lastWeek, w && w[0]); } await press('next4');
     const n4 = (await fr.evaluate(() => document.body.innerText)).match(/Weeks? (\d+)(?:–(\d+))? · /), end4 = n4 && +(n4[2] || n4[1]); ok(`${at}: "Next 4" doesn't run past this league's last week (${S.lastWeek})`, end4 != null && end4 === Math.min(thisWk + 3, Math.max(thisWk, S.lastWeek)), n4 && n4[0]); }
   if (sub === 'players') ok(`${at}: players are listed`, !/No players match|\b0 players/.test(x) && x.length > 1500, x.slice(0, 300));
+}
+/** The Weather tab: the week with a game still to finish, each game of it once (a card outdoors, a row under Indoors, or the line of games already played); after the last
+ *  one it says the season is over, until the next season's schedule is up. */
+async function weather(at, X, x) {
+  const { S, D, page, name } = X, V = S.file('data/venues.json', D.t), key = z => ({ LA: 'LAR' }[z] || z), end4 = g => Date.parse(g[3]) + 4 * 36e5, wk = Math.min(...V.g.filter(g => end4(g) > D.t).map(g => g[0])), fr = frameOf(page, 'weather');
+  if (!ok(`${at}: its page is there`, fr, page.frames().map(f => f.url()).join(' '))) return;
+  if (name.startsWith('no-venues')) return ok(`${at}: says the schedule didn't load`, /The schedule didn't load\. Try again/.test(x), x.slice(0, 200));
+  if (!isFinite(wk)) return ok(`${at}: says the season is over`, /The regular season is over/.test(x) && /What weather has done to fantasy points/.test(x), x.slice(0, 200));
+  const L = await fr.evaluate(() => ({ out: [...document.querySelectorAll('#wxRoot [data-wxgame]')].map(e => e.dataset.wxgame), roof: [...document.querySelectorAll('#wxRoot [data-wxin]')].map(e => e.dataset.wxin), done: ((document.querySelector('#wxRoot [data-wxdone]') || { textContent: '' }).textContent.match(/@ [A-Z]+/g) || []).map(z => z.slice(2)), lv: document.querySelectorAll('#wxRoot [data-wxlevel]').length, wide: document.documentElement.scrollWidth - innerWidth, stats: document.getElementById('view-stats').getClientRects().length })), W = V.g.filter(g => g[0] === wk), srt = a => JSON.stringify([...a].sort());
+  ok(`${at}: Week ${wk}, every game once, the finished ones in their line`, new RegExp(`Weather · Week ${wk}\\b`).test(x) && srt([...L.out, ...L.roof, ...L.done]) === srt(W.map(g => key(g[1]))) && srt(L.done) === srt(W.filter(g => end4(g) <= D.t).map(g => key(g[1]))), JSON.stringify(L));
+  ok(`${at}: the Stats card isn't on it, and nothing is wider than the page`, !L.stats && L.wide <= 1, JSON.stringify(L));
+  if (name.startsWith('forecast-down')) return ok(`${at}: says the forecast didn't load`, /The forecast didn't load\. Try again/.test(x) && !L.lv, x.slice(0, 200));
+  if (name.startsWith('no-weather-effect')) return ok(`${at}: the forecast without levels`, !L.lv && /Updated/.test(x), x.slice(0, 200));
+  const far = Math.min(...W.map(g => Date.parse(g[3]))) - D.t > 15 * 864e5; ok(`${at}: a level on every outdoor game within two weeks`, L.lv === (far ? 0 : L.out.length), JSON.stringify(L));
+  if (/^no-proj(-phone)?$/.test(name)) ok(`${at}: no projections file: it says so, and names no run`, /this week's projections file didn't load/.test(x.replace(/\u2019/g, "'")) && !/projections run \(/.test(x), x.slice(0, 300));
+  // what it says is in the projections is what the file has, for this week's games
+  if (S.nfl.type !== 'regular' || (X.F && !/^(forecast-down|no-ros|no-kdst)/.test(name))) return; const pj = S.file('data/proj.json', D.t); if (pj.season !== S.season || pj.week !== wk) return;
+  const T = await fr.evaluate(() => Object.fromEntries([...document.querySelectorAll('#wxRoot [data-wxgame]')].map(c => [c.dataset.wxgame, (c.querySelector('[data-wxproj]') || { textContent: '' }).textContent]))), sg = v => { const r = Math.sign(v) * Math.round(Math.abs(v)); return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r)}%`; };
+  const bad = W.filter(g => T[key(g[1])]).filter(g => { const a = pj.wx.adj[g[1]], t = T[key(g[1])]; return a ? !Object.entries(a).filter(([, v]) => v).every(([p, v]) => t.includes(`${p} ${sg(v)}`)) || !/^(In Proj already|Still in Proj)/.test(t) : /^(In Proj already|Still in Proj)/.test(t); }), miss = W.filter(g => pj.wx.adj[g[1]] && key(g[1]) in T && !T[key(g[1])]);
+  ok(`${at}: what it says is in Proj is what the file has (${Object.values(T).filter(Boolean).length} games)`, !bad.length && !miss.length, [...bad, ...miss].map(g => `${g[1]}: ${T[key(g[1])]} / ${JSON.stringify(pj.wx.adj[g[1]])}`).join('; '));
 }
 function weekly(at, { S, D }, x) { const { asof } = S.clock(S.daily(D.t)), wk = +(x.match(/Week (\d+)/) || [])[1]; if (S.nfl.type !== 'regular' || asof < 3) return; ok(`${at}: the report recaps the last finished week (${asof})`, wk === asof + 1 || wk === asof, (x.match(/.{0,60}Week \d+.{0,60}/) || [])[0]); }
 
@@ -421,7 +448,7 @@ async function read(name, X) {
   for (const T of TABS) {
     const [tab, sub, pos] = T, at = `${name} ${tab}${sub ? ` → ${sub}` : ''}${pos ? ` ${pos}` : ''}${ph}`, n0 = errs.length; D.n = {}; let x = '';
     try { x = await show(X, T); } catch (e) { ok(`${at}: opens`, false, e.message.split('\n')[0]); continue; }
-    if (tab === 'league') await (sub === 'weekly' ? league(at, X) : rosView(at, X)); if (tab === 'calc') await calc(at, X); if (tab === 'waivers') await waivers(at, X, x); if (tab === 'cheatsheet' && sub === 'week') await cheat(at, X, x); if (tab === 'stats') await stats(at, X, sub, pos, x); if (tab === 'weekly' && !X.F) weekly(at, X, x);
+    if (tab === 'league') await (sub === 'weekly' ? league(at, X) : rosView(at, X)); if (tab === 'calc') await calc(at, X); if (tab === 'waivers') await waivers(at, X, x); if (tab === 'cheatsheet' && sub === 'week') await cheat(at, X, x); if (tab === 'stats') await stats(at, X, sub, pos, x); if (tab === 'weather') await weather(at, X, x); if (tab === 'weekly' && !X.F) weekly(at, X, x);
     if (X.F) fileCase(at, X, T, x);
     else { const w = (await page.evaluate(() => [...document.querySelectorAll('#view [data-warnings] p')].map(p => p.textContent))).filter(t => !/^No projections for this season yet/.test(t) && !(X.S.LG.byeRows === false && /^Week \d+ isn't counted here: some starters' points/.test(t)));
       ok(`${at}: no warning when the data is today's`, !w.length, w.join(' | ')); }

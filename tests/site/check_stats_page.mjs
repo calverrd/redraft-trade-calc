@@ -53,7 +53,7 @@ if (compiled) pass++;
   const el = () => new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => '' : k === 'options' ? [] : el()), apply: () => el(), set: () => true });
   const doc = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, documentElement: { classList: { contains: () => false, toggle() {}, add() {} }, style: {} }, body: el() };
   const sb = { window: null, document: doc, location: { origin: 'http://x', search: '' }, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    fetch: () => new Promise(() => {}), console, setTimeout, clearTimeout, Map, Set, Date, Math, JSON, Number, String, Object, Array, Promise, RegExp, isFinite, parseInt, parseFloat, Symbol, Proxy, Error, Intl };
+    fetch: () => new Promise(() => {}), console, setTimeout, clearTimeout, setInterval: () => 0, Map, Set, Date, Math, JSON, Number, String, Object, Array, Promise, RegExp, isFinite, parseInt, parseFloat, Symbol, Proxy, Error, Intl };
   sb.window = Object.assign(sb, { innerWidth: 1280, parent: null, addEventListener() {}, postMessage() {} }); sb.window.parent = sb.window;
   let err = '';
   const ctx = vm.createContext(sb);
@@ -84,10 +84,12 @@ for (const t of ['dynasty buy / sell', 'Dynasty values went', 'Dynasty value vs 
 ok(/from dynasty-trade-calc index\.html lines 11136-12986/.test(html) && /\(redraft-trade-calc\) shim/.test(html), 'page: says where each copied block came from, and marks the shim');
 ok(/e\.origin !== location\.origin \|\| e\.source !== window\.parent/.test(html), "page: takes the league only from this site's Stats tab");
 ok(!/'[^'\n]*redraft-trade-calc[^'\n]*'/.test(visible.replace(/\/\/[^\n]*/g, '')), 'page: no "redraft-trade-calc" note inside a string a user sees (Gemini, Dec 19: the Value tooltip)');
-// build-data.yml: a failed projections build doesn't stop the betting lines (Gemini, Dec 19)
+// build-data.yml: a failed projections build doesn't stop the betting lines (Gemini, Dec 19), nor the schedule with its stadiums (Dec 23)
 { const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/build-data.yml'), 'utf8');
-  const step = wf.slice(wf.indexOf('build_proj.py /tmp/nflverse_raw') - 200, wf.indexOf('build_lines.py /tmp/nflverse_raw') + 200);
-  ok(/build_proj\.py[^\n]*\|\| err=1/.test(step) && /build_lines\.py[^\n]*\|\| err=1/.test(step) && /exit \$err/.test(step), 'workflow: projections and lines each run whatever the other did; the step still fails on either'); }
+  const step = wf.slice(wf.indexOf('build_proj.py /tmp/nflverse_raw') - 200, wf.indexOf('build_venues.py /tmp/nflverse_raw') + 120);
+  ok(/build_proj\.py[^\n]*\|\| err=1/.test(step) && /build_lines\.py[^\n]*\|\| err=1/.test(step) && /build_venues\.py[^\n]*\|\| err=1/.test(step) && /exit \$err/.test(step), 'workflow: projections, lines and the schedule each run whatever the others did; the step still fails on any');
+  // (Dec 24, Gemini's review of the Weather page) the build reads the last proj.json from where it writes the new one: teams that have played keep their numbers and the forecast they kicked off with
+  ok(/cp data\/proj\.json data\/lines\.json \/tmp\/projout\/[\s\S]*python3 scripts\/proj\/build_proj\.py \/tmp\/nflverse_raw \/tmp\/projout\/proj\.json/.test(wf), 'workflow: the projections build starts from the last proj.json'); }
 
 console.log(`\n${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('FAIL:', f);

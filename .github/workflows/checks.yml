@@ -1,4 +1,4 @@
-# Offline checks on made-up data (tests/state, tests/site). Runs on every push and by hand. About 2 minutes a run, and the season moments
+# Offline checks on made-up data (tests/state, tests/site). Runs on every push and by hand. About 3 minutes a run, and the season moments
 # beside it about 10 (two halves at once); on a private repo that comes out of the account's free monthly Actions minutes.
 name: Checks
 on:
@@ -28,6 +28,8 @@ jobs:
       - run: node tests/site/check_draft_page.mjs
       - run: node tests/site/check_audit_page.mjs
       - run: node tests/site/check_preseason_page.mjs
+      - run: node tests/site/check_weather.mjs
+        env: { LIVE: '1' }   # one real request to the forecast service; noted, not failed, if it's down
       - run: node tests/site/check_syntax.mjs .
       - run: node tests/site/check_stamps.mjs
       - run: node tests/site/check_css.mjs
@@ -37,7 +39,7 @@ jobs:
       - run: python3 tests/report/test_report_redraft.py
       - run: python3 tests/preseason/test_preseason.py
   # (Dec 22, owner: "Normal audits read the site on an ordinary day") every tab at 69 moments of a season (games on, playoff weeks, ties, odd leagues),
-  # with 51 kinds of missing or old data, and at phone width for 14 of them. About 20 minutes in all, so its own job in two halves; free on a public repo.
+  # with 54 kinds of missing or old data, and at phone width for 14 of them. About 20 minutes in all, so its own job in two halves; free on a public repo.
   moments:
     runs-on: ubuntu-latest
     timeout-minutes: 30

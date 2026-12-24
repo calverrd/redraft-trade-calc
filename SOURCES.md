@@ -43,6 +43,11 @@ Seed files copied from `calverrd/dynasty-trade-calc` at commit `e9be521` (main, 
 From the dynasty repo's branch `models-dec22`: `stats.html`'s Stats block, `scripts/build_stats.py` (merged), `scripts/proj/build_proj.py`, `build_lines.py`, `kdst_log.py`, `README.md`, `mix.py`, `mix_model.json` (new),
 `data/stats/2025.json`, and `tests/proj/test_mix.py`, `test_role_priors.py`, `test_kdst.py`, `test_dec22_fixes.py` with their fixtures. A model change there has to be made here too.
 
+## Added Dec 23, 2026 (docs/reports/weather.md)
+
+From the dynasty repo's main at 6c05060: the Weather tab and the weather in Proj in `stats.html`; `scripts/proj/wx.py`, `build_venues.py`, `build_proj.py`, `kdst_log.py`, `weather.py`, `data/weather-effect.json`, `data/venues.json` (untouched); `tests/proj/test_wx.py` (two
+tests less), `test_venues.py`, `tests/site/fixtures/venues-2026.json`, `wx_classes.json`. Forecasts: [Open-Meteo.com](https://open-meteo.com/) (free, no key, CC BY 4.0; credited on the tab).
+
 ## Notes
 
 - GitHub Pages on a free plan needs a public repo. Before going public, re-run the personal-info scan above.

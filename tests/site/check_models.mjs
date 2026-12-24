@@ -4,7 +4,8 @@
 //      dynasty site's lab), and engines/mispricing.js gives the same two numbers from the usage row scripts/build_usage.py makes; same weights in both files;
 //   2. Schedule Edge: seEdges equals the fitted model for every offense, position and week (fixtures/sched_edge_v2.json); without last season's file it's off;
 //   3. next week's points: engines/vorp.js (Cheat Sheet, lineups, Waivers, trade values) equals Proj on the Stats page, in PPR, half PPR, TE premium and a
-//      6-point league; a file with no "m" falls back to the old blend on both;
+//      6-point league; a file with no "m" falls back to the old blend on both; the weather in the file ("wx", Dec 23) moves both by the same percent, his team's
+//      and position's, that week only, kickers too and defenses not (every real player in a synced league: check_weather.mjs K);
 //   4. kickers and defenses: the page's projection equals scripts/proj/kdst_log.py's, which data/kdst.json is made with, for every team-game left;
 //   5. and engines/kdst.js's, in the league's own scoring (My League, Cheat Sheet, Waivers, trade values), in five scorings.
 // Break tests that must fail: another weight, another mix rule.
@@ -20,7 +21,7 @@ const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${e
 // stats.html's script, with files read from the repo and no screen to draw on
 const html = fs.readFileSync(path.join(ROOT, 'stats.html'), 'utf8'), js = html.slice(html.indexOf('<script>\n') + 9, html.lastIndexOf('</script>'));
 const doc = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, documentElement: { classList: { contains: () => false, toggle() {}, add() {} }, style: {} }, body: { classList: { toggle() {} } } };
-const sb = { document: doc, location: { origin: 'http://x', search: '' }, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console: { log() {}, warn() {}, error() {} }, setTimeout: () => 0, clearTimeout() {},
+const sb = { document: doc, location: { origin: 'http://x', search: '' }, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console: { log() {}, warn() {}, error() {} }, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0,
   fetch: u => { const f = path.join(ROOT, String(u).split('?')[0].replace(/^\.\//, '')); return Promise.resolve(/^https?:/.test(String(u)) || !fs.existsSync(f) ? { ok: false, status: 404, json: () => Promise.reject(new Error('404')) } : { ok: true, json: async () => JSON.parse(fs.readFileSync(f, 'utf8')) }); } };
 sb.window = Object.assign(sb, { innerWidth: 1280, addEventListener() {}, postMessage() {} }); sb.window.parent = sb.window;
 const ctx = vm.createContext(sb); vm.runInContext(js, ctx, { timeout: 10000 });
@@ -80,6 +81,16 @@ const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(
   for (const [lab, sc] of Object.entries(LG)) { const r = run(doc, sc), bad = r.filter(([, v, w]) => Math.abs(v - w) > 0.0501); ok(!bad.length && r.slice(0, 4).every(x => x[3] === 'mix') && r[4][3] === 'blend', `${lab}: the engine's next week = Proj on the Stats page (rounded to 0.1)`, JSON.stringify(r)); }
   const { m: _, mix: __, ...noMix } = doc; { const r = run(noMix, PPR); ok(r.every(([, v, w, n]) => Math.abs(v - w) <= 0.0501 && n === 'blend'), 'a file with no mix: the old blend on both', JSON.stringify(r)); }
   { const a = run(doc, PPR), b = run(noMix, PPR); ok(a.slice(0, 4).every((x, i) => Math.abs(x[2] - b[i][2]) > 0.1), 'break test: the mix and the old blend differ for each of the four'); }
+  // the weather in his game (proj.json "wx"): the same percent on both, once
+  { const wx = { built: '2026-12-24T17:13Z', games: { 'DEN@KC': { lead: 7, roof: 'open', parts: ['rain', 'w10'] } }, adj: { KC: { QB: -9.4, RB: -2.3, WR: -8.5, TE: -6.9, K: -6.3 }, DEN: { QB: -9.4, RB: -2.3, WR: -8.5, TE: -6.9, K: -6.3 } } }, a = run(doc, PPR), pc = i => wx.adj.KC[S[i][0]];
+    for (const [lab, sc] of Object.entries(LG)) { const r = run({ ...doc, wx }, sc), dry = run(doc, sc), bad = r.filter(([i, v, w], k) => Math.abs(v - w) > 0.0501 || Math.abs(w - dry[k][2] * (1 + pc(i) / 100)) > 1e-9); ok(!bad.length, `${lab}, with weather: the engine's next week = Proj on the Stats page, each moved by his position's percent`, JSON.stringify(r)); }
+    { const { m: _, mix: __, ...no } = doc, r = run({ ...no, wx }, PPR); ok(r.every(([, v, w, n]) => Math.abs(v - w) <= 0.0501 && n === 'blend'), 'with weather and no mix: the same on both', JSON.stringify(r)); }
+    { const r = run({ ...doc, wx: { ...wx, adj: { DEN: wx.adj.DEN } } }, PPR); ok(r.every((x, k) => x[1] === a[k][1] && x[2] === a[k][2]), "weather in somebody else's game moves nobody here", JSON.stringify(r)); }
+    { const last = { ...doc, week: 15, wx }, r = run(last, PPR), dry = run({ ...last, wx: undefined }, PPR); ok(r.every((x, k) => x[2] === dry[k][2]), "last week's file: its weather isn't this week's", JSON.stringify([r, dry])); }
+    { const kd = { season: 2026, weeks: [16, 17, 18], teams: { KC: { kicker: '77', k: { 16: 9, 17: 8, 18: 7 }, dst: { 16: 7, 17: 6, 18: 5 } }, LA: { kicker: '78', k: { 16: 8 }, dst: { 16: 4 } } } }, b = d => buildProjections({ ros, settings: { ...DEFAULT_SETTINGS, scoring: PPR }, news: { week: d, depth: { inj: {} } }, kdst: kd }).players, w = b({ ...doc, wx: { ...wx, adj: { ...wx.adj, LA: { K: -10, DST: -50 } } } }), d = b(doc);
+      ok(Math.abs(w[77].weekly[16] - 9 * (1 - 0.063)) < 1e-9 && w[77].weekly[17] === 8 && w.KC.weekly[16] === 7 && Math.abs(w[78].weekly[16] - 7.2) < 1e-9 && w.LAR.weekly[16] === 4 && d[77].weekly[16] === 9, 'kickers: this week alone, by their own percent, the Rams under either code; defenses not at all', JSON.stringify([w[77], w.KC, w[78], w.LAR].map(x => x && x.weekly))); }
+    { const r2 = { ...ros, players: { ...ros.players, 9: { ...ros.players[2] } } }, b = d => buildProjections({ ros: r2, settings: { ...DEFAULT_SETTINGS, scoring: PPR }, news: { week: d, depth: { inj: {} } } }).players[9], x = b({ ...doc, wx }), y = b(doc); ok(x.next === 'ros' && x.weekly[16] === y.weekly[16] && !x.wx, 'nobody projects him this week: his flat rate has no weather in it', JSON.stringify([x, y])); }
+    ok(J("[projWx('WR', 'LAR', 16, 2026), projWx('WR', 'KC', 17, 2026), projWx('WR', 'KC', 16, 2025)]").join() === '0,0,0', 'the page: no other week, no other season'); }
   ev('PROJ.doc = null; PROJ.sl = null;');
 }
 

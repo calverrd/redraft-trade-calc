@@ -17,6 +17,25 @@ export const hash = s => { let h = 2166136261; for (const c of String(s)) { h ^=
 const r2 = x => Math.round(100 * x) / 100, iso = t => new Date(t).toISOString();
 const readJson = f => JSON.parse(fs.readFileSync(f, 'utf8'));
 
+// ---------- the weather (Dec 23) ----------
+// The forecast service (api.open-meteo.com) as it answers the Weather tab: one place by itself, several as a list. A place and an hour always get the same
+// made-up weather: colder the farther from the equator, now and then wind, rain or snow. sky(lat, lon, ms) changes any part of an hour:
+// { t °F, w mph, g gust, p chance %, mm, sn cm of snow, c sky code }. From dynasty-trade-calc's moments.mjs.
+const FC = { temperature_2m: 't', wind_speed_10m: 'w', wind_gusts_10m: 'g', precipitation_probability: 'p', precipitation: 'mm', snowfall: 'sn', weather_code: 'c' }, r1 = x => Math.round(x * 10) / 10;
+const skyAt = (a, o, t) => { const d = `${a}|${o}|${Math.floor(t / DAY)}`, T = r1(100 - 1.6 * Math.abs(a) + 24 * (hash(d + 't') - 0.5)), w = r1(3 + 22 * hash(d + 'w') ** 2), wet = hash(d + 'r') > 0.6, mm = wet ? r1(3 * hash(`${d}${t}`)) : 0; return { t: T, w, g: r1(w * 1.7), p: wet ? 60 : 5, mm, sn: T <= 34 ? r1(mm * 0.9) : 0, c: wet ? (T <= 34 ? 73 : 63) : 2 }; };
+export function forecast(url, sky = () => ({})) {
+  const q = new URL(url).searchParams, la = q.get('latitude').split(',').map(Number), lo = q.get('longitude').split(',').map(Number), time = []; for (let t = Date.parse(`${q.get('start_date')}T00:00Z`); t <= Date.parse(`${q.get('end_date')}T23:00Z`); t += H) time.push(t);
+  const L = la.map((a, i) => { const v = time.map(t => ({ ...skyAt(a, lo[i], t), ...sky(a, lo[i], t) })); return { latitude: a, longitude: lo[i], hourly: { time: time.map(t => iso(t).slice(0, 16)), ...Object.fromEntries(q.get('hourly').split(',').map(k => [k, v.map(z => z[FC[k]])])) } }; }); return L.length === 1 ? L[0] : L;
+}
+/** The kinds of weather in a game's four hours, worked out again from the rule (scripts/proj/wx.py classes, wxRead in stats.html). */
+export const kindsOf = r => { const sum = k => r.reduce((a, x) => a + x[k], 0), avg = k => sum(k) / r.length, p = Math.max(...r.map(x => x.p)), mm = sum('mm'), sn = sum('sn'), t = avg('t'), w = avg('w'), L = [], some = mm >= 0.2 || p >= 30, real = mm >= 1 || p >= 50;
+  const snow = t <= 34 ? some || real : sn / 0.7 > mm / 2, deep = snow ? (sn > 0 ? sn : mm) / 2.54 : 0;
+  if (snow) { if (deep >= 0.5) L.push('deep'); else if (real || sn >= 0.1) L.push('snow'); } else if (mm >= 6) L.push('heavy'); else if (real) L.push('rain'); else if (some) L.push('little');
+  if (w >= 20) L.push('w20'); else if (w >= 10) L.push('w10'); if (t <= 20) L.push('bitter'); else if (t <= 32) L.push('cold'); else if (t > 85) L.push('hot'); return L; };
+// what goes into Proj: a share of each kind's change, by how far off kickoff the forecast is (wx.py SHARE: 12 hours or less, then up to 36)
+const FAMILY = { little: 0, rain: 0, heavy: 0, snow: 0, deep: 0, w10: 1, w20: 1, cold: 2, bitter: 2, hot: 2 }, SKILL_SHARE = [[0.839 * 0.807, 0.927, 0.555 * 0.967], [0.839 * 0.678, 0.728, 0.555 * 0.958]], K_SHARE = [[0.381 * 0.918, 0.903, 0.624 * 0.918], [0.381 * 0.797, 0.720, 0.624 * 0.851]];
+export const percentsOf = (kinds, lead, FX) => Object.fromEntries(['QB', 'RB', 'WR', 'TE', 'K'].map(p => [p, Math.round(10 * kinds.reduce((a, k) => a + FX.parts[k].v[FX.cols.indexOf(p)][0] * (p === 'K' ? K_SHARE : SKILL_SHARE)[lead <= 12 ? 0 : 1][FAMILY[k]], 0)) / 10]));
+
 // ---------- the clock ----------
 const sunday = (y, m, nth) => { const d = new Date(Date.UTC(y, m, 1)); return Date.UTC(y, m, 1 + ((7 - d.getUTCDay()) % 7) + 7 * (nth - 1)); };
 const etOffset = t => { const y = new Date(t).getUTCFullYear(); return t >= sunday(y, 2, 2) + 7 * H && t < sunday(y, 10, 1) + 6 * H ? 4 : 5; };   // hours behind UTC
@@ -69,7 +88,7 @@ export function buildSeason(ROOT, FIX, M) {
   const now = Date.parse(M.now), season = M.season || 2026, KO = kickoffs(FIX, season), LG = { teams: 10, slots: STD9, bench: 6, scoring: HALF, field: 6, pws: 15, roundType: 0, seed: 3, ...(M.league || {}) };
   if (LG.kd) { LG.slots = [...LG.slots, 'K', 'DEF']; LG.scoring = { ...LG.scoring, ...LG.kd }; }
   const D = f => readJson(path.join(FIX, 'data', f)), once = {}, base = f => (once[f] ||= D(f));
-  const ros0 = base('projections_ros.json'), names = base('sleeper-names.json').p, xwalk = base('players.json').p, kd0 = base('kdst.json'), sw0 = base('sleeper_week.json'), pj0 = base('proj.json');
+  const VEN = readJson(path.join(FIX, 'tests/site/fixtures/venues-2026.json')), FXW = base('weather-effect.json'), ros0 = base('projections_ros.json'), names = base('sleeper-names.json').p, xwalk = base('players.json').p, kd0 = base('kdst.json'), sw0 = base('sleeper_week.json'), pj0 = base('proj.json');
   const statFile = fs.readdirSync(path.join(FIX, 'data/stats')).filter(f => /^\d{4}\.json$/.test(f)).sort().reverse().find(f => base(`stats/${f}`).weeks >= 10);
   const statsAll = base(`stats/${statFile}`);
 
@@ -269,12 +288,23 @@ export function buildSeason(ROOT, FIX, M) {
     if (r.season !== season) return { ...sw0, season: season - 1, built: r.updated, weeks: { 18: sw0.weeks[swWeeks[0]] } };
     return { ...sw0, season, built: iso(at), weeks: Object.fromEntries(wks.map((w, i) => [w, lineTable(w, i, at)])) };
   }
-  function projAt(B) {
+  // the forecast in proj.json ("wx"): each game of the week has the one its last run before kickoff took, from 36 hours before it (build_proj.py in the morning, refresh_wx.py before kickoffs)
+  const ROOF = new Map(VEN.g.map(g => [`${g[0]}|${SITE[g[1]] || g[1]}`, VEN.st[g[4]]])), wxOnce = {};
+  function wxAt(w, t) {
+    if (wxOnce[`${w}|${t}`]) return wxOnce[`${w}|${t}`]; const runs = [...cronTimes(cronLines(ROOT, 'build-data.yml')[0], t - 10 * DAY, t).map(x => x + DAILY_LATE), ...cronLines(ROOT, 'week-refresh.yml').flatMap(c => cronTimes(c, t - 10 * DAY, t)).map(x => x + REFRESH_LATE)].filter(x => x <= t).sort((a, b) => a - b), out = { built: iso(runs.at(-1)).slice(0, 16) + 'Z', games: {}, adj: {} };
+    for (const g of games(w)) { const run = runs.filter(x => x < g.ko).at(-1), lead = (g.ko - run) / H, [, , la, lo, roof] = ROOF.get(`${w}|${g.home}`) || [], key = `${nf(g.away)}@${nf(g.home)}`; if (!(lead <= 36)) continue; const d = { ...(run === runs.at(-1) ? {} : { at: iso(run).slice(0, 16) + 'Z' }), lead: r1(lead), roof };
+      if (roof === 'open') { const k0 = Math.floor(g.ko / H) * H, rows = [0, 1, 2, 3].map(i => { const a = skyAt(la, lo, k0 + i * H), b = skyAt(la, lo, k0 + (i + 1) * H); return { t: a.t, w: a.w, p: b.p, mm: b.mm, sn: b.sn }; }), kinds = kindsOf(rows), pct = percentsOf(kinds, lead, FXW), avg = k => rows.reduce((a, r) => a + r[k], 0) / 4;
+        Object.assign(d, { parts: kinds, temp: Math.round(avg('t')), wind: Math.round(avg('w')), pop: Math.max(...rows.map(r => r.p)), mm: r1(4 * avg('mm')), snow: r1(4 * avg('sn')) }); if (Object.values(pct).some(x => x)) out.adj[nf(g.away)] = out.adj[nf(g.home)] = pct; }
+      out.games[key] = d; }
+    return (wxOnce[`${w}|${t}`] = out);
+  }
+  function projAt(B, t = B) {
     // February to August the job writes nothing: last season's Week 18 stays up; after Week 18's last game, the last morning's file does
+    const { wx, ...pj0 } = base('proj.json');   // the real week's weather out, this moment's in
     if (B < KO[0].ko - 8 * DAY) return { ...pj0, season: season - 1, week: 18, built: `${season}-01-10T09:52Z`, late_out: [] };
     const x = weekDone(18, B) ? Math.max(...KO.map(g => g.ko)) - 8 * H : B;
     let w = 1; while (w < 18 && weekDone(w, x)) w++; const L = games(w), on = new Set(L.flatMap(g => [g.home, g.away])), f = o => Object.fromEntries(Object.entries(o).filter(([id]) => on.has(tmOf(id))));
-    return { ...pj0, season, week: w, built: iso(x).slice(0, 16) + 'Z', teams: L.filter(g => !done(g, x)).flatMap(g => [nf(g.home), nf(g.away)]).sort(), p: f(pj0.p), m: f(pj0.m || {}), r: f(pj0.r || {}), late_out: [] };
+    return { ...pj0, season, week: w, built: iso(x).slice(0, 16) + 'Z', teams: L.filter(g => !done(g, x)).flatMap(g => [nf(g.home), nf(g.away)]).sort(), p: f(pj0.p), m: f(pj0.m || {}), r: f(pj0.r || {}), wx: wxAt(w, t), late_out: [] };
   }
   function kdstAt(B) {
     if (!clock(B).k) return { ...kd0, season: season - 1, weeks: [18], updated: `${season}-01-10T09:52Z` };   // no games yet this season: last season's stays
@@ -317,7 +347,8 @@ export function buildSeason(ROOT, FIX, M) {
     const B = daily(t), f = name.replace(/^data\//, '');
     if (f === 'projections_ros.json') return rosAt(B);
     if (f === 'sleeper_week.json') return sleeperWeekAt(t);
-    if (f === 'proj.json') return projAt(B);
+    if (f === 'proj.json') return projAt(B, t);
+    if (f === 'venues.json') { const shift = (season - 2026) * 364 * DAY, at = new Map(KO.map(g => [`${g.week}|${nf(g.home)}`, g.ko])); return B < KO[0].ko - 60 * DAY && season > 2026 ? VEN : { ...VEN, season, built: iso(B).slice(0, 16) + 'Z', g: VEN.g.map(r => [r[0], r[1], r[2], iso(at.get(`${r[0]}|${r[1]}`) ?? Date.parse(r[3]) + shift).slice(0, 16) + 'Z', r[4]]) }; }
     if (f === 'kdst.json') return kdstAt(B);
     if (f === 'depth.json') return depthAt(B);
     if (f === 'depth-chart.json') return { ...base(f), updatedAt: stampAt(B) };

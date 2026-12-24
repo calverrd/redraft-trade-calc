@@ -9,13 +9,13 @@ dynasty site's, fix what it finds, wrong numbers and wrong start / sit advice fi
 ## The check
 
 `node tests/site/check_moments.mjs` (adapted from the dynasty site's; `tests/site/moments.mjs` builds the made-up league, `tests/site/fixtures/sched-2026.json` has the real 2026 schedule with kickoff times). It opens the real pages with
-the clock set to a moment, answers for Sleeper, ESPN and every data file as of then, and reads all 18 views at 1280 px, and at 390 px for fourteen of the cases. No network. Two halves, about ten minutes each (`SHARD=1/2`, `2/2`); a job
+the clock set to a moment, answers for Sleeper, ESPN and every data file as of then, and reads all 19 views at 1280 px, and at 390 px for fourteen of the cases. No network. Two halves, about ten minutes each (`SHARD=1/2`, `2/2`); a job
 of its own in `checks.yml`.
 
 - **69 moments** (65 until Dec 23, see the second follow-up): Thursday night to Tuesday morning of a playoff week, 8 minutes after a kickoff, Weeks 1-4, a bye week, the last regular week, every playoff week, championship week to its last kickoff, a Week 18 final, January to August;
   ties, a commissioner's change, re-seeded brackets, two-week rounds and finals, byes, divisions before and after the bracket, a median game, superflex, kickers and D/ST in two scorings, an auction, ESPN; a starter ruled out, one hurt mid-game;
   players on IR whom Sleeper projects to return, on a Wednesday, a Saturday with games on and a Monday; a starter ruled out of Monday night's game (Dec 23).
-- **51 kinds of missing data:** Sleeper down in part or in full, its projections cut short, no bracket, lineups or their points never read, and each data file missing, empty or a week old. Plus a league saved days ago, the same with Sleeper down, an ESPN league last synced
+- **54 kinds of missing data:** Sleeper down in part or in full, its projections cut short, no bracket, lineups or their points never read, and each data file missing, empty or a week old; since the Weather tab (Dec 23), the forecast service, the stadiums and the table of what weather has done. Plus a league saved days ago, the same with Sleeper down, an ESPN league last synced
   on Tuesday or the week before, a page left open overnight, one failed request, half a sync.
 - **At each one:** no page errors, junk values, endless "Loading" or endless requests; the right week; nobody whose game has started is offered, moved or shown without his points; each number is the data file's in the league's scoring, kickers and defenses included;
   lineups, bids, trades and power rankings recomputed a second way; odds add up, and 100% / 0% only when settled; old or missing data is said, on every tab that uses it, and today's data gets no warning.

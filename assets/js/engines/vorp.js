@@ -143,6 +143,9 @@ export function kdstStats(state) {
 // - No "m" for him (an older file, a failed step): the blend, Sleeper(league) + share x (ours - Sleeper(same scoring as ours)), share per position
 //   from the file (average miss 4.65 PPR points on 2026 Weeks 1-12; Sleeper 4.70, ours alone 4.81). Without Sleeper's line: ours, rescaled to
 //   the league by his rest-of-season stat line. Without either: his rest-of-season rate.
+// - (Dec 23) then the weather: this week's number moves by the percent the last projections run gave his position in that game (proj.json "wx", made by
+//   scripts/proj/wx.py from the forecast, from 36 hours before kickoff; the Weather tab shows it). The same rule as Proj on the Stats page and on the dynasty
+//   site, where it was tested: on 2022-2026 game-day forecasts it hadn't seen, better in 4 of 5 seasons, kickers 4 of 5. D/ST gets none.
 // - Sleeper has him under a point (or not at all): its number stands. On Week 15, 99 such players our model gave 4.4
 //   points a game averaged 0.1.
 // - injury tags (data/depth.json): Out, IR, PUP, NFI, suspended or Doubtful = no points (Doubtful players played 1% of
@@ -178,6 +181,14 @@ export function injuryStatus(news, id, ros, team, behind = []) {
   const tag = injuryTag(news, id), t = NFLVERSE_TEAM[team] || team, stale = staleTag(tag, news?.depth?.updatedAt, ros?.lastGame?.[t]) || (WEEK_OUT.test(tag || '') && behind.includes(t));
   return { injury: stale ? null : tag, lastWeekTag: stale ? tag : null };
 }
+/** What the forecast does to a position in a team's game this week, in percent (data/proj.json "wx"): 0 indoors, for D/ST, in good weather, in any other week, and
+ *  until a projections run is within 36 hours of kickoff. */
+export function weatherPct(doc, week, pos, team) {
+  const a = doc?.wx?.adj; if (!a || Number(doc.week) !== Number(week)) return 0;
+  const x = Number(a[NFLVERSE_TEAM[team] || team]?.[pos]); return Number.isFinite(x) ? x : 0;
+}
+export const WX_SHOWN = 2;   // percent: from here a change is shown beside a player. The dynasty Weather tab's line for "no effect" (its NUMBERS N202, WX_CHIP in stats.html)
+const wxGames = doc => Object.values(doc?.wx?.adj || {}).filter(a => Object.values(a).some(x => Math.abs(x) >= WX_SHOWN)).length / 2;   // both teams of a game carry the same numbers
 /** The fantasy weeks still to project, the first one being the week the site is on: {inSeason, asof, weeks, overWeek, teamGames, fw}. */
 export function siteWeeks({ ros, settings, state = null, clock = null }) {
   const fw = fantasyWeeks(settings);
@@ -246,9 +257,11 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       pts = den > 0 ? ours * perGame / den : ours;   // no rest-of-season stat line to rescale by: as is
       next = 'week-model';
     }
+    const wx = next === 'ros' ? 0 : weatherPct(isWeek(wk, w) ? wk : null, w, p.pos, nflTeamOf(id) || p.team);   // today's team, as on the Stats page; the flat rate is no week's own number
+    pts *= 1 + wx / 100;
     const back = LONG_OUT.test(tag || '') && sW && sPpr >= SLEEPER_MIN;   // on IR, but Sleeper has him back next week
     const out = (model && (wk.late_out || []).includes(id)) || !!(tag && !stale && !back && (LONG_OUT.test(tag) || WEEK_OUT.test(tag)));
-    return out ? { pts: 0, next: 'out', out } : { pts, next, out };
+    return out ? { pts: 0, next: 'out', out, wx: 0 } : { pts, next, out, wx };
   };
   const extra = inSeason ? extraRates(news?.usage, ros.season, settings.scoring) : {};
   if (inSeason) {
@@ -261,14 +274,14 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       const avail = p.avail;
       const weekly = Object.fromEntries(weeks.map(w => [w, g.has(w) ? perGame * avail : 0]));
       const tonight = overWeek != null && g.has(overWeek) ? weekPts(id, p, line, perGame, avail, tag, staleTag(tag, news?.depth?.updatedAt, ros.lastGame?.[p.team]), overWeek) : null, over = tonight?.pts || 0;
-      let next = 'ros', from = tonight?.out && stale ? overWeek : null;   // from: the game his tag rules him out of; the ones he's expected to play fall in the weeks after it
+      let next = 'ros', wx = 0, from = tonight?.out && stale ? overWeek : null;   // from: the game his tag rules him out of; the ones he's expected to play fall in the weeks after it
       if (w0 != null && g.has(w0)) {
         const x = weekPts(id, p, line, perGame, avail, tag, stale, w0);
-        weekly[w0] = x.pts; next = x.next; if (x.out) from = w0;
+        weekly[w0] = x.pts; next = x.next; wx = x.wx; if (x.out) from = w0;
         const n = from == null ? 0 : [...g].filter(w => w >= from && w <= ROS_THROUGH).length;
         if (n > 1) for (const w of weeks.slice(1)) if (g.has(w)) weekly[w] = perGame * Math.min(1, avail * n / (n - 1));
       }
-      players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail, ppg: perGame * avail, weekly, over, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, injury, lastWeekTag };
+      players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail, ppg: perGame * avail, weekly, over, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, wx, injury, lastWeekTag };
     }
   }
   const kdstOk = kdst && kdst.teams && kdst.season === (state?.season ?? ros?.season) && inSeason;
@@ -291,8 +304,9 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       const vals = Object.values(byWeek).map(Number).filter(Number.isFinite);
       if (!id || !vals.length) return;
       const avg = vals.reduce((a, x) => a + x, 0) / vals.length;
-      const weekly = Object.fromEntries(weeks.map(w => [w, covered.has(w) ? (Number.isFinite(Number(byWeek[w])) ? Number(byWeek[w]) : 0) : avg]));
-      players[id] = { id, pos, nflTeam: team, perGame: avg, avail: 1, ppg: avg, weekly, over: Number(byWeek[overWeek]) || 0, ros: sum(Object.values(weekly)), range: null, source: 'schedule-edge' };
+      const wx = w => (pos === 'K' ? weatherPct(isWeek(wk, w) ? wk : null, w, pos, team) : 0), at = w => (Number(byWeek[w]) || 0) * (1 + wx(w) / 100);   // (Dec 23) a kicker's number has this week's weather in it too; the file doesn't
+      const weekly = Object.fromEntries(weeks.map(w => [w, covered.has(w) ? at(w) : avg]));
+      players[id] = { id, pos, nflTeam: team, perGame: avg, avail: 1, ppg: avg, weekly, wx: w0 != null && covered.has(w0) ? wx(w0) : 0, over: at(overWeek), ros: sum(Object.values(weekly)), range: null, source: 'schedule-edge' };
     };
     for (const [team0, t] of Object.entries(kdst.teams)) { const team = SITE_TEAM[team0] || team0; put(team, 'DST', team, t.dst || {}); put(t.kicker, 'K', team, t.k || {}); }
   }
@@ -301,11 +315,15 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
   // who've been started have data, so the usual "best player left over" would sit far below the waiver wire). With
   // every team projected, the usual replacement level works and no override is needed.
   const kdstReplacement = kdstOk ? {} : Object.fromEntries(Object.entries(kd.posAvg).map(([pos, a]) => [pos, a * weeks.length]));
-  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, byes: inSeason ? ros.byes || null : null, overWeek, behind, weekModel: !!weekModel, sleeperWeek: !!slWeek, inSeason: !!inSeason, kdstReplacement, kdst: !!kdstOk, kdstInLeague: kdstOk ? kdst.inLeague || { K: false, DST: false } : null, kdstUncounted: kdstOk ? kdst.uncounted || null : null, unprojected: ros ? unprojectedKeys(settings.scoring, [...ros.stats, ...Object.keys(extra)]) : [], extras: Object.keys(extra) };
+  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, byes: inSeason ? ros.byes || null : null, overWeek, behind, weekModel: !!weekModel, sleeperWeek: !!slWeek, inSeason: !!inSeason, weatherGames: weekModel ? wxGames(wk) : 0, kdstReplacement, kdst: !!kdstOk, kdstInLeague: kdstOk ? kdst.inLeague || { K: false, DST: false } : null, kdstUncounted: kdstOk ? kdst.uncounted || null : null, unprojected: ros ? unprojectedKeys(settings.scoring, [...ros.stats, ...Object.keys(extra)]) : [], extras: Object.keys(extra) };
 }
 
-/** One sentence on where next week's points come from, for the pages that show them. */
-export const weekSource = proj => proj.sleeperWeek && proj.weekModel ? `Week ${proj.nextWeek} blends Sleeper's projection with our matchup model (usage, betting line, opponent, teammates out).`
+/** "weather −12%" for a player whose number this week the forecast moves enough to show, else ''. */
+export const weatherText = p => { const x = Math.abs(p?.wx || 0); return x >= WX_SHOWN ? `weather ${p.wx < 0 ? '−' : '+'}${Math.round(x)}%` : ''; };
+
+/** One sentence on where next week's points come from, for the pages that show them; and another when the forecast moves anyone. */
+export const weekSource = proj => madeFrom(proj) + (proj.weatherGames ? ` The weather forecast is in it and moves players in ${proj.weatherGames === 1 ? '1 game' : `${proj.weatherGames} games`}: see Weather.` : '');
+const madeFrom = proj => proj.sleeperWeek && proj.weekModel ? `Week ${proj.nextWeek} blends Sleeper's projection with our matchup model (usage, betting line, opponent, teammates out).`
   : proj.sleeperWeek ? `Week ${proj.nextWeek} is Sleeper's projection in this league's scoring; our matchup model is added once the week before is over.`
   : proj.weekModel ? `Week ${proj.nextWeek} comes from our matchup model (usage, betting line, opponent, teammates out).`
   : `Week ${proj.nextWeek} is each player's rest-of-season rate times his chance of playing.`;
