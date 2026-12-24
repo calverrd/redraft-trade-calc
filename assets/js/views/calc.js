@@ -2,11 +2,11 @@
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
 import { h, ACC, warnings, searchKey } from './dom.js?v=3fb192dc';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=d2f2aa76';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=1986bc9f';
 import { countedWeeks } from '../engines/lineup.js?v=c75f527b';
 import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft } from '../engines/keeper.js?v=aff17af0';
 import { deadlinePassed } from '../engines/leagueMath.js?v=93ee08f0';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=62ded824';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=17f2cea8';
 import { marketFormat, evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=de800206';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;

@@ -75,6 +75,8 @@ const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(
   ok(ev(`(() => { delete STATS.files[2025]; STATS.fail[2025] = Date.now(); Object.keys(SE2_CACHE).forEach(k => delete SE2_CACHE[k]); return seEdges(__now, STATS_STD_SC, 'WR', ${FX.t}) === null; })()`), "without last season's file it stays off (the page then sorts by points allowed)");
   const last = rd('data/stats/2025.json'); ok(last.final && last.season === 2025 && Object.keys(last.players).length > 400, "data/stats/2025.json: last season's finished file is here for it");
   ok(!rd('data/stats/index.json').seasons.some(s => s.season === 2025), 'and the Season menu still lists this season only');
+  // (Dec 24) the kicker and defense rows on their own (scripts/slim_stats.py): the same rows as the season's file
+  const cur = rd('data/stats/index.json').current, few = rd(`data/stats/kdst-${cur}.json`), all = rd(`data/stats/${cur}.json`); ok(few && !few.players && ['season', 'built', 'weeks', 'k_cols', 'k', 'def'].every(k => JSON.stringify(few[k]) === JSON.stringify(all[k])), `data/stats/kdst-${cur}.json: the same kicker and defense rows as the season's file`);
   ev('LINES.data = null; LINES.cache = null; SF.cache = {}; delete STATS.fail[2025];');
 }
 

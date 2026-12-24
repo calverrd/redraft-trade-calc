@@ -3,13 +3,13 @@
 // Views read league data only from the saved LeagueState, which is read again here when it's too old to advise from (sync.js).
 import { loadIndex } from './adapters/players.js?v=4a849f44';
 import { load } from './state/leagueState.js?v=23d65e3d';
-import { currentLeague, isOld } from './sync.js?v=693aa034';
+import { currentLeague, isOld } from './sync.js?v=0e1e2003';
 import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
 import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=3667a64f';
 import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=8740fb5e';
 import { buildValueTable } from './engines/trade.js?v=de800206';
 import { DEFAULT_SETTINGS, injuryStatus, siteWeeks, sleeperLines } from './engines/vorp.js?v=d78797d2';
-import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, statsUrl } from './config.js?v=edfe995a';
+import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, statsUrl, kdstStatsUrl } from './config.js?v=b4a0af3f';
 
 // Files are kept for the visit but read again once they're 10 minutes old (GitHub Pages' own cache time), so a page left open overnight moves on with
 // the morning's build. A failed read isn't kept: the next tab asks again, and a good copy already here stays in use (Dec 22; a file that failed
@@ -35,8 +35,10 @@ const optional = (key, url, has) => keep(key, async again => { const v = await j
 let tableKey = '', tableVal = null;
 /** Season usage (Buy & Sell, Waivers); null when it isn't there. */
 export const getUsage = () => optional('usage', USAGE_URL, 'players');
+// the kicker and defense rows: the small file, else the whole season's (Dec 24: 7 KB against 167)
+const kdstRows = async season => (await optional(`kdst rows ${season}`, kdstStatsUrl(season), 'def')) || optional(`stats ${season}`, statsUrl(season), 'def');
 /** The files a league's own K and D/ST scoring is worked out from (engines/kdst.js): [stats, lines], or nothing for a league that doesn't need them. */
-const ownScoringFiles = (settings, season) => (settings && season && needsOwnScoring(settings) ? Promise.all([optional(`stats ${season}`, statsUrl(season), 'def'), optional('lines', LINES_URL, 'g')]) : Promise.resolve([null, null]));
+const ownScoringFiles = (settings, season) => (settings && season && needsOwnScoring(settings) ? Promise.all([kdstRows(season), optional('lines', LINES_URL, 'g')]) : Promise.resolve([null, null]));
 /** Which games have kicked off this season (engines/gameClock.js), from Sleeper's schedule; null when it can't be read. Sleeper's servers hand out a
  *  saved copy up to 10 minutes old (20 after a quiet spell), so a game would look unstarted that long after kickoff: ?t= gets the current one. */
 export async function schedule(season) {

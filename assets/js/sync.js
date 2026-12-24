@@ -3,7 +3,7 @@ import { validate, unresolvedIds, save, load } from './state/leagueState.js?v=23
 import { syncSleeper } from './adapters/sleeper.js?v=baf95144';
 import { syncEspn } from './adapters/espn.js?v=cb3dfc91';
 import { playedSince } from './engines/gameClock.js?v=a6614dfd';
-import { ESPN_WORKER_URL } from './config.js?v=edfe995a';
+import { ESPN_WORKER_URL } from './config.js?v=b4a0af3f';
 
 let schemaP = null;
 // no-cache: asked for again each visit, so new code never checks a league against an old copy of the schema (Pages caches files for 10 minutes)

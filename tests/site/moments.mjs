@@ -356,6 +356,7 @@ export function buildSeason(ROOT, FIX, M) {
     if (f === 'lines.json') return linesAt(B);
     if (f === 'usage.json') return scripted(B).usage;
     if (f === `stats/${season}.json`) return clock(B).k ? statsAt(B) : undefined;
+    if (f === `stats/kdst-${season}.json`) { const s = clock(B).k ? statsAt(B) : null; return s ? Object.fromEntries(['season', 'final', 'built', 'weeks', 'k_cols', 'k', 'def'].filter(k => k in s).map(k => [k, s[k]])) : undefined; }   // scripts/slim_stats.py
     if (f === 'stats/index.json') return clock(B).k ? { ...base(f), current: season, seasons: [{ season, final: false, built: iso(B).slice(0, 10), weeks: clock(B).k }] } : { ...base(f), current: season - 1, seasons: [{ season: season - 1, final: true, built: `${season}-02-10`, weeks: 18 }] };
     if (f.startsWith('reports/')) return scripted(B).reports[f.slice(8)] ?? null;
     if (/^preseason\/(index|\d{4})\.json$/.test(f) && fs.existsSync(path.join(FIX, 'data', f))) { const b = base(f); return b.kind === 'lookback' ? b : { ...b, built: stampAt(B) }; }
