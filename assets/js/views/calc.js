@@ -6,7 +6,7 @@ import { getModel, fmt, teamName, myTeam } from '../model.js?v=1986bc9f';
 import { countedWeeks } from '../engines/lineup.js?v=c75f527b';
 import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft } from '../engines/keeper.js?v=aff17af0';
 import { deadlinePassed } from '../engines/leagueMath.js?v=93ee08f0';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=17f2cea8';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=48a09592';
 import { marketFormat, evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=de800206';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;

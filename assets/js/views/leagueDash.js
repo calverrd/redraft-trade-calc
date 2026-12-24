@@ -8,7 +8,7 @@ import { teamWeek } from '../engines/lineup.js?v=c75f527b';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
 import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=d78797d2';
-import { notes } from './chart.js?v=d90c9c0e';
+import { notes } from './chart.js?v=d84df13f';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them

@@ -54,7 +54,7 @@ export async function render(el) {
 
     const card = (title, sub, items, empty, tone) => h('section', { class: `rounded border ${tone} bg-white dark:bg-slate-900 p-3`, 'aria-label': title },
       h('h3', { class: 'font-semibold' }, title), h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, sub),
-      items.length ? h('ul', { class: 'text-sm space-y-0.5' }, items) : h('p', { class: 'text-sm text-slate-400' }, empty));
+      items.length ? h('ul', { class: 'text-sm space-y-0.5' }, items) : h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, empty));
     kids.push(h('div', { class: 'mt-4 grid gap-4 md:grid-cols-2' },
       card('Keeper crunch', `Teams with more than ${ctx.K} positive-surplus keepers. The extras get thrown back for nothing: prime trade targets.`,
         crunch.map(c => h('li', {}, h('b', {}, c.team.name), `: ${c.players.slice(0, 5).map(name).join(', ')}${c.players.length > 5 ? ` +${c.players.length - 5} more` : ''}`)), 'No team is over the limit right now.', 'border-amber-300 dark:border-amber-800'),
@@ -75,18 +75,18 @@ export async function render(el) {
       return h('section', { class: `min-w-0 rounded border bg-white dark:bg-slate-900 p-3 ${t.teamId === mine ? 'border-sky-400 dark:border-sky-700' : 'border-slate-200 dark:border-slate-800'}`, 'aria-label': `${t.name} keepers`, 'data-team': t.teamId },
         h('div', { class: 'flex flex-wrap items-baseline gap-x-2 mb-2' }, h('span', { class: 'font-semibold' }, t.name),
           h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, ctx.own ? (ctx.orderSet ? `pick ${ctx.teamSlot[t.teamId]}` : 'draft order not set yet') : `${t.wins}-${t.losses} · #${ctx.standRank[t.teamId]} · proj. pick ${ctx.teamSlot[t.teamId]}`),
-          h('span', { class: `ml-auto text-xs ${keptN >= ctx.K ? 'text-emerald-600' : 'text-slate-500'}`, 'data-kept': keptN }, `${keptN}/${ctx.K} kept`)),
+          h('span', { class: `ml-auto text-xs ${keptN >= ctx.K ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}`, 'data-kept': keptN }, `${keptN}/${ctx.K} kept`)),
         h('div', { class: 'space-y-0.5 text-sm' }, list.map(pid => {
           const p = ctx.byId.get(pid), v = res.values.get(pid) || { score: 0, seq: [] };
           const eligible = ctx.seqOf(pid).length > 0, lock = locks[pid], note = res.notes.get(pid);
           const box = h('input', { type: 'checkbox', checked: res.kept.has(pid), disabled: !eligible, 'aria-label': `Keep ${p?.name || pid}` });
           box.addEventListener('change', () => { locks[pid] = box.checked ? 'in' : 'out'; setLS(LS_LOCKS, L, locks); draw(); });
-          return h('label', { class: `flex items-center gap-2 py-0.5 ${eligible ? '' : 'opacity-50'}`, title: note || '' },
+          return h('label', { class: `flex items-center gap-2 py-0.5 ${eligible ? '' : 'opacity-75'}`, title: note || '' },
             box, badge(p?.pos), h('span', { class: 'truncate' }, p?.name || pid),
             lock ? h('span', { title: lock === 'in' ? 'You locked him in' : 'You locked him out', 'aria-label': 'locked' }, '🔒') : null,
-            note ? h('span', { class: 'text-amber-600', title: note }, '!') : null,
+            note ? h('span', { class: 'text-amber-700 dark:text-amber-400', title: note }, '!') : null,
             h('span', { class: 'ml-auto text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap' }, costLabel(pid, v)),
-            h('span', { class: `w-14 text-right tabular-nums text-xs ${v.score > 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400'}` }, fmt(v.score)));
+            h('span', { class: `w-14 text-right tabular-nums text-xs ${v.score > 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}` }, fmt(v.score)));
         })));
     })));
 
@@ -95,7 +95,7 @@ export async function render(el) {
     if (!ctx.auction) kids.push(h('section', { class: 'mt-6 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': 'Pick ownership' },
       h('h3', { class: 'font-semibold' }, `Pick ownership · ${ctx.nextSeason} rounds 1–${ctx.T}`),
       h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, 'Green = holding extra picks in that round, red = traded it away.'),
-      h('div', { style: 'overflow-x:auto;max-width:100%', class: 'overflow-x-auto' }, h('table', { class: 'text-sm' },
+      h('div', { style: 'overflow-x:auto;max-width:100%', class: 'overflow-x-auto', tabindex: '0', role: 'region', 'aria-label': 'Who owns each pick, scrolls sideways' }, h('table', { class: 'text-sm' },
         h('thead', {}, h('tr', { class: 'text-xs text-slate-500 dark:text-slate-400' }, h('th', { class: 'text-left pr-3 py-1' }, 'Team'), rounds.map(r => h('th', { class: 'px-2' }, String(r))))),
         h('tbody', {}, ctx.teams.map(t => h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${t.teamId === mine ? 'bg-sky-50 dark:bg-sky-950' : ''}` },
           h('td', { class: 'py-1 pr-3 whitespace-nowrap' }, t.name),

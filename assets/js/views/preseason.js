@@ -9,7 +9,7 @@ import { getModel, fmt } from '../model.js?v=1986bc9f';
 import { marketFormat } from '../engines/trade.js?v=de800206';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=aff17af0';
 import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=bdb68c3c';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=17f2cea8';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=48a09592';
 
 const MODEL_URL = './data/preseason_model.json';
 const INDEX_URL = './data/preseason/index.json';
@@ -151,7 +151,7 @@ export async function render(el) {
         const list = (board.kdst || []).filter(p => p.pos === v && (!q || searchKey(p.name).includes(q)));
         tableBox.replaceChildren(
           h('p', { class: `${MUTED} mb-2` }, `By ADP. Not ranked by value: draft ${v === 'K' ? 'a kicker' : 'a defense'} in your last two rounds (or stream).`),
-          h('table', { class: 'w-full text-sm', 'data-board': v }, h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, h('th', {}, '#'), h('th', {}, 'Name'), h('th', {}, 'ADP'))),
+          h('table', { class: 'w-full text-sm', 'data-board': v }, h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, h('th', {}, '#'), h('th', {}, 'Name'), h('th', {}, 'ADP'))),
             h('tbody', {}, ...list.map((p, i) => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, h('td', { class: 'py-1 pr-2' }, String(i + 1)), h('td', {}, p.name), h('td', { class: 'tabular-nums' }, fmt(p.adp, 1)))))));
         return;
       }
@@ -172,31 +172,31 @@ export async function render(el) {
         // overall: the round this order puts him in; a position: his tier
         const mark = v === 'Overall' ? `Round ${Math.ceil(r.rank / N)}` : `Tier ${posTier.get(r.id)}`;
         if (mark !== last) { rows.push(h('tr', { 'data-group-row': mark }, h('td', { colspan: cols, class: 'pt-3 pb-1 text-xs font-semibold text-[#B85636] dark:text-[#E08A6A]' }, mark))); last = mark; }
-        const move = r.spots === 0 ? h('span', { class: 'text-slate-400' }, '—') : h('span', { class: r.spots > 0 ? GOOD : BAD }, `${r.spots > 0 ? '▲' : '▼'}${Math.abs(r.spots)}`);
+        const move = r.spots === 0 ? h('span', { class: 'text-slate-500 dark:text-slate-400' }, '—') : h('span', { class: r.spots > 0 ? GOOD : BAD }, `${r.spots > 0 ? '▲' : '▼'}${Math.abs(r.spots)}`);
         const sub = [], kind = lists.get(r.id);
         if (kind === 'dart') sub.push(h('span', { class: 'text-sky-800 dark:text-sky-200', 'data-start-odds': '1' }, `${pct(r.start)} chance of a weekly starter's points`));
         // the two biggest reasons (they come biggest first); all of them on hover
         if (r.reasons?.length) sub.push(h('span', { 'data-reasons': '1', title: r.reasons.join(' · ') }, `${sub.length ? ' · ' : ''}${r.reasons.slice(0, 2).join(' · ')}${r.reasons.length > 2 ? ' …' : ''}`));
         const has = typeof r.beat === 'number' && !r.out;
-        rows.push(h('tr', { class: `border-t border-slate-100 dark:border-slate-800 align-top ${kept.has(r.id) ? 'opacity-60' : ''}`, 'data-player': r.id },
+        rows.push(h('tr', { class: `border-t border-slate-100 dark:border-slate-800 align-top ${kept.has(r.id) ? 'text-slate-500 dark:text-slate-400' : ''}`, 'data-player': r.id },
           h('td', { class: 'py-1 pr-1 sm:pr-2 tabular-nums' }, String(v === 'Overall' ? r.rank : r.posRank)),
           h('td', { class: 'pr-1 sm:pr-2' }, h('span', { class: 'font-medium' }, r.name),
             ...(kind ? [' ', h('span', { class: `text-[10px] px-1.5 rounded ${LIST_BADGE[kind][1]}`, 'data-list-badge': kind }, LIST_BADGE[kind][0])] : []),
             ...(r.inj || r.out ? [' ', h('span', { class: `text-[10px] px-1.5 rounded ${LIST_BADGE.avoid[1]}`, 'data-out': '1', title: `On IR, PUP, suspended or off the roster${look ? ' at kickoff' : ''}, so on no list: the tests left such players out` }, r.inj || 'out Week 1')] : []),
-            ...(kept.has(r.id) ? [' ', h('span', { class: 'text-[10px] px-1.5 rounded bg-[#D97757]/15 text-[#B85636] dark:text-[#E08A6A]', 'data-kept': '1' }, look ? 'kept' : 'keeper')] : []), ' ',
+            ...(kept.has(r.id) ? [' ', h('span', { class: 'text-[10px] px-1.5 rounded bg-[#D97757]/15 text-[#A04628] dark:text-[#E08A6A]', 'data-kept': '1' }, look ? 'kept' : 'keeper')] : []), ' ',
             // on a phone the details go under the name (the spaces before the badges let a narrow column wrap)
-            h('span', { class: 'block sm:inline text-xs text-slate-500' }, h('span', { class: POS_CLS[r.pos], 'data-pos': '1' }, `${r.pos}${v === 'Overall' ? r.posRank : ''}`),
+            h('span', { class: 'block sm:inline text-xs text-slate-500 dark:text-slate-400' }, h('span', { class: POS_CLS[r.pos], 'data-pos': '1' }, `${r.pos}${v === 'Overall' ? r.posRank : ''}`),
               `${v === 'Overall' && r.posRank <= TIER_DEPTH[r.pos] && posTier.has(r.id) ? ` tier ${posTier.get(r.id)}` : ''} · ${r.team || 'FA'}${r.rookie ? ' · rookie' : r.age ? ` · ${r.age}` : ''}`)),
-          h('td', { class: 'pr-1 sm:pr-2 tabular-nums whitespace-nowrap', 'data-adp': String(r.price) }, fmt(r.price, 1), h('span', { class: 'block sm:inline sm:ml-1 text-xs text-slate-500' }, `${r.pos}${r.posAdpRank}`)),
+          h('td', { class: 'pr-1 sm:pr-2 tabular-nums whitespace-nowrap', 'data-adp': String(r.price) }, fmt(r.price, 1), h('span', { class: 'block sm:inline sm:ml-1 text-xs text-slate-500 dark:text-slate-400' }, `${r.pos}${r.posAdpRank}`)),
           h('td', { class: 'pr-1 sm:pr-2 tabular-nums', 'data-move': String(r.spots) }, move),
-          h('td', { class: `pr-1 sm:pr-2 tabular-nums ${has ? r.beat >= BEAT_GOOD ? GOOD : r.beat <= BEAT_BAD ? BAD : '' : 'text-slate-400'}`, 'data-beat': has ? String(r.beat) : '' }, has ? pct(r.beat) : '—'),
-          h('td', { class: `pr-1 sm:pr-2 tabular-nums ${has ? r.flop <= FLOP_GOOD ? GOOD : r.flop >= FLOP_BAD ? BAD : '' : 'text-slate-400'}`, 'data-flop': has ? String(r.flop) : '' }, has ? pct(r.flop) : '—'),
-          ...(look ? [h('td', { class: 'pr-1 sm:pr-2 tabular-nums whitespace-nowrap' }, h('span', { class: r.vs_price >= 2 ? GOOD : r.vs_price <= -2 ? BAD : '', 'data-vs-price': String(r.vs_price) }, sgn(r.vs_price)), h('span', { class: 'block sm:inline sm:ml-1 text-xs text-slate-500' }, r.gp ? `${fmt(r.ppg, 1)} · ${r.gp}g` : 'no games'))] : [])));
-        if (sub.length) rows.push(h('tr', { class: kept.has(r.id) ? 'opacity-60' : '', 'data-sub': r.id }, h('td', {}), h('td', { colspan: cols - 1, class: 'pb-1 pr-1 sm:pr-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400' }, ...sub)));
+          h('td', { class: `pr-1 sm:pr-2 tabular-nums ${has ? r.beat >= BEAT_GOOD ? GOOD : r.beat <= BEAT_BAD ? BAD : '' : 'text-slate-500 dark:text-slate-400'}`, 'data-beat': has ? String(r.beat) : '' }, has ? pct(r.beat) : '—'),
+          h('td', { class: `pr-1 sm:pr-2 tabular-nums ${has ? r.flop <= FLOP_GOOD ? GOOD : r.flop >= FLOP_BAD ? BAD : '' : 'text-slate-500 dark:text-slate-400'}`, 'data-flop': has ? String(r.flop) : '' }, has ? pct(r.flop) : '—'),
+          ...(look ? [h('td', { class: 'pr-1 sm:pr-2 tabular-nums whitespace-nowrap' }, h('span', { class: r.vs_price >= 2 ? GOOD : r.vs_price <= -2 ? BAD : '', 'data-vs-price': String(r.vs_price) }, sgn(r.vs_price)), h('span', { class: 'block sm:inline sm:ml-1 text-xs text-slate-500 dark:text-slate-400' }, r.gp ? `${fmt(r.ppg, 1)} · ${r.gp}g` : 'no games'))] : [])));
+        if (sub.length) rows.push(h('tr', { class: kept.has(r.id) ? 'text-slate-500 dark:text-slate-400' : '', 'data-sub': r.id }, h('td', {}), h('td', { colspan: cols - 1, class: 'pb-1 pr-1 sm:pr-2 text-[11px] leading-snug text-slate-500 dark:text-slate-400' }, ...sub)));
       }
       tableBox.replaceChildren(
         h('div', { class: 'overflow-x-auto' }, h('table', { class: 'w-full text-sm', 'data-board': v }, h('thead', {}, head), h('tbody', {}, ...rows))),
-        ...(list.length ? [] : [h('p', { class: 'text-sm text-slate-500 p-2' }, 'No players match.')]));
+        ...(list.length ? [] : [h('p', { class: 'text-sm text-slate-500 dark:text-slate-400 p-2' }, 'No players match.')]));
     }
 
     if (look) kids.push(recordBox());
@@ -227,7 +227,7 @@ export async function render(el) {
       h('p', { class: `${MUTED} mt-1`, 'data-caveat': '1' }, `Expect less in a new season: we chose what the calls use already knowing how ${picked[0]}-${picked[1]} turned out. ${last.season} was held back and run once, at the end: the calls ${heldBackVerdict(ck.test.ppr, ck.earlier.ppr.mean)}${lastDrafts ? `, and the order ${lastDrafts.board[0] > lastDrafts.adp[0] ? 'beat' : 'lost to'} ADP` : ''}.`),
       h('details', { class: 'mt-2', 'data-seasons': '1' }, h('summary', { class: 'cursor-pointer font-medium' }, 'Season by season'),
         h('div', { class: 'overflow-x-auto mt-2' }, h('table', { class: 'text-sm' },
-          h('thead', { class: 'text-left text-xs text-slate-500' },
+          h('thead', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' },
             h('tr', {}, h('th', { class: 'pr-2' }, 'Season'), h('th', { class: 'px-1 sm:px-2', colspan: 2 }, 'Targets, rounds'), h('th', { class: 'px-1 sm:px-2', colspan: 2 }, 'Avoids, rounds'), h('th', { class: 'px-1 sm:px-2' }, 'Order')),
             h('tr', {}, h('th', {}), ...['1-5', '6-10', '1-5', '6-10', 'vs. ADP'].map(t => h('th', { class: 'px-1 sm:px-2 font-normal whitespace-nowrap' }, t)))),
           h('tbody', {}, ...model.record.map(r => { const d = r.drafts?.[shape]; return h('tr', { class: 'border-t border-slate-100 dark:border-slate-800', 'data-season-row': String(r.season) }, h('td', { class: 'pr-2 tabular-nums' }, String(r.season)),
@@ -268,7 +268,7 @@ export async function render(el) {
     return h('details', { class: BOX, 'data-plans': '1' }, h('summary', { class: 'font-semibold cursor-pointer' }, 'Zero RB, early QB…? Draft plans, tested'),
       h('p', { class: 'my-2' }, 'No plan did clearly better than taking the best player in this order, whatever his position. Several did worse.'),
       h('div', { class: 'overflow-x-auto' }, h('table', { class: 'text-sm' },
-        h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, h('th', { class: 'pr-3' }, 'Plan'), h('th', { class: 'pr-3' }, 'Points a week vs. best player'), h('th', {}, 'Better in'))),
+        h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, h('th', { class: 'pr-3' }, 'Plan'), h('th', { class: 'pr-3' }, 'Points a week vs. best player'), h('th', {}, 'Better in'))),
         h('tbody', {}, ...P.filter(p => p !== base).map(p => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800', 'data-plan': p.key }, h('td', { class: 'pr-3 py-0.5' }, p.name),
           h('td', { class: 'pr-3 tabular-nums' }, h('span', { class: p.diff <= -1 ? BAD : '' }, sgn(p.diff)), h('span', { class: MUTED }, ` ± ${fmt(p.se, 1)}`)), h('td', { class: 'tabular-nums' }, `${p.better} of ${p.seasons} seasons`)))))),
       h('p', { class: `${MUTED} mt-2` }, `Simulated drafts and seasons, 2012-2026, in a ${shape} league (the closest of two shapes tested to yours). ± is the margin of error: a plan inside about twice that is a tie. To have ${base.seasons} seasons to compare on, each one here was called from all the others, later ones too.`));
@@ -307,11 +307,11 @@ function changesBox(board, hist, curves, settings) {
       h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mt-1', 'data-changes-empty': '1' }, `Tracking started ${hist[0].date}. Who joined, left or moved shows here once there's a week to compare.`));
     return box;
   }
-  const who = p => h('span', {}, h('span', { class: 'font-medium' }, p.name), ' ', h('span', { class: `text-xs ${POS_CLS[p.pos] || ''}` }, p.pos), h('span', { class: 'text-xs text-slate-500' }, ` ${p.team || 'FA'}`));
+  const who = p => h('span', {}, h('span', { class: 'font-medium' }, p.name), ' ', h('span', { class: `text-xs ${POS_CLS[p.pos] || ''}` }, p.pos), h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, ` ${p.team || 'FA'}`));
   const group = (title, key, items, line) => items.length ? h('div', { 'data-changes-group': key },
     h('h4', { class: 'text-xs font-semibold text-slate-500 dark:text-slate-400 mt-2' }, `${title} (${items.length})`),
-    h('ul', { class: 'mt-1 space-y-0.5' }, ...items.slice(0, 12).map(p => h('li', {}, who(p), ' ', h('span', { class: 'text-xs text-slate-500 tabular-nums' }, line(p))))),
-    ...(items.length > 12 ? [h('p', { class: 'text-xs text-slate-500' }, `and ${items.length - 12} more`)] : [])) : null;
+    h('ul', { class: 'mt-1 space-y-0.5' }, ...items.slice(0, 12).map(p => h('li', {}, who(p), ' ', h('span', { class: 'text-xs text-slate-500 dark:text-slate-400 tabular-nums' }, line(p))))),
+    ...(items.length > 12 ? [h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `and ${items.length - 12} more`)] : [])) : null;
   // why a player changed lists, from what moved: his price, his call, a tag. With none of those, players around him moved
   const ONE = { target: 'a Target', avoid: 'an Avoid', dart: 'a Dart throw' };
   const why = p => {
@@ -341,7 +341,7 @@ function changesBox(board, hist, curves, settings) {
   ].filter(Boolean);
   const tally = [[c.joined || [], 'joined a list'], [c.left || [], 'left a list'], [c.added, 'new'], [c.removed, 'off'], [c.teams, 'new team'], [c.risers, 'rising'], [c.fallers, 'falling']].filter(([a]) => a.length).map(([a, w]) => `${a.length} ${w}`).join(' · ');
   box.append(h('summary', { class: 'font-semibold cursor-pointer' }, `Changes since ${c.since}`, h('span', { class: 'font-normal text-xs text-slate-500 dark:text-slate-400' }, ` ${tally || 'none'}`)),
-    ...(parts.length ? [h('div', { class: 'grid sm:grid-cols-2 gap-x-6' }, ...parts)] : [h('p', { class: 'text-xs text-slate-500 mt-1' }, 'No changes.')]),
+    ...(parts.length ? [h('div', { class: 'grid sm:grid-cols-2 gap-x-6' }, ...parts)] : [h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mt-1' }, 'No changes.')]),
     h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mt-2' }, 'Compared week to week. Rising / falling: the biggest ADP moves among players drafted in the top 200. Lists change as prices, teams and expert ranks do; with no move shown, the players around him moved.'));
   return box;
 }

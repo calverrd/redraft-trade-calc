@@ -41,7 +41,7 @@ export async function render(el) {
         h('summary', { class: 'cursor-pointer list-none' },
           h('div', { class: 'flex items-baseline justify-between gap-2' },
             h('span', { class: 'font-medium' }, `${r.name} `, ...(mark ? [mark, ' '] : []), h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${r.pos}${r.posRank} · ${r.nflTeam || 'FA'}${state ? ` · ${r.owner ? teamName(state, r.owner) : 'free agent'}` : ''}`)),
-            h('span', { class: `tabular-nums text-sm font-semibold ${kind === 'buy' ? 'text-emerald-600' : 'text-red-600'}`, title: 'Production percentile minus market percentile, at his position' }, `${x.score > 0 ? '+' : ''}${fmt(x.score)}`)),
+            h('span', { class: `tabular-nums text-sm font-semibold ${kind === 'buy' ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`, title: 'Production percentile minus market percentile, at his position' }, `${x.score > 0 ? '+' : ''}${fmt(x.score)}`)),
           flags.length ? h('ul', { class: 'mt-1 text-xs text-slate-600 dark:text-slate-300 list-disc pl-4' }, flags.map(f => h('li', {}, f.text))) : null),
         h('dl', { class: 'mt-2 grid grid-cols-2 gap-x-3 gap-y-0.5 text-xs' },
           [['Market value', `${fmt(x.market)} (${fmt(x.pMarket)} pct)`],

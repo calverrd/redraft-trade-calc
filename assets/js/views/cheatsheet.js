@@ -63,12 +63,12 @@ export async function render(el) {
           class: `flex items-center gap-2 px-1.5 py-1 rounded ${ROW[x.status]}`, 'data-player': x.id, 'data-status': x.status,
           title: x.status === 'free' ? 'Free agent' : x.status !== 'none' && x.owner ? teamName(state, x.owner) : ''
         },
-          h('span', { class: 'w-7 text-right tabular-nums text-slate-500' }, `${x.rank}.`),
+          h('span', { class: 'w-7 text-right tabular-nums text-slate-600 dark:text-slate-400' }, `${x.rank}.`),
           h('span', { class: 'flex-1 min-w-0 truncate' }, h('span', { class: 'font-medium' }, x.name), ' ',
             ...(x.injury || x.missed ? [injuryMark({ injury: x.injury, lastWeekTag: x.missed }), ' '] : []),
-            h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${x.nflTeam || 'FA'}${S.mode === 'ros' && x.bye ? ` · bye ${x.bye}` : ''}`)),
-          h('span', { class: 'tabular-nums text-xs text-slate-500 dark:text-slate-400' }, fmt(x.pts, 1)),
-          h('span', { class: 'w-5 text-center', 'aria-label': { mine: 'your team', vs: 'compared team', free: 'free agent', other: 'on another team', none: '' }[x.status] },
+            h('span', { class: 'text-xs text-slate-600 dark:text-slate-400' }, `${x.nflTeam || 'FA'}${S.mode === 'ros' && x.bye ? ` · bye ${x.bye}` : ''}`)),
+          h('span', { class: 'tabular-nums text-xs text-slate-600 dark:text-slate-400' }, fmt(x.pts, 1)),
+          h('span', { class: 'w-5 text-center', ...(x.status === 'none' ? {} : { role: 'img', 'aria-label': { mine: 'your team', vs: 'compared team', free: 'free agent', other: 'on another team' }[x.status] }) },
             x.status === 'mine' ? h('span', { class: 'text-sky-700 dark:text-sky-300' }, '✓') : (x.status === 'vs' || (x.status === 'free' && S.vs === 'free')) ? h('span', { class: 'text-emerald-700 dark:text-emerald-300' }, '+') : x.status === 'free' ? h('span', { class: 'text-[10px] text-emerald-700 dark:text-emerald-300' }, 'FA') : ''))))
           : h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, S.hide ? 'None to show.' : 'No projections.'));
     };

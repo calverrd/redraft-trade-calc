@@ -63,7 +63,7 @@ export async function render(el) {
         h('td', { class: 'py-1 pr-2 hidden sm:table-cell' }, `${r.pos}${r.posRank}`),
         h('td', { class: 'py-1 pr-2 hidden sm:table-cell' }, r.nflTeam || 'FA'),
         h('td', { class: 'py-1 pr-2 text-right tabular-nums font-semibold' }, fmt(r.value)),
-        h('td', { class: `py-1 pr-2 text-right tabular-nums hidden sm:table-cell ${r.trend > 0 ? 'text-emerald-600' : r.trend < 0 ? 'text-red-600' : ''}` }, tr),
+        h('td', { class: `py-1 pr-2 text-right tabular-nums hidden sm:table-cell ${r.trend > 0 ? 'text-emerald-700 dark:text-emerald-400' : r.trend < 0 ? 'text-red-600 dark:text-red-400' : ''}` }, tr),
         h('td', { class: 'py-1 pr-2 text-right tabular-nums' }, r.ppg == null ? '—' : fmt(r.ppg, 1)),
         state ? h('td', { class: 'py-1 hidden md:table-cell text-slate-600 dark:text-slate-300' }, r.owner ? teamName(state, r.owner) : 'FA') : null));
       return out;

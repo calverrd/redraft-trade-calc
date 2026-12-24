@@ -13,9 +13,9 @@ import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflat
 import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=5341b51f';
 import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=baf95144';
 import { pollEspnDraft } from '../adapters/espn.js?v=cb3dfc91';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=17f2cea8';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=48a09592';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=6d2ef30a';
+import { LIST_BADGE } from './preseason.js?v=3cb365a3';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
