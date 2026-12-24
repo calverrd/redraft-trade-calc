@@ -1,11 +1,11 @@
 // League tab: sync a league (Sleeper or ESPN) into LeagueState and show what came through; below it, the standings,
 // playoff odds and the Weekly / ROS views (leagueDash.js).
-import { h, ACC } from './dom.js?v=122a324a';
+import { h, ACC } from './dom.js?v=3fb192dc';
 import { load, clear } from '../state/leagueState.js?v=f081ea1d';
-import { readLeague, isOld } from '../sync.js?v=36edf1f8';
-import { playersIndex as loadPlayers, schedule } from '../model.js?v=21110d0f';
+import { readLeague, isOld } from '../sync.js?v=4093c28f';
+import { playersIndex as loadPlayers, schedule } from '../model.js?v=36c61cbe';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
-import { renderDash } from './leagueDash.js?v=42bf9883';
+import { renderDash } from './leagueDash.js?v=959c4990';
 
 // a failed load isn't kept, so the next Sync tries again
 const playersIndex = () => loadPlayers().catch(e => { throw new Error(`Couldn't load the player list (${e.message}). Try again in a moment.`); });
@@ -92,7 +92,7 @@ export function render(el, { fresh = false } = {}) {
     espnBox, status, out);
 
   if (stored) {
-    out.append(summary(stored.state, [], { errors: [], missing: [], ok: true }));
+    out.append(summary(stored.state, stored.state.warnings || [], { errors: [], missing: [], ok: true }));
     platform.value = stored.state.platform === 'espn' ? 'espn' : 'sleeper';
     platform.dispatchEvent(new Event('change'));
     leagueId.value = stored.state.leagueId;

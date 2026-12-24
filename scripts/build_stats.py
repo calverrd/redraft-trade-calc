@@ -49,7 +49,7 @@ REBUILD = "--rebuild" in sys.argv
 FIRST = 1999
 # (redraft-trade-calc, Dec 19 2026) This site only needs the current season (Buy & Sell, Waivers): STATS_FIRST=<season>
 # builds just that one. Copied from dynasty-trade-calc commit e9be521, brought up to its Dec 22 version (branch models-dec22: kicker and D/ST scoring as
-# Sleeper scores it, "rf" for the Role Forecast); otherwise unchanged but for the parts marked "this site".
+# Sleeper scores it, "rf" for the Role Forecast) and, for two-way players and fourth-down stops, its Dec 23 one (5db8d2b); otherwise unchanged but for the parts marked "this site".
 FIRST = int(os.environ.get("STATS_FIRST", FIRST))
 POS = ("QB", "RB", "WR", "TE")
 MAX_DROP = 0.15
@@ -178,7 +178,7 @@ def old_file(y):
         return None
 
 
-DEF_COLS = ["w", "tm", "opp", "pa", "ya", "sack", "int", "fr", "ff", "dtd", "sfty", "blk", "d2pt", "sttd", "stfr", "stff"]
+DEF_COLS = ["w", "tm", "opp", "pa", "ya", "sack", "int", "fr", "ff", "dtd", "sfty", "blk", "d2pt", "sttd", "stfr", "stff", "stop4"]
 ST_PLAYS = ("punt", "kickoff", "field_goal", "extra_point")
 
 
@@ -200,13 +200,16 @@ def build_def(pbp_gz, team_csv=None):
     opponent's offense, and off a kick its returner fumbled: Sleeper files those under def_td), sfty (credited to the team
     whose score went up), blk (blocked punts / FGs / PATs), d2pt (defensive 2-point returns); sttd / stfr / stff: return
     TDs, fumble recoveries and forced fumbles on kicks and punts.
+    stop4 (Dec 22): fourth downs the defense stopped, for leagues that pay for them (Sleeper's def_4_and_stop). A failed
+    fourth down that ends in a return TD or a safety isn't one to Sleeper: the same count in 3,156 of 3,166 team-games,
+    2021-2026 (3,134 with those left in), never more than one apart.
     """
     use = ["game_id", "week", "season_type", "home_team", "away_team", "posteam", "defteam", "play_type", "sack",
            "interception", "fumble_lost", "touchdown", "td_team", "fumbled_1_team", "fumble_recovery_1_team",
            "fumbled_2_team", "fumble_recovery_2_team", "posteam_score", "posteam_score_post",
            "forced_fumble_player_1_team", "forced_fumble_player_2_team", "safety", "punt_blocked",
            "field_goal_result", "extra_point_result", "defensive_two_point_conv", "yards_gained", "two_point_attempt",
-           "total_home_score", "total_away_score"]
+           "total_home_score", "total_away_score", "fourth_down_failed"]
     p = pd.read_csv(pbp_gz, usecols=lambda c: c in use, low_memory=False)
     p = p[p.season_type == "REG"].copy()
     if p.empty:
@@ -219,7 +222,7 @@ def build_def(pbp_gz, team_csv=None):
             p[c] = p[c].map(tm)
     fin = p.groupby("game_id").agg(week=("week", "max"), home=("home_team", "first"), away=("away_team", "first"),
                                    hs=("total_home_score", "max"), aws=("total_away_score", "max")).reset_index()
-    z = lambda: dict(sack=0, int=0, fr=0, ff=0, dtd=0, sfty=0, blk=0, d2pt=0, sttd=0, stfr=0, stff=0, turn=0, gave2=0, nety=0)
+    z = lambda: dict(sack=0, int=0, fr=0, ff=0, dtd=0, sfty=0, blk=0, d2pt=0, sttd=0, stfr=0, stff=0, stop4=0, turn=0, gave2=0, nety=0)
     acc = {}
     side = lambda w, t: acc.setdefault((int(w), t), z())
     col = lambda r, c: getattr(r, c, None)
@@ -269,6 +272,8 @@ def build_def(pbp_gz, team_csv=None):
             side(w, d)["blk"] += 1
         if col(r, "defensive_two_point_conv") == 1:
             side(w, d)["d2pt"] += 1
+        if col(r, "fourth_down_failed") == 1 and col(r, "touchdown") != 1 and col(r, "safety") != 1:
+            side(w, d)["stop4"] += 1
     ya = {}
     if team_csv:
         try:
@@ -286,7 +291,7 @@ def build_def(pbp_gz, team_csv=None):
             w = int(g.week)
             a, o = acc.get((w, team), z()), acc.get((w, opp), z())
             rows.append([w, team, opp, num(opp_pts) - 6 * a["turn"] - 2 * a["gave2"], ya.get((w, opp), o["nety"]), a["sack"], a["int"], a["fr"],
-                         a["ff"], a["dtd"], a["sfty"], a["blk"], a["d2pt"], a["sttd"], a["stfr"], a["stff"]])
+                         a["ff"], a["dtd"], a["sfty"], a["blk"], a["d2pt"], a["sttd"], a["stfr"], a["stff"], a["stop4"]])
     rows.sort(key=lambda x: (x[0], x[1]))
     print(f"  def: {len(rows)} team-games from play-by-play; {sum(v['turn'] for v in acc.values())} interception / "
           f"fumble-return TDs and {sum(v['gave2'] for v in acc.values())} safeties taken out of points allowed; yards from "

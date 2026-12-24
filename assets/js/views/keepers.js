@@ -4,10 +4,10 @@
 //   Keeper board: every team's players with next year's keeper cost, years left and keeper score; tick to lock a
 //   keeper in, untick to lock him out, and every team's keepers and pick values recalculate.
 //   Pick ownership: next season's picks by round (extra = green, traded away = red).
-import { h, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam } from '../model.js?v=21110d0f';
+import { h, warnings } from './dom.js?v=3fb192dc';
+import { getModel, fmt, myTeam } from '../model.js?v=36c61cbe';
 import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=c400e575';
-import { marketFormat } from '../engines/trade.js?v=bc2235cb';
+import { marketFormat } from '../engines/trade.js?v=8ee427e4';
 
 const LS_RULES = 'rtc_keeper_rules', LS_LOCKS = 'rtc_keeper_locks';
 const getLS = (k, league) => { try { return JSON.parse(localStorage.getItem(k) || '{}')[league] || {}; } catch { return {}; } };
@@ -31,7 +31,7 @@ export async function render(el) {
   if (!state) { el.append(h('p', { class: 'text-sm' }, 'Sync a keeper league on the League tab to see its keeper board.')); return; }
   if (state.mode !== 'keeper') { el.append(h('p', { class: 'text-sm' }, 'This is a redraft league: there are no keepers to plan.')); return; }
   const L = state.leagueId, mine = myTeam(state);
-  let rules = getLS(LS_RULES, L), locks = getLS(LS_LOCKS, L);
+  let rules = getLS(LS_RULES, L), locks = getLS(LS_LOCKS, L), rulesOpen = false;   // rulesOpen: the rules box stays open while its numbers are changed (each change redraws the tab)
   const body = h('div'), warn = warnings(m.notes(['league', 'values']));
   if (warn) el.append(warn);
 
@@ -116,7 +116,7 @@ export async function render(el) {
     fr.addEventListener('change', () => { rules.firstRoundRule = fr.value; setLS(LS_RULES, L, rules); draw(); });
     const dr = h('input', { type: 'checkbox', checked: ctx.rules.dropReset, 'aria-label': 'Drop reset' });
     dr.addEventListener('change', () => { rules.dropReset = dr.checked; setLS(LS_RULES, L, rules); draw(); });
-    kids.push(h('details', { class: 'mt-6 text-sm' }, h('summary', { class: 'cursor-pointer font-semibold' }, 'League keeper rules'),
+    kids.push(h('details', { class: 'mt-6 text-sm', open: rulesOpen, ontoggle: e => { rulesOpen = e.target.open; } }, h('summary', { class: 'cursor-pointer font-semibold' }, 'League keeper rules'),
       h('div', { class: 'mt-2 grid gap-2 max-w-md' },
         num('K', 'Keepers per team', 1, 10), num('maxKeepYears', 'Years a player can be kept (1-2)', 1, 2),
         ctx.auction ? num('dollarIncrease', 'Price increase per year kept ($)', 0, 50) : null,

@@ -150,8 +150,8 @@
     // ==== (redraft-trade-calc) shim: what the dynasty hub page supplies to its Stats tab, filled from this site ====
     // The Stats tab (views/stats.js) answers this page's "dtc-ready" with an "rtc-stats-league" message: the synced
     // league's scoring, starting slots, playoff start, teams (which is yours) and its players with their blended redraft
-    // value (the Trade Chart's) and owner. Opened on its own, or before a league is synced, the page shows standard full
-    // PPR with no roster tags, as the dynasty site does with no league.
+    // value (the Trade Chart's) and owner. Opened on its own it has the league the tab last sent (Dec 23, audit); before a league is synced the page
+    // shows standard full PPR with no roster tags, as the dynasty site does with no league.
     const MUTED = 'text-[#5d6672] dark:text-[#98a2ae]';
     let P = [], T = {}, OWN = {}, owners = [], ME = '', V = [], VALUES_REV = 0, SID_OWNER = {}, SLEEPER_TO_PID = new Map();
     let activeLeague = { id: '', name: '', sc: {} };
@@ -161,14 +161,14 @@
     let DEPTH = null;                         // data/depth.json (RB depth order + injuries), loaded below
     // the hub's own split of a league's scoring (dynasty index.html fetchSleeperLeagueMeta): sc = the offensive keys
     // (statsScoringOf), defSc / kSc = the D/ST and K keys, with the hub's own patterns
-    const K_KEY = /^(fgm|fgmiss|xpm|xpmiss)/, DEF_KEY = /^(pts_allow|yds_allow|sack$|int$|fum_rec$|ff$|safe$|blk_kick$|def_td$|def_2pt$|def_st_)/;
+    const K_KEY = /^(fgm|fgmiss|xpm|xpmiss)/, DEF_KEY = /^(pts_allow|yds_allow|sack$|int$|fum_rec$|ff$|safe$|blk_kick$|def_td$|def_2pt$|def_4_and_stop$|def_st_)/;
     function rtcSetLeague(m) {
       if (!m || !Array.isArray(m.teams) || !Array.isArray(m.players)) return;
       const sc = m.sc && typeof m.sc === 'object' ? m.sc : {};
       const pick = re => Object.fromEntries(Object.entries(sc).filter(([k, v]) => re.test(k) && typeof v === 'number'));
       activeLeague = { id: String(m.id || 'league'), name: String(m.name || 'your league'), sc: statsScoringOf(sc),
         defSc: pick(DEF_KEY), kSc: pick(K_KEY), not: { K: String(m.not?.K || ''), DST: String(m.not?.DST || '') }, startSlots: Array.isArray(m.startSlots) ? m.startSlots.map(String) : [],
-        playoffWeekStart: Number(m.playoffWeekStart) || 15, playoffType: Number(m.playoffType) || 0, playoffTeams: Number(m.playoffTeams) || 6 };
+        playoffWeekStart: Number(m.playoffWeekStart) || 15, playoffType: Number(m.playoffType) || 0, playoffTeams: Number(m.playoffTeams) || 6, noPlayoffs: !!m.noPlayoffs };
       T = {}; owners = []; ME = '';
       m.teams.forEach(t => { const k = String(t.id); T[k] = { n: String(t.n || '') }; owners.push(k); if (t.me) ME = k; });
       P = []; V = []; OWN = {}; SID_OWNER = {}; SLEEPER_TO_PID = new Map();
@@ -721,7 +721,7 @@
     function defPoints(r, sc) {
       const k = x => Number(sc[x]) || 0, pa = r.pa, ya = r.ya;
       let pts = k('sack') * r.sack + k('int') * r.int + k('fum_rec') * r.fr + k('ff') * r.ff + k('def_td') * r.dtd + k('safe') * r.sfty
-        + k('blk_kick') * r.blk + k('def_2pt') * r.d2pt + k('def_st_td') * r.sttd + k('def_st_fum_rec') * r.stfr + k('def_st_ff') * r.stff;
+        + k('blk_kick') * r.blk + k('def_2pt') * r.d2pt + k('def_st_td') * r.sttd + k('def_st_fum_rec') * r.stfr + k('def_st_ff') * r.stff + k('def_4_and_stop') * (r.stop4 || 0);   // stop4: fourth-down stops (Dec 23; 0 in a file from before)
       pts += pa <= 0 ? k('pts_allow_0') : pa <= 6 ? k('pts_allow_1_6') : pa <= 13 ? k('pts_allow_7_13') : pa <= 20 ? k('pts_allow_14_20') : pa <= 27 ? k('pts_allow_21_27') : pa <= 34 ? k('pts_allow_28_34') : k('pts_allow_35p');
       pts += ya < 100 ? k('yds_allow_0_100') : ya < 200 ? k('yds_allow_100_199') : ya < 300 ? k('yds_allow_200_299') : ya < 350 ? k('yds_allow_300_349') : ya < 400 ? k('yds_allow_350_399') : ya < 450 ? k('yds_allow_400_449') : ya < 500 ? k('yds_allow_450_499') : ya < 550 ? k('yds_allow_500_549') : k('yds_allow_550p');
       return pts + k('pts_allow') * pa + k('yds_allow') * ya;
@@ -789,10 +789,14 @@
     function leagueChampWeek() {   // the synced league's last playoff week (same rule as the Matchups card); 17 unsynced
       const lg = activeLeague;
       if (!lg || !lg.id || !owners.length) return { start: 15, end: 17 };
+      if (lg.noPlayoffs) return { start: 18, end: 18, none: true };   // (redraft-trade-calc, Dec 23) no playoffs: regular weeks through 18
       const pws = Number(lg.playoffWeekStart) || 15, rt = Number(lg.playoffType) || 0;
       const nR = Math.max(1, Math.ceil(Math.log2(Math.max(2, playoffFieldSize(lg)))));   // (Dec 14) the playoff model's field size
       return { start: pws, end: Math.min(18, pws - 1 + (rt === 2 ? nR * 2 : rt === 1 ? nR + 1 : nR)) };
     }
+    // (Dec 23, from dynasty-trade-calc 1137fdc) Next 3 and Next 4 stop at the league's last playoff week, as Rest of season always did: from Week 15 on they
+    // counted Week 18, which a league with its final in Week 17 doesn't play
+    const seHi = (lo, n) => Math.min(lo + n - 1, Math.max(lo, leagueChampWeek().end));
     function sfModel(F, sc) {
       const key = `${F.season}|${F.weeks}|${JSON.stringify(sc)}|${P.length}`;
       const hit = SF.cache[F.season]; if (hit && hit.key === key) return hit.d;   // (Dec 22) one entry per season: Schedule Edge rates this season's and last season's defenses
@@ -994,7 +998,7 @@
       const futW = sched.filter(g => String(g.date) >= iso).map(g => Number(g.week) || 99);
       const thisW = futW.length ? Math.min(...futW) : Math.min(18, (F.weeks || 0) + 1);
       const po = leagueChampWeek();
-      const PRE = { this: [thisW, thisW], next3: [thisW, Math.min(18, thisW + 2)], next4: [thisW, Math.min(18, thisW + 3)], ros: [thisW, Math.max(thisW, po.end)], playoffs: [po.start, po.end] };
+      const PRE = { this: [thisW, thisW], next3: [thisW, seHi(thisW, 3)], next4: [thisW, seHi(thisW, 4)], ros: [thisW, Math.max(thisW, po.end)], playoffs: [Math.min(po.end, Math.max(po.start, thisW)), po.end] };   // playoffs (redraft-trade-calc, Dec 23): the ones still to play
       if (SF.preset == null && SF.from === 1 && SF.to === 17) SF.preset = 'next4';
       if (SF.preset && PRE[SF.preset]) [SF.from, SF.to] = PRE[SF.preset];
       const lo = Math.min(SF.from, SF.to), hi = Math.max(SF.from, SF.to);
@@ -1149,7 +1153,7 @@
       const lnNote = !isTP ? '' : !LX ? 'Betting lines are loading.' : lnWeeks.length ? `Week${lnWeeks.length > 1 ? 's' : ''} ${lnWeeks.length > 1 ? lnWeeks[0] + '–' + lnWeeks[lnWeeks.length - 1] : lnWeeks[0]} use${lnWeeks.length > 1 ? '' : 's'} posted lines; later weeks (~) use team ratings built from each team's recent lines.` : 'No lines posted for these weeks yet (~): team ratings built from each team\'s recent lines stand in.';
       const controls = `<div class="flex flex-wrap items-center gap-2 text-xs">
           ${grp(sfPills().map(x => pill('data-sfpos', x, SF.pos === x, x === 'DST' ? 'D/ST' : x)).join(''), 'Position')}
-          ${grp([['this', 'This week'], ['next3', 'Next 3'], ['next4', 'Next 4'], ['ros', 'Rest of season'], ['playoffs', 'Playoffs']].map(([k, l]) => pill('data-sfpre', k, SF.preset === k, l)).join(''), 'Week window')}
+          ${grp([['this', 'This week'], ['next3', 'Next 3'], ['next4', 'Next 4'], ['ros', 'Rest of season'], ...(po.none ? [] : [['playoffs', 'Playoffs']])].map(([k, l]) => pill('data-sfpre', k, SF.preset === k, l)).join(''), 'Week window')}
           <label class="inline-flex items-center gap-1"><select id="sfFrom" aria-label="From week" class="${selCls}">${wkOpts(lo)}</select>→<select id="sfTo" aria-label="To week" class="${selCls}">${wkOpts(hi)}</select></label>
           ${grp((isTP ? '' : pill('data-sfmetric', 'edge', byEdge, 'Edge')) + pill('data-sfmetric', 'fpa', sfKey() === 'fpa' && !byEdge, 'Raw FPA') + pill('data-sfmetric', 'pae', SF.metric === 'pae', 'PAE'), 'Metric')}
           ${byEdge ? '' : grp(pill('data-sfform', 'full', SF.form === 'full', 'Season') + pill('data-sfform', 'last4', SF.form === 'last4', 'Last 4'), 'Defense form')}
@@ -1684,6 +1688,13 @@
         const sl = await fetch(`https://api.sleeper.com/projections/nfl/${season}/${week}?season_type=regular&${q}`).then(r => (r.ok ? r.json() : [])).catch(() => []);
         const m = {};
         (Array.isArray(sl) ? sl : []).forEach(x => { if (x && x.player_id && x.stats) m[String(x.player_id)] = x; });
+        // (redraft-trade-calc, Dec 23, audit) Sleeper didn't answer: the stat lines this site saved, which its other tabs fall back on too. The page used to
+        // show our own number here, in full PPR, as the league's scoring. pts_ppr is counted Sleeper's way (an interception is -1)
+        PROJ.saved = null;
+        if (!Object.keys(m).length) {
+          const f = await fetch(`./data/sleeper_week.json?t=${Date.now()}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null), W = f && Number(f.season) === Number(season) && f.weeks ? f.weeks[week] : null;
+          if (W && W.p) { Object.entries(W.p).forEach(([id, v]) => { const s = {}; W.cols.forEach((c, i) => { if (v[i]) s[c] = v[i]; }); s.pts_ppr = projPts(s, { ...STATS_STD_SC, pass_int: -1 }); m[id] = { player_id: id, stats: s }; }); PROJ.saved = f.built || ''; }
+        }
         const slK = await fetch(`https://api.sleeper.com/projections/nfl/${season}/${week}?season_type=regular&position[]=K`).then(r => (r.ok ? r.json() : [])).catch(() => []);
         const mk = {}; (Array.isArray(slK) ? slK : []).forEach(x => { if (x && x.player_id && x.stats) mk[String(x.player_id)] = x; });
         PROJ.doc = doc || { season, week, p: {}, blend: {} }; PROJ.sl = m; PROJ.slK = mk; PROJ.wk = week; PROJ.loading = false;
@@ -1979,6 +1990,7 @@
           <input id="projSearch" type="search" placeholder="Find a player…" value="${esc(PROJ.q)}" class="w-36 bg-[#f6f7f9] dark:bg-[#0f1216] border border-[#d6dbe3] dark:border-[#2e3540] rounded-lg px-2.5 py-1.5" />
         </div>
         <div class="text-[11px] ${MUTED}"><b>Week ${d.week} projections</b>, ${isDP ? `${esc(dsc.label)}. ${kNote}` : isKP ? `${esc(ksc.label)}. ${kNote}` : `${league ? `${esc(league)} scoring` : 'full PPR (sync a league for its scoring)'}. ${hasOurs ? `${d.mix ? `Proj mixes Sleeper's projection and ours (usage, recent scoring, Vegas lines, matchup, teammates out)${projCons() ? `, plus the expert consensus rankings${projRanked() ? '' : ' once this week\'s are out (usually Wednesday or Thursday)'}` : ''}, weighed by a model. Tested on 2022–2026, each season by a model fit on earlier ones, it put ${projCons() ? '57.5' : '57.3'}% of close start / sit pairs in the right order, against Sleeper's 56.5% and the old fixed mix's 57.0%.` : `Sleeper's projection moved toward ours (usage, recent scoring, Vegas lines, matchup, teammates out): ${PROJ_POS.map(p => `${p} ${Math.round(100 * ((d.blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}%`).join(', ')} ours, about level with Sleeper alone in the backtest.${d.m && Object.keys(d.m).length ? ' That is every player still to play: this run made no new mix. Players whose games have started keep the number they had.' : ''}`} Sleeper and Ours (same scoring) show where they disagree.${d.built ? ` Built ${esc(d.built.slice(0, 10))}.` : ''}` : 'Our model\'s file isn\'t posted yet, so these are Sleeper\'s alone.'}`} Proj is shaded within each position (green = top of that position's startable group, red = bottom).${isDP ? '' : ' D/ST projections are under the D/ST pill and on Schedule Edge → D/ST.'}</div>
+        ${!isDP && !isKP && (PROJ.saved != null || !Object.keys(PROJ.sl).length) ? `<div data-proj-saved class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Sleeper's projections didn't load just now, so ${PROJ.saved != null ? `its numbers here are the ones saved ${PROJ.saved ? new Date(PROJ.saved).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'earlier'}. Injury news since then isn't in them.` : 'Proj is our own number alone, in full PPR.'}</div>` : ''}
         ${SCHED.season === Number(d.season) && !SCHED.data ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Sleeper's schedule didn't load, so players who have already played this week aren't marked.</div>` : ''}
         ${NFL_ST && (NFL_ST.season_type !== 'regular' || Number(NFL_ST.season) > Number(d.season)) ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">These are last season's Week ${esc(d.week)} projections (${esc(d.season)}). New ones start with Week 1.</div>` : ''}
         ${NFL_NOW && NFL_NOW.season === Number(d.season) && NFL_NOW.week > Number(d.week) ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">These are Week ${esc(d.week)} projections, and Sleeper is on Week ${NFL_NOW && NFL_NOW.week}: the projections job hasn't run for this week yet.</div>` : ''}`;
@@ -2390,6 +2402,16 @@
       if (e.data.type === 'rtc-stats-league') rtcSetLeague(e.data);
       if (e.data.type === 'dtc-theme') document.documentElement.classList.toggle('dark', e.data.theme === 'dark');
     });
+    // opened as a full page: the league the Stats tab last sent, and when that was read (nothing here reads it again)
+    if (window.parent === window) {
+      try {
+        const m = JSON.parse(localStorage.getItem('rtc_stats_page') || 'null');
+        if (m && m.type === 'rtc-stats-league') {
+          rtcSetLeague(m);
+          if (m.at) document.querySelector('main').insertAdjacentHTML('afterbegin', `<p data-league-asof class="text-[11px] ${MUTED}">Your league as of ${new Date(m.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. Open the Stats tab to read it again.</p>`);
+        }
+      } catch (e) {}
+    }
     if (window.parent !== window) {
       try { window.parent.postMessage({ type: 'dtc-ready' }, location.origin); } catch (e) {}
       document.documentElement.style.overflow = 'hidden';

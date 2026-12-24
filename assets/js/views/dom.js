@@ -11,6 +11,10 @@ export function h(tag, attrs = {}, ...kids) {
   return e;
 }
 
+/** What a typed name is matched on: letters and digits only, no accents. (Dec 23, audit) "Ja’Marr" with a phone's curly apostrophe, "CJ Stroud" and "Amon Ra"
+ *  found nobody. */
+export const searchKey = s => String(s || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
+
 // Selected / main-action style: Claude orange (glass.css .acc: #B85636, white text 4.75:1). The Tailwind classes are the
 // same colour, so the look holds if glass.css is off (?glass=0).
 export const ACC = 'acc bg-[#B85636] text-white hover:bg-[#A04628]';

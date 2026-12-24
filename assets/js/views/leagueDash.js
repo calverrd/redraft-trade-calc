@@ -1,14 +1,14 @@
 // League page, Phase 2: standings with all-play, playoff odds and remaining strength of schedule, and a Weekly / ROS
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
-import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=21110d0f';
-import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=38844190';
-import { teamWeek } from '../engines/lineup.js?v=077bebec';
+import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=3fb192dc';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=36c61cbe';
+import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=2fa42d27';
+import { teamWeek } from '../engines/lineup.js?v=c75f527b';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
-import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
-import { fantasyWeeks, weekSource, firstDownNote } from '../engines/vorp.js?v=df06efe5';
-import { notes } from './chart.js?v=2ede144c';
+import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
+import { fantasyWeeks, weekSource, firstDownNote } from '../engines/vorp.js?v=623694f6';
+import { notes } from './chart.js?v=c47147d1';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
@@ -35,13 +35,13 @@ export async function renderDash(el) {
   const st = standings(state), ap = allPlay(state), od = playoffOdds(state, { clock }), sos = remainingSos(state);
   const sosVals = Object.values(sos).map(s => s.oppAvg).filter(x => x != null).sort((a, b) => b - a);
   const divName = id => state.settings.divisions.find(d => d.id === id)?.name || '';
-  const hasDiv = state.settings.divisions.length > 0;
+  const hasDiv = splitLeague(state.settings), hasPo = od.status !== 'no_playoffs';   // (Dec 23, audit) ESPN lists one division for a league that has none
   const stTable = tableBox([head('#', 'text-right'), head('Team'), hasDiv ? head('Div', 'hidden md:table-cell') : null, head('W-L', 'text-right'),
     head('PF', 'text-right hidden sm:table-cell'), head('PA', 'text-right hidden md:table-cell'),
     head('All-play', 'text-right hidden sm:table-cell', 'Record if every team played every other team every week'),
     head('Luck', 'text-right hidden md:table-cell', 'Actual wins minus the wins the all-play record would give'),
-    head(od.final ? 'Playoffs' : 'Playoff %', 'text-right', od.weeksLeft ? `${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left` : od.final || od.status === 'simulated' ? 'Regular season over' : undefined),
-    head('Bye %', 'text-right hidden sm:table-cell'),
+    !hasPo ? null : head(od.final ? 'Playoffs' : 'Playoff %', 'text-right', od.weeksLeft ? `${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left` : od.final || od.status === 'simulated' ? 'Regular season over' : undefined),
+    !hasPo ? null : head('Bye %', 'text-right hidden sm:table-cell'),
     head('SOS left', 'text-right hidden md:table-cell', "Average weekly points of the remaining regular-season opponents (1 = hardest)")],
   st.map(({ rank, team: t }) => {
     const a = ap[t.teamId], o = od.odds[t.teamId], s = sos[t.teamId];
@@ -51,8 +51,8 @@ export async function renderDash(el) {
       cell(rec, 'text-right tabular-nums'), cell(fmt(t.pf, 1), 'text-right tabular-nums hidden sm:table-cell'), cell(fmt(t.pa, 1), 'text-right tabular-nums hidden md:table-cell'),
       cell(`${a.w}-${a.l}${a.t ? `-${a.t}` : ''}`, 'text-right tabular-nums hidden sm:table-cell'),
       cell(`${a.luck >= 0 ? '+' : ''}${fmt(a.luck, 1)}`, `text-right tabular-nums hidden md:table-cell ${a.luck > 0.5 ? 'text-amber-600' : a.luck < -0.5 ? 'text-sky-600' : ''}`),
-      cell(od.final && !od.waiting ? (!o.playoff ? 'out' : o.avgSeed ? `#${Math.round(o.avgSeed)} seed` : 'in') : pctTxt(o.playoff, o.settled), 'text-right tabular-nums'),
-      cell(pctTxt(o.bye, o.settledBye), 'text-right tabular-nums hidden sm:table-cell'),
+      !hasPo ? null : cell(od.final && !od.waiting ? (!o.playoff ? 'out' : o.avgSeed ? `#${Math.round(o.avgSeed)} seed` : 'in') : pctTxt(o.playoff, o.settled), 'text-right tabular-nums'),
+      !hasPo ? null : cell(pctTxt(o.bye, o.settledBye), 'text-right tabular-nums hidden sm:table-cell'),
       cell(s.oppAvg == null ? '—' : `${sosVals.indexOf(s.oppAvg) + 1}`, 'text-right tabular-nums hidden md:table-cell'));
   }));
 
@@ -86,7 +86,7 @@ export async function renderDash(el) {
     const posOf = id => state.players[id]?.pos || table.byId.get(id)?.pos || '';
     const gone = id => { const s = live?.stateOf(id); return s === 'live' ? 'playing now' : s === 'done' ? 'played' : ''; };
     const byeOf = p => (proj.byes?.[p.nflTeam] || []).includes(w);
-    const why = id => {
+    const why = id => {   // in a column of its own; on a phone, which has no room for one, beside a starter who projects 0 (Dec 23, audit)
       const p = proj.players[id]; if (!p) return 'no projection';
       if (!p.weekly[w]) return p.next === 'out' ? p.injury || 'out' : p.next === 'sleeper-out' ? 'not expected to play' : byeOf(p) || !proj.byes ? 'bye' : 'no game left this week';
       if (['mix', 'blend', 'sleeper', 'week-model'].includes(p.next)) return p.lastWeekTag ? 'missed his last game' : `week ${w} matchup`;
@@ -103,7 +103,7 @@ export async function renderDash(el) {
       h('h3', { class: 'font-semibold' }, `Best lineup for week ${w}`),
       tableBox([head('Slot'), head('Player'), head(L.scored != null ? 'Points' : 'Proj', 'text-right'), head('', 'hidden sm:table-cell')],
         L.lineup.map(x => h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${x.held ? 'text-slate-500 dark:text-slate-400' : ''}`, ...(x.held ? { 'data-held': x.id } : {}) }, cell(x.slot, 'text-xs text-slate-500'),
-          cell(x.id ? [`${nm(x.id)} (${posOf(x.id)})`, ...(x.held ? [small(gone(x.id))] : mark(x.id))] : 'empty: no projected player', x.id ? 'font-medium' : 'text-red-600'),
+          cell(x.id ? [`${nm(x.id)} (${posOf(x.id)})`, ...(x.held ? [small(gone(x.id))] : mark(x.id)), ...(!x.held && !(x.pts > 0) ? [h('span', { class: 'sm:hidden text-xs font-normal text-slate-500 dark:text-slate-400', 'data-why': '1' }, ` · ${why(x.id)}`)] : [])] : 'empty: no projected player', x.id ? 'font-medium' : 'text-red-600'),
           cell(fmt(x.pts, 1), 'text-right tabular-nums'), cell(x.id ? (x.held ? (x.pts == null ? 'points not read yet' : gone(x.id) === 'played' ? 'final' : 'so far') : why(x.id)) : '', 'text-xs text-slate-500 hidden sm:table-cell')))),
       h('p', { class: 'mt-1 text-sm' }, blind ? `Players still to play: ${fmt(L.total, 1)} points. What your lineup has scored so far hasn't been read.` : `Projected: ${fmt(L.total, 1)} points${L.lineup.some(x => x.held) ? `: ${fmt(L.scored, 1)} so far and ${fmt(L.total - L.scored, 1)} from players yet to start` : ''}.${L.lineup.some(x => x.held && gone(x.id) === 'playing now') ? ' Players in a game now count only what they have so far.' : ''}${L.unread ? ` ${L.unread} player${L.unread > 1 ? 's have' : ' has'} started but ${L.unread > 1 ? 'their' : 'his'} points aren't read yet, so they aren't in it.` : ''}`),
       back.length ? h('p', { class: 'mt-1 text-sm text-amber-700 dark:text-amber-300', 'data-not-cleared': '1' }, `Not cleared as of ${timeText(m.depth.updatedAt)}: ${back.map(x => `${nm(x.id)} (${injuryCode(proj.players[x.id].injury)})`).join(', ')}. Sleeper projects ${many ? 'them' : 'him'} to play in week ${w}, so ${many ? 'they count' : 'he counts'} in full here. Check that ${many ? "they're" : "he's"} active before you start ${many ? 'them' : 'him'}.`) : null,
@@ -136,6 +136,7 @@ export async function renderDash(el) {
     h('h2', { class: 'text-lg font-semibold' }, 'Standings'),
     h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, od.waiting
       ? `${od.final ? 'Regular season over.' : "The regular season's last games are over. The records and points here count them once your league moves to the next week."} This league has divisions, and they can decide who gets in, so the playoff column fills in once the bracket is ${od.final ? 'read: sync again in a while' : 'set'}.`
+      : !hasPo ? 'This league has no playoffs: its regular season runs through week 18.'
       : od.status === 'final' ? `Regular season over: ${!state.bracket?.teams?.length ? "the bracket hasn't been read, so who's in is by wins, then points for." : `the playoff field is set.${state.bracket.seeded ? '' : " Seeds were set by hand in this league, so it only says who's in."}`}`
       : od.status === 'preseason' ? "The season hasn't started: playoff odds appear after Week 1."
       : od.status === 'no_schedule' ? "The rest of the schedule isn't available, so playoff odds can't be simulated. Sync again to refresh it."

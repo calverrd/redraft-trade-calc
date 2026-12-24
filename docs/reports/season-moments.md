@@ -12,10 +12,10 @@ dynasty site's, fix what it finds, wrong numbers and wrong start / sit advice fi
 the clock set to a moment, answers for Sleeper, ESPN and every data file as of then, and reads all 18 views at 1280 px, and at 390 px for fourteen of the cases. No network. Two halves, about ten minutes each (`SHARD=1/2`, `2/2`); a job
 of its own in `checks.yml`.
 
-- **65 moments:** Thursday night to Tuesday morning of a playoff week, 8 minutes after a kickoff, Weeks 1-4, a bye week, the last regular week, every playoff week, championship week to its last kickoff, a Week 18 final, January to August;
+- **69 moments** (65 until Dec 23, see the second follow-up): Thursday night to Tuesday morning of a playoff week, 8 minutes after a kickoff, Weeks 1-4, a bye week, the last regular week, every playoff week, championship week to its last kickoff, a Week 18 final, January to August;
   ties, a commissioner's change, re-seeded brackets, two-week rounds and finals, byes, divisions before and after the bracket, a median game, superflex, kickers and D/ST in two scorings, an auction, ESPN; a starter ruled out, one hurt mid-game;
   players on IR whom Sleeper projects to return, on a Wednesday, a Saturday with games on and a Monday; a starter ruled out of Monday night's game (Dec 23).
-- **49 kinds of missing data:** Sleeper down in part or in full, no bracket, lineups or their points never read, and each data file missing, empty or a week old. Plus a league saved days ago, the same with Sleeper down, an ESPN league last synced
+- **50 kinds of missing data:** Sleeper down in part or in full, no bracket, lineups or their points never read, and each data file missing, empty or a week old. Plus a league saved days ago, the same with Sleeper down, an ESPN league last synced
   on Tuesday or the week before, a page left open overnight, one failed request, half a sync.
 - **At each one:** no page errors, junk values, endless "Loading" or endless requests; the right week; nobody whose game has started is offered, moved or shown without his points; each number is the data file's in the league's scoring, kickers and defenses included;
   lineups, bids, trades and power rankings recomputed a second way; odds add up, and 100% / 0% only when settled; old or missing data is said, on every tab that uses it, and today's data gets no warning.
@@ -91,6 +91,16 @@ same, and the other 1,191 are Mondays, players ruled out of or doubtful for that
 
 Why the check had missed these: its made-up league never had anyone on IR on a roster, and it skipped the numbers of anyone with an injury tag. Now four moments put players on IR or listed Out into the lineup, the bench and the free agents, and at every
 moment whoever is on IR has to be marked, nobody else, and an Out or Doubtful tag has to count for the right week.
+
+### Second follow-up, Dec 23: two audits
+
+The fixes are in `audit-fixes-dec23.md` (not pushed until the owner's OK). **Result:** all 15,518 checks pass with them; on the version before, 31 of 650 fail in the five moments run on it. What's new in this check:
+
+- **Four moments:** a league without playoffs in Week 10, in Week 16 and after the season; two flexes that only overlap (RB/WR beside WR/TE) in a league that pays for first downs.
+- **The made-up leagues send what Sleeper really sends:** `max_keepers` 1 for a redraft league, no `draft_order` before a draft.
+- **Sleeper's projections have moved since the morning's file** (one player in five is up a quarter), and every tab has to show the number as it is now, the same as on Stats. With the file missing, empty or a week old everything still has to be right; with the
+  feed gone too, the pages have to say so (the 50th case).
+- **"Playoffs" on the Schedule Edge** is the playoff weeks still to play, and "Next 4" stops at the league's last week; **stashes** are in order of their forecast; a **redraft league** is called one.
 
 ## Numbers that change, and when
 

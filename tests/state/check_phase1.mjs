@@ -11,7 +11,7 @@ import Ajv from 'ajv';
 import { validate, unresolvedIds, save, load, assertNoCredentials, STORAGE_KEY, SCHEMA_VERSION } from '../../assets/js/state/leagueState.js';
 import { makeIndex, espnDstToSleeper } from '../../assets/js/adapters/players.js';
 import { syncSleeper, pollSleeperDraft, sleeperDraftNow, playoffByes } from '../../assets/js/adapters/sleeper.js';
-import { espnToState, syncEspn, hashMemberId } from '../../assets/js/adapters/espn.js';
+import { espnToState, syncEspn, pollEspnDraft, hashMemberId } from '../../assets/js/adapters/espn.js';
 import { mapEspnScoring } from '../../assets/js/adapters/scoringMap.js';
 import worker from '../../worker/espn-proxy.js';
 import * as F from './fixtures.mjs';
@@ -150,10 +150,22 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   const red = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(Object.assign(F.sleeperBodies(), { [`/league/${F.SLEEPER_LEAGUE}`]: { ...F.sleeperBodies()[`/league/${F.SLEEPER_LEAGUE}`], settings: { type: 0, playoff_teams: 4, waiver_type: 0 } } })), index, now: NOW });
   ok(bothValid(red.state, 'sleeper redraft') && red.state.mode === 'redraft' && red.state.settings.waivers.type === 'rolling' && red.state.settings.playoffs.byes === 0, 'sleeper: redraft league, rolling waivers, 4-team playoff 0 byes');
   // (Dec 23, audit) every redraft league Sleeper sends has max_keepers 1 or more; the type alone says whether it keeps anybody
-  for (const [t, k, want] of [[0, 1, 'redraft'], [0, 3, 'redraft'], [1, 0, 'keeper'], [1, 2, 'keeper']]) {
+  for (const [t, k, want] of [[0, 1, 'redraft'], [0, 3, 'redraft'], [1, 0, 'keeper'], [1, 2, 'keeper'], [3, 1, 'redraft']]) {
     const b = F.sleeperBodies(), key = `/league/${F.SLEEPER_LEAGUE}`; b[key] = { ...b[key], settings: { ...b[key].settings, type: t, max_keepers: k } };
     const r = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW });
     ok(r.state.mode === want, `sleeper: type ${t} with max_keepers ${k} is a ${want} league`, r.state.mode);
+    ok(r.warnings.some(x => /guillotine/.test(x)) === (t === 3), `sleeper: type ${t}: ${t === 3 ? 'a guillotine league says so' : 'no word of a guillotine'}`, r.warnings.join(' | '));
+  }
+  // (Dec 23, audit) playoffs turned off: the regular season runs through Week 18, and the rest of its schedule is read; the trade deadline
+  {
+    const b = F.sleeperBodies(), key = `/league/${F.SLEEPER_LEAGUE}`; b[key] = { ...b[key], settings: { ...b[key].settings, playoff_week_start: 0, trade_deadline: 11 } };
+    for (let w = 15; w <= 18; w++) b[`${key}/matchups/${w}`] = b[`${key}/matchups/14`].map(m => ({ ...m, points: 0, starters_points: [] }));
+    const r = await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW }), P = r.state.settings.playoffs;
+    ok(bothValid(r.state, 'sleeper no playoffs') && P.teams === 0 && P.startWeek === 0 && P.weeks === 0 && P.byes === 0, 'sleeper: no playoffs is kept as none', JSON.stringify(P));
+    ok(new Set(r.state.matchups.map(m => m.week)).size === 18, 'sleeper: no playoffs: every week through 18 is read');
+    ok(r.state.settings.tradeDeadline === 11 && !('tradeDeadline' in state.settings), 'sleeper: the trade deadline is read; none when Sleeper sends none');
+    b[key].settings.trade_deadline = 99; ok(!('tradeDeadline' in (await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW })).state.settings), 'sleeper: 99 = no deadline');
+    ok(bothValid({ ...clone(state), warnings: ['a rule that isn\'t mapped'] }, 'state with warnings'), 'a state that keeps its sync warnings validates');
   }
   ok(playoffByes(6) === 2 && playoffByes(4) === 0 && playoffByes(8) === 0 && playoffByes(12) === 4 && playoffByes(0) === 0, 'playoff byes rule');
   try { await syncSleeper('abc', { fetchJson: F.stubFetchJson({}), index }); msg = ''; } catch (e) { msg = e.message; }
@@ -220,6 +232,26 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(!F.GUIDS.some(g => json.includes(g) || json.includes(g.slice(1, -1))), 'espn: member GUIDs (same value as SWID) are never stored');
   ok(state.teams[0].ownerIds[0] === hashMemberId(F.GUIDS[0]) && hashMemberId(F.GUIDS[0]) !== hashMemberId(F.GUIDS[1]), 'espn: owners hashed, distinct');
   ok(mapEspnScoring([{ statId: 53, points: 0.5, pointsOverrides: { 6: 1 } }]).scoring.bonus_rec_te === 0.5, 'scoring map: half-PPR with TE at 1');
+  // (Dec 23, audit) "every N yards" rules, first downs, and rules that pay a position differently
+  {
+    const near = (a, b) => Math.abs(a - b) < 1e-12;
+    const m = mapEspnScoring([{ statId: 8, points: 1 }, { statId: 28, points: 1 }, { statId: 48, points: 1 }, { statId: 23, points: 0.1 }, { statId: 68, points: -1 }, { statId: 211, points: 0.5 }, { statId: 212, points: 1 }, { statId: 213, points: 1 }]);
+    ok(near(m.scoring.pass_yd, 0.04) && near(m.scoring.rush_yd, 0.1) && near(m.scoring.rec_yd, 0.1) && !m.unmapped.length, 'scoring map: every 25 / 10 / 10 yards = 0.04 / 0.1 / 0.1 a yard', JSON.stringify(m));
+    ok(m.scoring.rush_att === 0.1 && m.scoring.fum === -1 && m.scoring.pass_fd === 0.5 && m.scoring.rush_fd === 1 && m.scoring.rec_fd === 1, 'scoring map: rushing attempts, fumbles and first downs');
+    ok(near(mapEspnScoring([{ statId: 24, points: 0.1 }, { statId: 32, points: 2 }]).scoring.rush_yd, 0.12), 'scoring map: a per-yard rule and an every-100 one add up');
+    const o = mapEspnScoring([{ statId: 53, points: 1, pointsOverrides: { 2: 0.5, 4: 1, 6: 1.5, 16: 0 } }, { statId: 25, points: 6, pointsOverrides: { 0: 4, 16: 0 } }, { statId: 43, points: 6, pointsOverrides: { 16: 0 } }]);
+    ok(o.scoring.bonus_rec_rb === -0.5 && o.scoring.bonus_rec_te === 0.5 && !('bonus_rec_wr' in o.scoring), 'scoring map: a running back\'s own catch value', JSON.stringify(o.scoring));
+    ok((o.byPosition || []).join() === '25', 'scoring map: a rule that pays a position differently on anything else is reported (a D/ST override on it isn\'t)', (o.byPosition || []).join());
+    const r = clone(raw); r.settings.scoringSettings.scoringItems.push({ statId: 25, points: 6, pointsOverrides: { 0: 4 } });
+    ok(espnToState(r, { index, now: NOW }).warnings.some(w => /pay a position differently.*stat ids 25/.test(w)), 'espn: and the sync says so');
+    ok(state.settings.starterSlots.map(s => s.slot).join() === 'QB,RB,WR,TE,FLEX,DST,K', 'espn: spots in the usual order, D/ST and K last', state.settings.starterSlots.map(s => s.slot).join());
+  }
+  // (Dec 23, audit) live polling with a keeper placed late: the picks before it arrive, and so does an order set since the sync
+  {
+    const s = clone(state); s.draft.picks = s.draft.picks.filter(p => p.pickNo === 7); s.draft.lastPickSeen = 7; s.draft.slotToTeam = {};
+    const got = await pollEspnDraft(s, { index, fetchFn: async () => ({ ok: true, status: 200, json: async () => clone(raw) }) });
+    ok(got.map(p => p.pickNo).join() === '1,2,3,4,5,6,8' && s.draft.picks.length === 8 && s.draft.slotToTeam['1'] === '1', 'espn poll: picks before the last placed keeper, and the draft order', got.map(p => p.pickNo).join());
+  }
 }
 
 // ---------- credentials: the private ESPN path ----------

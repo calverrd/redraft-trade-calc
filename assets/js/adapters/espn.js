@@ -5,10 +5,10 @@
 // (cwendt94/espn-api); ESPN publishes no docs for it.
 
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=f081ea1d';
-import { mapEspnScoring } from './scoringMap.js?v=a5d14550';
+import { mapEspnScoring } from './scoringMap.js?v=f1234849';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=c6eac63f';
-import { playoffRounds } from '../engines/vorp.js?v=df06efe5';
+import { playoffByes } from './sleeper.js?v=8f781dae';
+import { playoffRounds } from '../engines/vorp.js?v=623694f6';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];
@@ -34,6 +34,8 @@ const SLOT_MAP = {
   17: { slot: 'K', eligible: ['K'] },
   23: { slot: 'FLEX', eligible: ['RB', 'WR', 'TE'] }
 };
+// the order the League page lists the spots in; ESPN's ids would put D/ST and K above FLEX (Dec 23, audit)
+const SLOT_ORDER = ['QB', 'RB', 'WR', 'TE', 'RB_WR_FLEX', 'WR_TE_FLEX', 'FLEX', 'SF', 'DST', 'K'];
 const BENCH = 20, IR = 21;
 const NOT_STARTING = new Set([BENCH, IR]);
 // player.defaultPositionId -> position
@@ -95,8 +97,9 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
     if (!slots.has(m.slot)) slots.set(m.slot, { slot: m.slot, count: 0, eligible: m.eligible.slice() });
     slots.get(m.slot).count += n;
   }
-  const { scoring, unmapped } = mapEspnScoring(s.scoringSettings?.scoringItems || []);
+  const { scoring, unmapped, byPosition } = mapEspnScoring(s.scoringSettings?.scoringItems || []);
   if (unmapped.length) warnings.push(`${unmapped.length} ESPN scoring rule(s) not mapped yet: stat ids ${unmapped.map(u => u.statId).join(', ')}`);
+  if (byPosition.length) warnings.push(`${byPosition.length} ESPN scoring rule(s) pay a position differently and only the general value is used: stat ids ${byPosition.join(', ')}`);
 
   // players: every ESPN id -> a Sleeper id through players.json; team defenses by their team
   const espnInfo = new Map();
@@ -224,7 +227,7 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
     settings: {
       numTeams: num(s.size) || teams.length,
       scoring,
-      starterSlots: [...slots.values()],
+      starterSlots: [...slots.values()].sort((a, b) => SLOT_ORDER.indexOf(a.slot) - SLOT_ORDER.indexOf(b.slot)),
       benchSlots: bench,
       irSlots,
       // playoffs start the week after the regular season's last matchup period

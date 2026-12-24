@@ -22,7 +22,9 @@ seasons before it was built. "Miss" = average error in PPR points; lower is bett
 
 **Rest-of-season projections** (`scripts/backtests/ros_lab/run4.py`, `RESULTS_run4.md`). Our model had only been compared
 with season averages. FantasyPros' rest-of-season consensus beats it at every position; blending in the consensus rank and
-injury status beats both. Walk-forward, 2021-2025:
+injury status beats our model at every position. (Dec 23, audit: this said "beats both". Against the consensus alone, turned
+into points by a curve on the rank, the blend is level at QB, RB and WR, and better at TE: rank order +0.040 [+0.024, +0.056],
+5 of 5 seasons. So for three positions this number is the experts' ranks as a stat line.) Walk-forward, 2021-2025:
 
 | Miss per game | Season average | Our model (live now) | New, fresh ranks (Fri-Mon) | New, week-old ranks (Tue-Thu) |
 | --- | --- | --- | --- | --- |
@@ -98,6 +100,18 @@ backtests above are the evidence.
   beyond the next (weekly snapshots started Dec 18; gradable in 2027).
 - Weeks 1-3 have no rest-of-season projections: the model starts in Week 4. A consensus-based version is the clearest
   next gain, and there is all summer to build it.
+- (Dec 23, audit) Every tab reads Sleeper's stat lines live for the week the site is on, as Stats always did. `sleeper_week.json`
+  is what they use when Sleeper doesn't answer.
+- (Dec 23, audit, owner) Old FantasyCalc values don't exist, so from now on one copy a week is kept in `data/snapshots/values/` (`scripts/snapshot_values.py`; the first is Dec 19's). A season of them
+  grades the 50 / 50 trade blend, Buy & Sell's score and next season's 0.6 / 0.4 blend against the real market.
+- (Dec 23, audit) The rest-of-season model was graded after Weeks 4 to 14. After Weeks 15 and 16 it runs on Week 14's weights and
+  ranges, ungraded.
+- (Dec 23, audit) Quoted here, on the pages or in the code, with no script in the repo: the 50 / 50 trade blend (0.476 / 0.475 / 0.470 in
+  `trade.js`), Buy & Sell's 0.103 / 0.110 and +0.9 / -0.5, the playoff-odds pull, Doubtful players' 1% and the healthy-QB rule. The pull was
+  worked out again on 510 matchups of the same league (2019-2026): log loss 0.686 without it, 0.663 at 4 or 5 games, level from 3 to 8. So 4
+  stands; the figures above don't come back.
+- (Dec 23, audit) Sleeper's projected first downs aren't a projection: it sends a tenth of the projected yards for every player, every season
+  since 2018. Really it's about half of that (a back's rushes: 2.6 a game against 5.0 projected, 2021-2026). See `audit-fixes-dec23.md`.
 
 ## Checks
 

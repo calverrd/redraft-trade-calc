@@ -4,12 +4,12 @@
 // tracker, draft plans that were tested, and the track record: every number about how the calls did comes from
 // data/preseason_model.json, written by scripts/preseason/fit_model.py. The 2026 board is a look-back: what the board
 // would have said before the season (model fit on 2012-2025), next to how each player did.
-import { h, ACC, POS_TEXT } from './dom.js?v=122a324a';
-import { getModel, fmt } from '../model.js?v=21110d0f';
-import { marketFormat } from '../engines/trade.js?v=bc2235cb';
+import { h, ACC, POS_TEXT, searchKey } from './dom.js?v=3fb192dc';
+import { getModel, fmt } from '../model.js?v=36c61cbe';
+import { marketFormat } from '../engines/trade.js?v=8ee427e4';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=c400e575';
 import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=bdb68c3c';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=239c46dd';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=05a5df9d';
 
 const MODEL_URL = './data/preseason_model.json';
 const INDEX_URL = './data/preseason/index.json';
@@ -146,9 +146,9 @@ export async function render(el) {
     kids.push(h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2', 'aria-label': 'Rankings' }, tableBox));
 
     function drawTable() {
-      const v = S.view, q = S.q.trim().toLowerCase();
+      const v = S.view, q = searchKey(S.q);
       if (v === 'K' || v === 'DST') {
-        const list = (board.kdst || []).filter(p => p.pos === v && (!q || p.name.toLowerCase().includes(q)));
+        const list = (board.kdst || []).filter(p => p.pos === v && (!q || searchKey(p.name).includes(q)));
         tableBox.replaceChildren(
           h('p', { class: `${MUTED} mb-2` }, `By ADP. Not ranked by value: draft ${v === 'K' ? 'a kicker' : 'a defense'} in your last two rounds (or stream).`),
           h('table', { class: 'w-full text-sm', 'data-board': v }, h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, h('th', {}, '#'), h('th', {}, 'Name'), h('th', {}, 'ADP'))),
@@ -157,7 +157,7 @@ export async function render(el) {
       }
       // position lists stop where drafts do (ADP 250), keepers always shown
       let list = v === 'Overall' ? ranked.slice(0, OVERALL_ROWS) : ranked.filter(r => r.pos === v && (r.price <= POS_MAX_ADP || kept.has(r.id)));
-      list = list.filter(r => (!S.hideKept || !kept.has(r.id)) && (!S.late || r.price > lateFrom) && (S.list === 'all' || lists.get(r.id) === S.list) && (!q || r.name.toLowerCase().includes(q)));
+      list = list.filter(r => (!S.hideKept || !kept.has(r.id)) && (!S.late || r.price > lateFrom) && (S.list === 'all' || lists.get(r.id) === S.list) && (!q || searchKey(r.name).includes(q)));
       const cols = look ? 7 : 6;
       const head = h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400 align-bottom' },
         h('th', { class: 'py-1 pr-1 sm:pr-2' }, '#'), h('th', {}, 'Player'),

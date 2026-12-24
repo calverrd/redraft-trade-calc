@@ -6,7 +6,8 @@ Scoring, on made-up plays through the real functions (build_stats.py runs on imp
     taken back and the PAT after any TD still count;
   - the muffed-kick TD is a defensive TD, not a special-teams one; a returner caught in his own end zone is a safety for the punting team;
   - the second fumble on a play counts for whoever takes it back;
-  - a blocked field goal or PAT is a miss.
+  - a blocked field goal or PAT is a miss;
+  - a failed fourth down is a stop, unless it ends in a return TD or a safety.
 Projection: the formula by hand on a small season (favorite, underdog, fixed dome, retractable roof before and after the game, cold outdoor weeks, an estimated line), the weights the
 same in stats.html.
 Failure injection: each old rule put back gives a different number.
@@ -21,7 +22,7 @@ SRC = open(os.path.join(ROOT, "scripts", "build_stats.py"), encoding="utf-8").re
 PAGE = open(os.path.join(ROOT, "stats.html"), encoding="utf-8").read()
 COLS = ["game_id", "week", "season_type", "home_team", "away_team", "posteam", "defteam", "play_type", "sack", "interception", "fumble_lost", "touchdown", "td_team", "fumbled_1_team",
         "fumble_recovery_1_team", "fumbled_2_team", "fumble_recovery_2_team", "forced_fumble_player_1_team", "forced_fumble_player_2_team", "safety", "punt_blocked", "field_goal_result",
-        "extra_point_result", "defensive_two_point_conv", "yards_gained", "two_point_attempt", "total_home_score", "total_away_score", "posteam_score", "posteam_score_post"]
+        "extra_point_result", "defensive_two_point_conv", "yards_gained", "two_point_attempt", "total_home_score", "total_away_score", "posteam_score", "posteam_score_post", "fourth_down_failed"]
 
 
 def builder(src=SRC):
@@ -70,6 +71,16 @@ class Scoring(unittest.TestCase):
         d = two("HOM", "HOM", "AWY"); self.assertEqual((d["AWY"]["fr"], d["HOM"]["fr"]), (1, 0))     # HOM picks up its own, loses it again
         d = two("AWY", "AWY", "HOM"); self.assertEqual((d["AWY"]["fr"], d["HOM"]["fr"]), (1, 1))     # AWY takes it and fumbles it back
         d = two("AWY", "AWY", "AWY"); self.assertEqual((d["AWY"]["fr"], d["HOM"]["fr"]), (1, 0))     # AWY takes it, fumbles, keeps it
+
+    def test_fourth_down_stops(self):
+        stop = lambda **k: dict(fourth_down_failed=1, **k); s4 = lambda *p, **k: {t: r["stop4"] for t, r in defense(list(p), **k).items()}
+        # an incompletion, a sack, a run short and an interception on fourth down, one of them against AWY; a fourth down converted
+        plays = [stop(play_type="pass"), stop(play_type="pass", sack=1), stop(play_type="run"), stop(play_type="pass", interception=1), stop(posteam="AWY", defteam="HOM"), dict(fourth_down_failed=0)]
+        self.assertEqual(s4(*plays), {"AWY": 4, "HOM": 1})
+        # Sleeper doesn't count one that ends in a return TD or a safety (a punter running out of his own end zone)
+        ends = [stop(play_type="pass", interception=1, touchdown=1, td_team="AWY"), stop(fumble_lost=1, touchdown=1, td_team="AWY", fumbled_1_team="HOM", fumble_recovery_1_team="AWY"), stop(safety=1, posteam_score=0, posteam_score_post=0)]
+        self.assertEqual(s4(*ends, away=14), {"AWY": 0, "HOM": 0})
+        for old in (' and col(r, "touchdown") != 1', ' and col(r, "safety") != 1'): self.assertGreater(s4(*ends, away=14, src=SRC.replace(f'"fourth_down_failed") == 1 and col(r, "touchdown") != 1 and col(r, "safety") != 1', f'"fourth_down_failed") == 1 and col(r, "touchdown") != 1 and col(r, "safety") != 1'.replace(old, "")))["AWY"], 0)
 
     def test_blocked_kicks_are_misses(self):
         w = pd.DataFrame([dict(position="K", week=3, team="AWY", opponent_team="HOM", fg_made_20_29=1, fg_missed=1, fg_blocked=1, pat_made=2, pat_missed=0, pat_blocked=1), dict(position="QB", week=3, team="AWY", opponent_team="HOM", fg_missed=9)])

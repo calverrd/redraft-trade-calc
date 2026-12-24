@@ -131,6 +131,17 @@ const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(
     const wrong = KEYS.filter(k => { const u = uncounted(set({ [k]: 3 }, 'K', 'DST')); return (all({ [k]: 3 }) !== base) === (u.K.length + u.DST.length > 0); }); ok(!wrong.length, 'a K or D/ST key either counts or is named as left out', wrong.join(', '));
   }
   const U = uncounted(set({ def_4_and_stop: 2, sack: 1, idp_tkl: 1, st_td: 6, fum_rec_td: 6, def_3_and_out: 0 }, 'DST')); ok(JSON.stringify(U) === '{"K":[],"DST":["fourth-down stops"]}' && !uncounted(set({ def_4_and_stop: 2 }, 'K')).DST.length, "only what the league gives points for, at a position it starts; players' own keys aren't a defense's", JSON.stringify(U));
+  // (Dec 23, audit) a stats file with the fourth-down stops column (scripts/build_stats.py) counts them, on the page and in the engine alike; one from before still names them
+  {
+    const s4 = { ...stats, def: stats.def.cols.includes('stop4') ? stats.def : { cols: [...stats.def.cols, 'stop4'], rows: stats.def.rows.map((r, i) => [...r, i % 3]) } }, s0 = { ...stats, def: { cols: stats.def.cols.filter(c => c !== 'stop4'), rows: stats.def.rows.map(r => r.slice(0, stats.def.cols.filter(c => c !== 'stop4').length)) } };
+    const sc = { ...DEF_STD, def_4_and_stop: 2 }, L4 = set({ def_4_and_stop: 2, sack: 1 }, 'DST'), w = left[0], tm = lines.g.find(g => g[0] === w)?.[1];
+    ok(!uncounted(L4, s4).DST.length && uncounted(L4, s0).DST.join() === 'fourth-down stops', 'fourth-down stops: counted once the stats file has them, named until then', JSON.stringify([uncounted(L4, s4), uncounted(L4, s0)]));
+    if (tm) {
+      const a = kdstProjector(s4, lines, { DST: sc }).DST(tm, w), b = kdstProjector(s4, lines, { DST: DEF_STD }).DST(tm, w), old = kdstProjector(s0, lines, { DST: sc }).DST(tm, w), old0 = kdstProjector(s0, lines, { DST: DEF_STD }).DST(tm, w); give('__r', s4.def.rows.map(r => Object.fromEntries(s4.def.cols.map((c, i) => [c, r[i]])))); give('__d', sc);   // the page keeps a season's rows as objects
+      const pg = J(`(() => { const D = dstProjector({ ...STATS.files[${season}], def: __r }, __d, false, linesIdx()), g = LINES.data.g.find(x => x[0] === ${w} && x[1] === '${tm}'); const r = D.projOf(teamKey(g[1]), teamKey(g[2]), g[0]); return r && r.pj; })()`);
+      ok(a > b + 0.5 && Math.abs(old - old0) < 1e-9 && Math.abs(pg - a) < 1e-9, 'and they move the projection, the same on the page', [a, b, old, old0, pg].map(x => x?.toFixed?.(2)).join());
+    }
+  }
   const said = (...p) => kdstScoringText({ kdstInLeague: { K: true, DST: true }, kdstUncounted: U }, p); ok(said('K', 'DST') === "your league's scoring (not counting fourth-down stops)" && said('K') === "your league's scoring" && kdstScoringText({ kdstInLeague: { K: false, DST: false }, kdstUncounted: U }) === 'standard scoring' && kdstScoringText({ kdstInLeague: { K: false, DST: true }, kdstUncounted: U }) === "your league's scoring for D/ST (not counting fourth-down stops), standard scoring for K", 'and the page says so', said('K', 'DST'));
 }
 

@@ -1,8 +1,8 @@
 // League page math (CLAUDE.md §4 #league): standings, all-play, Monte Carlo playoff odds, remaining strength of
 // schedule, power rankings and the playoff-weeks matrix. A week counts as played once the league's current week is
 // past it (the current week's games may still be going).
-import { fantasyWeeks } from './vorp.js?v=df06efe5';
-import { teamWeek } from './lineup.js?v=077bebec';
+import { fantasyWeeks } from './vorp.js?v=623694f6';
+import { teamWeek } from './lineup.js?v=c75f527b';
 import { easternDay } from './gameClock.js?v=a6614dfd';
 
 export const playedRows = state => {
@@ -104,6 +104,13 @@ export function certain(teams, wins, left, spots) {
   }));
 }
 
+/** What a page about trades says once this season's deadline is behind you, or null. (Dec 23, audit: Buy & Sell and the Trade Calc went on as if trades
+ *  were open. Sleeper sends the week; ESPN's isn't read.) */
+export function deadlinePassed(state) {
+  const d = state?.settings?.tradeDeadline;
+  return d && state.currentWeek > d && state.currentWeek <= 18 ? `Your league's trade deadline was week ${d}, so no trade can go through this season.` : null;
+}
+
 /** Is the league split into divisions? (ESPN lists one division for a league that isn't.) */
 export const splitLeague = settings => (settings.divisions || []).length > 1;
 
@@ -121,10 +128,11 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null 
   const sched = remainingSchedule(state), sc = teamScoring(state);
   const weeks = Object.keys(sched);
   // status: 'final' once the regular season is over; 'preseason' before Week 1; 'no_schedule' mid-season with no
-  // remaining pairings to simulate (odds not shown); else 'simulated'
+  // remaining pairings to simulate (odds not shown); 'no_playoffs' in a league that plays none; else 'simulated'
   const final = state.currentWeek > regEnd || (regEnd > 0 && recorded(state).weeks >= regEnd);
   const status = final ? 'final' : weeks.length ? 'simulated' : state.currentWeek === 0 ? 'preseason' : 'no_schedule';
   const none = more => ({ odds: Object.fromEntries(teams.map(id => [id, { playoff: null, bye: null, avgSeed: null }])), weeksLeft: 0, sims: 0, final: false, status, ...more });
+  if (P.startWeek === 0 && P.teams === 0) return none({ status: 'no_playoffs' });   // (Dec 23, audit) a league without playoffs has no odds, seeds or byes
   if (status === 'preseason' || status === 'no_schedule') return none();
   const split = splitLeague(state.settings);
   const base = Object.fromEntries(state.teams.map(t => [t.teamId, { w: t.record.wins + t.record.ties / 2, pf: t.pf }]));

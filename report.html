@@ -806,6 +806,16 @@
       if (e.data.type === 'dtc-league') { setLeague(e.data); return; }
       if (e.data.type === 'dtc-theme') document.documentElement.classList.toggle('dark', e.data.theme === 'dark');
     });
+    // (redraft-trade-calc, Dec 23, audit) opened as a full page: the league the Weekly tab last sent it, and when that was read (nothing here reads it again)
+    if (window.parent === window) {
+      try {
+        const m = JSON.parse(localStorage.getItem('rtc_report_page') || 'null');
+        if (m && m.type === 'dtc-league') {
+          setLeague(m);
+          if (m.at) $('#sub').insertAdjacentHTML('afterend', `<p data-league-asof class="hint">Your league as of ${new Date(m.at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}. Open the Weekly tab to read it again.</p>`);
+        }
+      } catch (e) {}
+    }
     if (window.parent !== window) {
       try { window.parent.postMessage({ type: 'dtc-ready' }, location.origin); } catch (e) {}
       // (Dec 9 audit W-08) round UP the real height: offsetHeight rounds, so a 2335.46 px body in a 2335 px frame showed a

@@ -2,7 +2,7 @@
 // Field meanings below are from Sleeper's API docs (docs.sleeper.com) unless a comment says otherwise.
 
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=f081ea1d';
-import { playoffRounds } from '../engines/vorp.js?v=df06efe5';
+import { playoffRounds } from '../engines/vorp.js?v=623694f6';
 
 const API = 'https://api.sleeper.app/v1';
 
@@ -102,6 +102,8 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   if (!league || !league.league_id) throw new Error('Sleeper found no league with that ID.');
   const st = league.settings || {};
   if (st.type === 2) throw new Error('This is a dynasty league. This site is for redraft and keeper leagues; use the dynasty site instead.');
+  // (Dec 23, audit) type 3: a guillotine league, about 3 in 100. No site feature knows about the cuts, so say what the numbers here are
+  if (st.type === 3) warnings.push('This is a guillotine league: the lowest team is cut each week and its players go to waivers. It\'s read here as a plain redraft league, so records, power rankings and trades don\'t know about the cuts.');
   const [users, rosters, tradedRaw, nfl, drafts] = await Promise.all([
     fetchJson(`/league/${id}/users`), fetchJson(`/league/${id}/rosters`, true), fetchJson(`/league/${id}/traded_picks`),
     fetchJson('/state/nfl'), fetchJson(`/league/${id}/drafts`).catch(() => [])
@@ -165,7 +167,9 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   // matchups: weeks 1..current week (a finished season: through the last playoff week), plus the rest of the regular
   // season's schedule (rows with no points yet), which playoff odds and strength of schedule need. Sleeper lists the
   // regular season's pairings ahead of time; playoff pairings only appear once the bracket is set.
-  const regEnd = num(league.settings?.playoff_week_start) > 1 ? num(league.settings.playoff_week_start) - 1 : 0;
+  // (Dec 23, audit) playoff_week_start 0 = no playoffs: the regular season runs through Week 18
+  const noPlayoffs = st.playoff_week_start != null && num(st.playoff_week_start) === 0;
+  const regEnd = noPlayoffs ? 18 : num(st.playoff_week_start) > 1 ? num(st.playoff_week_start) - 1 : 0;
   const lastWeek = Math.min(Math.max(currentWeek || 0, currentWeek > 0 ? regEnd : 0), 18);
   // a week that fails is asked for once more; then the last sync's rows stand in, and if there are none the week is listed as missing, so records and
   // odds are never quietly worked out without it (Dec 22)
@@ -245,7 +249,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   const leftOut = dropped.map(id => ({ id, reason: pickMeta.get(id)?.position && !POS[pickMeta.get(id).position] ? 'non_fantasy' : 'unknown' }));
   const keepPicks = draftPicks.filter(p => players[p.playerId]);
 
-  const playoffTeams = num(st.playoff_teams);
+  const playoffTeams = noPlayoffs ? 0 : num(st.playoff_teams), deadline = num(st.trade_deadline);
   const state = {
     schemaVersion: SCHEMA_VERSION,
     syncedAt: now.toISOString(),
@@ -261,7 +265,8 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
       starterSlots: [...slots.values()],
       benchSlots: bench,
       irSlots: num(st.reserve_slots),
-      playoffs: { teams: playoffTeams, startWeek: num(st.playoff_week_start), byes: playoffByes(playoffTeams), weeks: playoffWeeks(st) },
+      playoffs: { teams: playoffTeams, startWeek: num(st.playoff_week_start), byes: playoffByes(playoffTeams), weeks: noPlayoffs ? 0 : playoffWeeks(st) },
+      ...(deadline >= 1 && deadline <= 18 ? { tradeDeadline: deadline } : {}),   // the last week trades go through; Sleeper sends 99 for none
       median: num(st.league_average_match) === 1,   // every team also plays the week's median: two results a week
       divisions,
       waivers: { type: WAIVER[st.waiver_type] || 'rolling', budget: faabBudget },

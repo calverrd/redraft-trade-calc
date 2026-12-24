@@ -195,7 +195,7 @@ for (const width of [1280, 390]) {
 // a redraft league whose draft is done opens on its board (there's no next-draft plan)
 {
   const rb = F.sleeperBodies({ type: 0 });
-  rb[`/league/${L}`] = { ...rb[`/league/${L}`], settings: { ...rb[`/league/${L}`].settings, max_keepers: 0 } };   // a plain redraft league
+  rb[`/league/${L}`] = { ...rb[`/league/${L}`], settings: { ...rb[`/league/${L}`].settings, max_keepers: 1 } };   // a plain redraft league: Sleeper sends 1 for those (Dec 23)
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await ctx.route('**/*', route => {
     const u = new URL(route.request().url());

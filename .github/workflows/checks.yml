@@ -26,6 +26,7 @@ jobs:
       - run: node tests/site/check_shell.mjs
       - run: node tests/site/check_stats_page.mjs
       - run: node tests/site/check_draft_page.mjs
+      - run: node tests/site/check_audit_page.mjs
       - run: node tests/site/check_preseason_page.mjs
       - run: node tests/site/check_syntax.mjs .
       - run: node tests/site/check_stamps.mjs
@@ -35,8 +36,8 @@ jobs:
       - run: node tests/site/check_models.mjs   # needs pandas: it runs scripts/proj/kdst_log.py beside the page
       - run: python3 tests/report/test_report_redraft.py
       - run: python3 tests/preseason/test_preseason.py
-  # (Dec 22, owner: "Normal audits read the site on an ordinary day") every tab at 65 moments of a season (games on, playoff weeks, ties, odd leagues),
-  # with 49 kinds of missing or old data, and at phone width for 14 of them. About 20 minutes in all, so its own job in two halves; free on a public repo.
+  # (Dec 22, owner: "Normal audits read the site on an ordinary day") every tab at 69 moments of a season (games on, playoff weeks, ties, odd leagues),
+  # with 50 kinds of missing or old data, and at phone width for 14 of them. About 20 minutes in all, so its own job in two halves; free on a public repo.
   moments:
     runs-on: ubuntu-latest
     timeout-minutes: 30

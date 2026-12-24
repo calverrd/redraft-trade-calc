@@ -1,7 +1,7 @@
 // Reading a league and saving it: one path for the League tab's Sync button and for any tab that finds the saved league too old to give advice from.
 import { validate, unresolvedIds, save, load } from './state/leagueState.js?v=f081ea1d';
-import { syncSleeper } from './adapters/sleeper.js?v=c6eac63f';
-import { syncEspn } from './adapters/espn.js?v=93ac7f9f';
+import { syncSleeper } from './adapters/sleeper.js?v=8f781dae';
+import { syncEspn } from './adapters/espn.js?v=de0e62d3';
 import { playedSince } from './engines/gameClock.js?v=a6614dfd';
 import { ESPN_WORKER_URL } from './config.js?v=edfe995a';
 
@@ -22,6 +22,7 @@ export async function readLeague({ platform, leagueId, season, creds = null, ind
   const { state, warnings } = platform === 'espn'
     ? await syncEspn(leagueId, season, { index, creds, workerUrl: ESPN_WORKER_URL })
     : await syncSleeper(leagueId, { index, prev: load()?.state || null });
+  if (warnings.length) state.warnings = warnings;   // (Dec 23, audit) kept with the league: a rule that isn't mapped is still not mapped on the next visit
   const check = await checkState(state);
   if (check.errors.length === 0 && !(auto && load()?.state?.leagueId !== state.leagueId)) save(state);
   return { state, warnings, check };

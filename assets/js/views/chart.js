@@ -1,9 +1,9 @@
 // Trade Chart: every player's blended redraft value for the synced league (or default 12-team PPR settings), tiered,
 // with overall and position rank, 30-day market trend and rest-of-season points per game.
-import { h, ACC, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=21110d0f';
-import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
-import { tiers } from '../engines/trade.js?v=bc2235cb';
+import { h, ACC, warnings, searchKey } from './dom.js?v=3fb192dc';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=36c61cbe';
+import { kdstScoringText, kdstStarted } from '../engines/kdst.js?v=8740fb5e';
+import { tiers } from '../engines/trade.js?v=8ee427e4';
 
 const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
 const PAGE = 150;
@@ -45,9 +45,9 @@ export async function render(el) {
       class: `px-2 py-1 rounded text-sm ${p === pos ? ACC : 'bg-slate-100 dark:bg-slate-800'}`,
       onclick: () => { pos = p; shown = PAGE; draw(); }
     }, p)));
-    const ql = q.toLowerCase();
+    const ql = searchKey(q);
     const list = table.rows.map((r, i) => ({ r, t: tier[i] })).filter(({ r }) =>
-      (pos === 'All' || r.pos === pos) && (!ql || r.name.toLowerCase().includes(ql)) &&
+      (pos === 'All' || r.pos === pos) && (!ql || searchKey(r.name).includes(ql)) &&
       (owner === 'all' || (owner === 'fa' && !r.owner) || (owner === 'mine' && r.owner === mine) || (owner.startsWith('t:') && r.owner === owner.slice(2))));
     let lastTier = null;
     tbody.replaceChildren(...list.slice(0, shown).flatMap(({ r, t }) => {
@@ -98,8 +98,9 @@ export function notes({ table, ros, values, state }) {
   if (table.proj.extras.length) lines.push(`Points for ${table.proj.extras.map(k => EXTRA_NAME[k] || k).join(', ')}${table.proj.sleeperWeek ? ` after week ${table.proj.nextWeek}` : ''}: his projected yards (attempts for completions, lost fumbles for fumbles) times what players at his position have averaged on them this season.`);
   // Sleeper's line for the coming week has every kind of scoring; the rest-of-season model's hasn't
   if (table.proj.unprojected.length) lines.push(`${table.proj.sleeperWeek ? `Counted in week ${table.proj.nextWeek} only, not in the weeks after it` : 'Not in the projections'}: your scoring's ${table.proj.unprojected.join(', ')} points.`);
-  if (table.proj.kdst) lines.push(`Kickers and defenses: the Schedule Edge projection (each team's scoring, the opponent, the betting line, domes) in ${kdstScoringText(table.proj)}, from the dynasty calculator. No market value.`);
-  else if (state) lines.push('Kickers and defenses are valued from the points they have scored in your league\'s lineups (no market value).');
+  const on = kdstStarted(state), kd = on.length === 2 ? 'Kickers and defenses' : on[0] === 'K' ? 'Kickers' : on.length ? 'Defenses' : '';   // the ones the league starts (Dec 23, audit)
+  if (kd && table.proj.kdst) lines.push(`${kd}: the Schedule Edge projection (each team's scoring, the opponent, the betting line, domes) in ${kdstScoringText(table.proj, on)}, from the dynasty calculator. No market value.`);
+  else if (kd && state) lines.push(kd + ' are valued from the points they have scored in your league\'s lineups (no market value).');
   if (values) lines.push(`Market values: FantasyCalc ${table.format}, 12 teams (${new Date(values.updated).toLocaleDateString()}).`);
   return h('ul', { class: 'mt-4 text-xs text-slate-500 dark:text-slate-400 list-disc pl-5 space-y-0.5' }, lines.map(l => h('li', {}, l)));
 }

@@ -1,12 +1,13 @@
 // Trade Calc: Redraft / Keeper evaluator. Redraft: players only. Keeper: adds keeper surplus, and next year's picks
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
-import { h, ACC, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=21110d0f';
-import { countedWeeks } from '../engines/lineup.js?v=077bebec';
+import { h, ACC, warnings, searchKey } from './dom.js?v=3fb192dc';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=36c61cbe';
+import { countedWeeks } from '../engines/lineup.js?v=c75f527b';
 import { cleanRules, buildKeeperCtx, solve, planSeason } from '../engines/keeper.js?v=c400e575';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=239c46dd';
-import { evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS, marketFormat } from '../engines/trade.js?v=bc2235cb';
+import { deadlinePassed } from '../engines/leagueMath.js?v=2fa42d27';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=05a5df9d';
+import { marketFormat, evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=8ee427e4';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"
@@ -28,7 +29,7 @@ export async function render(el) {
   const S = {
     mode: state?.mode === 'keeper' ? 'keeper' : 'redraft', surplus: true,
     strength: ADJ.defaultStrength, discount: FUTURE_DISCOUNT.default, rule: { ...KEEPER_RULE_DEFAULT, dollarIncrease: rules.dollarIncrease },
-    sides: [{ teamId: mine, items: [] }, { teamId: teams.find(t => t.teamId !== mine)?.teamId || null, items: [] }]
+    sides: [{ teamId: mine, items: [], msg: '' }, { teamId: teams.find(t => t.teamId !== mine)?.teamId || null, items: [], msg: '' }]
   };
   const vals = nextYearValues(table), vpd = valuePerDollar({ vals, settings, state });
   const picks = state ? nextYearPicks(state, state.draft?.rounds || 15) : [];
@@ -47,6 +48,14 @@ export async function render(el) {
   // player search: "Name (POS, TEAM)" -> id
   const label = r => `${r.name} (${r.pos}${r.nflTeam ? `, ${r.nflTeam}` : ''})`;
   const byLabel = new Map(table.rows.map(r => [label(r), r.id]));
+  /** The player a typed name means: {id}, or {msg} when it's nobody or more than one. The list's own label always works; so does his whole name, or any
+   *  part that only one player has, whatever the punctuation. */
+  const find = text => {
+    if (byLabel.has(text)) return { id: byLabel.get(text) };
+    const k = searchKey(text); if (!k) return {};
+    const same = table.rows.filter(r => searchKey(r.name) === k), hits = same.length ? same : table.rows.filter(r => searchKey(r.name).includes(k));
+    return hits.length === 1 ? { id: hits[0].id } : { msg: hits.length ? `More than one player matches "${text.trim()}". Pick one from the list.` : `No player matches "${text.trim()}".` };
+  };
   const datalist = h('datalist', { id: 'calc-players' }, table.rows.slice(0, 800).map(r => h('option', { value: label(r) })));
 
   const modeBox = h('div', { class: 'mt-3 inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'Mode' });
@@ -70,16 +79,23 @@ export async function render(el) {
       const sel = h('select', { class: 'border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900 max-w-[60%]', 'aria-label': `Side ${i ? 'B' : 'A'} team` },
         teams.map(t => h('option', { value: t.teamId, selected: t.teamId === side.teamId }, `${t.name}${t.teamId === mine ? ' (you)' : ''}`)));
       // this side's items come from the OTHER team (unchanged); the other side's items came from this side's old team
-      sel.addEventListener('change', () => { side.teamId = sel.value; S.sides[1 - i].items = []; draw(); });
+      sel.addEventListener('change', () => { side.teamId = sel.value; S.sides[1 - i].items = []; S.sides.forEach(s => { s.msg = ''; }); draw(); });
       head.append(sel);
     }
     card.append(head);
     // what this side receives comes from the OTHER side's team
     const fromTeam = teams.find(t => t.teamId === S.sides[1 - i].teamId);
     const input = h('input', { list: 'calc-players', placeholder: 'Add a player', class: 'border rounded px-2 py-1 w-full text-sm bg-white dark:bg-slate-900', 'aria-label': `Add a player to side ${i ? 'B' : 'A'}` });
-    const add = it => { if (!side.items.some(x => JSON.stringify(x) === JSON.stringify(it))) side.items.push(it); draw(); };
-    input.addEventListener('change', () => { const id = byLabel.get(input.value); if (id) add({ kind: 'player', id }); });
-    card.append(h('div', { class: 'mt-2' }, input));
+    const add = it => {
+      side.msg = '';
+      // (Dec 23, audit) getting a player you already have used to win the trade by his whole value
+      const own = it.kind === 'player' && side.teamId && table.byId.get(it.id)?.owner === side.teamId;
+      if (own) side.msg = `${table.byId.get(it.id).name} is already on ${teamName(state, side.teamId)}.`;
+      else if (!side.items.some(x => JSON.stringify(x) === JSON.stringify(it))) side.items.push(it);
+      draw();
+    };
+    input.addEventListener('change', () => { const x = find(input.value); if (x.id) add({ kind: 'player', id: x.id }); else if (x.msg) { side.msg = x.msg; draw(); } });
+    card.append(h('div', { class: 'mt-2' }, input), side.msg ? h('p', { class: 'mt-1 text-xs text-amber-700 dark:text-amber-300', role: 'status', 'data-side-msg': '1' }, side.msg) : '');
     if (fromTeam) {
       const roster = [...fromTeam.roster, ...fromTeam.ir].map(id => table.byId.get(id)).filter(Boolean).sort((a, b) => b.value - a.value);
       const q = h('select', { class: 'mt-2 border rounded px-2 py-1 w-full text-sm bg-white dark:bg-slate-900', 'aria-label': `From ${fromTeam.name}'s roster` },
@@ -110,8 +126,11 @@ export async function render(el) {
         badge = h('span', { class: `ml-1 text-xs rounded px-1 ${ks.value > 0 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`, title: 'Keeper surplus: next year\'s market value minus his keeper cost, discounted' },
           keeperBadge(ks, aOrd));
       }
+      // whose he is, when it isn't the team this side is getting things from
+      const owner = it.kind === 'player' && fromTeam ? table.byId.get(it.id)?.owner || null : undefined;
+      const whose = owner === undefined || owner === fromTeam.teamId ? null : h('span', { class: 'block text-xs text-amber-700 dark:text-amber-300', 'data-not-theirs': '1' }, owner ? `on ${teamName(state, owner)}, not ${fromTeam.name}` : `a free agent, not on ${fromTeam.name}`);
       return h('li', { class: 'flex items-start justify-between gap-2' },
-        h('span', {}, itemLabel(it), badge),
+        h('span', {}, itemLabel(it), badge, whose),
         h('span', { class: 'flex items-center gap-2 shrink-0' }, h('span', { class: 'tabular-nums' }, fmt(v)),
           h('button', { type: 'button', class: 'text-slate-400 hover:text-red-600', 'aria-label': `Remove ${itemLabel(it)}`, onclick: () => { side.items.splice(k, 1); draw(); } }, '×')));
     })));
@@ -189,7 +208,7 @@ export async function render(el) {
   const drawSides = () => sidesBox.replaceChildren(sideCard(0), sideCard(1));
   function draw() { drawMode(); drawSides(); drawResult(); drawOpts(); }
 
-  const warn = warnings(m.notes(['league', 'ros', 'values', 'kdst', ...(state ? ['sleeper', 'week', 'depth', 'clock', 'lineups'] : [])]));
+  const warn = warnings([deadlinePassed(state), ...m.notes(['league', 'ros', 'values', 'kdst', ...(state ? ['sleeper', 'week', 'depth', 'clock', 'lineups'] : [])])].filter(Boolean));
   if (warn) el.append(warn);
   el.append(
     h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, state

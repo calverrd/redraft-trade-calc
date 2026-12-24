@@ -130,8 +130,10 @@ const usage = usageJson();
   ok(res.excluded.why['QB (no Role Forecast)'] > 0 && res.excluded.why['no usage this season'] > 0 && res.excluded.why[`fewer than ${MIN_GAMES} games`] > 0, 'players missing an input are left off and counted by reason', JSON.stringify(res.excluded.why));
   ok(!res.scored.some(x => x.row.pos === 'QB' || x.row.pos === 'K'), 'no QB or K on the boards');
   const infl = res.scored.find(x => x.ex.td - x.ex.tdx >= TD_FLAG), unl = res.scored.find(x => x.ex.td - x.ex.tdx <= -TD_FLAG);
-  ok(infl && infl.flags.some(f => /TD-inflated/.test(f.text)) && unl && unl.flags.some(f => /TD-unlucky/.test(f.text)), 'TD regression flags both ways');
-  ok(res.scored.some(x => x.flags.some(f => /role rising/.test(f.text))) && res.scored.some(x => x.flags.some(f => /role shrinking/.test(f.text))), 'role rising and shrinking flags');
+  ok(infl && infl.flags.some(f => /more touchdowns than expected/.test(f.text)) && unl && unl.flags.some(f => /fewer touchdowns than expected/.test(f.text)), 'touchdown flags both ways');
+  ok(res.scored.some(x => x.flags.some(f => /role up/.test(f.text))) && res.scored.some(x => x.flags.some(f => /role down/.test(f.text))), 'role up and down flags');
+  // (Dec 23, audits) context, not calls: two of these reads tested as noise or backwards
+  ok(res.scored.every(x => x.flags.every(f => !/buy|sell/i.test(f.kind) && !/unlucky|inflated|under-producing|over-producing/.test(f.text))), 'flags say what happened, not what to do');
   const none = mispricing({ table, usage: null, scoring: state.settings.scoring });
   ok(none.scored.length === 0 && none.buy.length === 0, 'no usage file: empty boards, no error');
   const def = mispricing({ table: buildValueTable({ ros: rosJson(), values: valuesJson(), names: id => index.player(id), settings: DEFAULT_SETTINGS }), usage, scoring: DEFAULT_SETTINGS.scoring });

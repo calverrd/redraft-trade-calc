@@ -10,6 +10,8 @@
 // 3. VORP = projected points - baseline. Only players who win a start can be above zero, so the count of positive
 //    VORP is at most numTeams x starters, inside the draftable pool numTeams x (starters + bench).
 
+import { nestedSlots, exactStarts } from './lineup.js?v=c75f527b';
+
 // nflverse team codes (ROS model, kdst.json) vs this site's (Sleeper DST ids): only the Rams differ
 const SITE_TEAM = { LA: 'LAR' };
 const NFLVERSE_TEAM = { LAR: 'LA' };
@@ -87,7 +89,9 @@ export const playoffRounds = teams => (teams >= 2 ? Math.ceil(Math.log2(teams)) 
 /** The fantasy season's weeks: regular season ends the week before the playoffs; the playoffs run playoffs.weeks weeks (leagues with two-week
  *  rounds or a two-week final), else one week per round. */
 export function fantasyWeeks(settings) {
-  const p = settings.playoffs || {}, start = p.startWeek > 1 ? p.startWeek : 15;
+  const p = settings.playoffs || {};
+  if (p.startWeek === 0 && p.teams === 0) return { regEnd: 18, playoffStart: 19, end: 18 };   // no playoffs (Dec 23, audit): Week 18 is a regular week too
+  const start = p.startWeek > 1 ? p.startWeek : 15;
   const rounds = playoffRounds(p.teams), weeks = rounds ? p.weeks || rounds : 0;
   return { regEnd: start - 1, playoffStart: start, end: Math.min(18, start + weeks - 1) };
 }
@@ -311,7 +315,8 @@ export const firstDownNote = proj => (proj.sleeperWeek && (proj.extras || []).so
 /**
  * Replacement baselines. `players` is a list of {id, pos, pts}. Each slot's starts (numTeams x count) go, one at a
  * time, to the best player left at any position in its `eligible` list; slots with fewer eligible positions fill
- * first (QB before SF, RB before FLEX). The baseline for a position is the best player not given a start.
+ * first (QB before SF, RB before FLEX); slots that overlap without nesting (RB/WR beside WR/TE) go through lineup.js exactStarts. The baseline for a
+ * position is the best player not given a start.
  * Returns {baseline: {pos: pts}, starters: Set of ids, demand: {pos: starts}, split: {slot: {pos: starts}}}.
  */
 export function replacementBaselines(players, starterSlots, numTeams) {
@@ -322,7 +327,12 @@ export function replacementBaselines(players, starterSlots, numTeams) {
   const starters = new Set(), demand = {}, split = {};
   const slots = starterSlots.map((s, i) => ({ ...s, i })).filter(s => s.count > 0)
     .sort((a, b) => a.eligible.length - b.eligible.length || a.i - b.i);
-  for (const s of slots) {
+  if (!nestedSlots(slots)) {
+    for (const s of slots) split[s.slot] ||= {};
+    for (const { slot, p } of exactStarts(players, slots.map(s => ({ ...s, count: s.count * numTeams })))) if (p) {
+      next[p.pos]++; starters.add(p.id); demand[p.pos] = (demand[p.pos] || 0) + 1; split[slot][p.pos] = (split[slot][p.pos] || 0) + 1;
+    }
+  } else for (const s of slots) {
     split[s.slot] ||= {};
     for (let c = 0; c < s.count * numTeams; c++) {
       let best = null;

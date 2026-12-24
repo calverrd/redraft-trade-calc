@@ -43,7 +43,7 @@ export function kickoffs(FIX, season = 2026) {
 }
 
 const SKILL = ['QB', 'RB', 'WR', 'TE'];
-const SLOT_OK = { QB: ['QB'], RB: ['RB'], WR: ['WR'], TE: ['TE'], K: ['K'], DEF: ['DST'], FLEX: ['RB', 'WR', 'TE'], SUPER_FLEX: SKILL };
+const SLOT_OK = { QB: ['QB'], RB: ['RB'], WR: ['WR'], TE: ['TE'], K: ['K'], DEF: ['DST'], FLEX: ['RB', 'WR', 'TE'], WRRB_FLEX: ['RB', 'WR'], REC_FLEX: ['WR', 'TE'], SUPER_FLEX: SKILL };
 export const HALF = { pass_yd: 0.04, pass_td: 4, pass_int: -1, pass_2pt: 2, rush_yd: 0.1, rush_td: 6, rush_2pt: 2, rec: 0.5, rec_yd: 0.1, rec_td: 6, rec_2pt: 2, fum: -1 };
 export const PPR = { pass_yd: 0.04, pass_td: 4, pass_int: -2, pass_2pt: 2, rush_yd: 0.1, rush_td: 6, rush_2pt: 2, rec: 1, rec_yd: 0.1, rec_td: 6, rec_2pt: 2, fum_lost: -2 };
 // Sleeper's default kicker and D/ST scoring, and one that isn't (points for long kicks and yards allowed count more)
@@ -55,8 +55,8 @@ const STD9 = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'FLEX', 'FLEX'];
  * M (one moment):
  *   now (ISO, UTC); week, type: what Sleeper's /state/nfl says ('regular' | 'post' | 'off' | 'pre'; default: by the date, the
  *     week turning over on Tuesday at 20:00 UTC); season (2026)
- *   league: { teams 10, slots, bench 6, scoring HALF, kd (KD_STD: a kicker and a D/ST start), field 6 (playoff teams), pws 15 (first playoff
- *     week), roundType (Sleeper's playoff_round_type: 0 one week a round, 1 a two-week final, 2 two weeks each), reseed, div (2 divisions),
+ *   league: { teams 10, slots, bench 6, scoring HALF, kd (KD_STD: a kicker and a D/ST start), field 6 (playoff teams; 0: no playoffs, the regular season
+ *     runs through Week 18), pws 15 (first playoff week), roundType (Sleeper's playoff_round_type: 0 one week a round, 1 a two-week final, 2 two weeks each), reseed, div (2 divisions),
  *     median (two results a week), keeper, auction, seed (where your team finished: 3) }
  *   fresh ('pre_draft' | 'in_season': a new league year with no games yet)
  *   out: { mine: 'RB' }: that starter of yours is ruled out with the inactives, 90 minutes before kickoff; hurt: true: a starter of yours leaves a
@@ -85,9 +85,9 @@ export function buildSeason(ROOT, FIX, M) {
   const rollOf = w => { const last = Math.max(...games(w).map(g => g.ko)); return Date.parse(etDate(last) + 'T00:00Z') + DAY + 20 * H; };
   const weekAt = t => { for (let w = 1; w <= 18; w++) if (t < rollOf(w)) return { week: w, type: 'regular' }; return { week: 1, type: 'post' }; };
   const nfl = M.week != null ? { week: M.week, type: M.type || 'regular' } : weekAt(now);
-  const roundLen = r => (LG.roundType === 2 ? 2 : LG.roundType === 1 && r === ROUNDS ? 2 : 1), ROUNDS = Math.ceil(Math.log2(LG.field));
+  const roundLen = r => (LG.roundType === 2 ? 2 : LG.roundType === 1 && r === ROUNDS ? 2 : 1), ROUNDS = LG.field ? Math.ceil(Math.log2(LG.field)) : 0;
   const roundWeeks = []; for (let r = 1, w = LG.pws; r <= ROUNDS; r++) { roundWeeks.push(Array.from({ length: roundLen(r) }, (_, i) => w + i)); w += roundLen(r); }
-  const lastWeek = Math.min(18, roundWeeks.at(-1).at(-1)), regEnd = LG.pws - 1;
+  const lastWeek = LG.field ? Math.min(18, roundWeeks.at(-1).at(-1)) : 18, regEnd = LG.field ? LG.pws - 1 : 18;
 
   // ---------- players and rosters ----------
   const pprOf = p => { const x = Object.fromEntries(ros0.stats.map((s, i) => [s, p.pg[i] || 0])); return 0.04 * x.pass_yd + 4 * x.pass_td - 2 * x.pass_int + 0.1 * x.rush_yd + 6 * x.rush_td + x.rec + 0.1 * x.rec_yd + 6 * x.rec_td; };
@@ -176,7 +176,7 @@ export function buildSeason(ROOT, FIX, M) {
   // ---------- Sleeper at time t ----------
   const wb = [], lb = [], e = (r, m, t1, t2, x = {}) => ({ r, m, t1, t2, w: null, l: null, ...x });
   const bracketRows = {};
-  if (!M.fresh) {
+  if (!M.fresh && LG.field) {
     const six = (B, a) => B.push(e(1, 1, a(4), a(5)), e(1, 2, a(6), a(3)), e(2, 3, a(1), null, { t2_from: { w: 1 } }), e(2, 4, a(2), null, { t2_from: { w: 2 } }), e(2, 5, null, null, { p: 5, t1_from: { l: 1 }, t2_from: { l: 2 } }), e(3, 6, null, null, { p: 1, t1_from: { w: 3 }, t2_from: { w: 4 } }), e(3, 7, null, null, { p: 3, t1_from: { l: 3 }, t2_from: { l: 4 } }));
     const four = (B, a) => B.push(e(1, 1, a(1), a(4)), e(1, 2, a(2), a(3)), e(2, 3, null, null, { p: 1, t1_from: { w: 1 }, t2_from: { w: 2 } }), e(2, 4, null, null, { p: 3, t1_from: { l: 1 }, t2_from: { l: 2 } }));
     const eight = (B, a) => B.push(e(1, 1, a(1), a(8)), e(1, 2, a(4), a(5)), e(1, 3, a(2), a(7)), e(1, 4, a(3), a(6)), e(2, 5, null, null, { t1_from: { w: 1 }, t2_from: { w: 2 } }), e(2, 6, null, null, { t1_from: { w: 3 }, t2_from: { w: 4 } }), e(2, 7, null, null, { t1_from: { l: 1 }, t2_from: { l: 2 } }), e(2, 8, null, null, { t1_from: { l: 3 }, t2_from: { l: 4 } }), e(3, 9, null, null, { p: 1, t1_from: { w: 5 }, t2_from: { w: 6 } }), e(3, 10, null, null, { p: 3, t1_from: { l: 5 }, t2_from: { l: 6 } }), e(3, 11, null, null, { p: 5, t1_from: { w: 7 }, t2_from: { w: 8 } }), e(3, 12, null, null, { p: 7, t1_from: { l: 7 }, t2_from: { l: 8 } }));
@@ -207,13 +207,13 @@ export function buildSeason(ROOT, FIX, M) {
     const over = !M.fresh && (nfl.type !== 'regular' || nfl.week > lastWeek);
     const league = { league_id: L, name: 'Moments League', season: String(season), status: M.fresh || (over ? 'complete' : nfl.week > regEnd ? 'post_season' : 'in_season'), total_rosters: n, draft_id: DRAFT_ID, previous_league_id: null,
       roster_positions: [...LG.slots, ...Array(LG.bench).fill('BN'), 'IR'], scoring_settings: LG.scoring, metadata: LG.div ? { division_1: 'North', division_2: 'South' } : {},
-      settings: { type, max_keepers: type ? 3 : 0, playoff_teams: LG.field, playoff_week_start: LG.pws, playoff_round_type: LG.roundType, playoff_seed_type: LG.reseed ? 1 : 0, playoff_type: 0, divisions: LG.div ? 2 : 0, league_average_match: LG.median ? 1 : 0, waiver_type: 2, waiver_budget: 100, reserve_slots: 1, num_teams: n, leg: nfl.week, last_scored_leg: lastReg } };
+      settings: { type, max_keepers: type ? 3 : 1, playoff_teams: LG.field || 6, playoff_week_start: LG.field ? LG.pws : 0, playoff_round_type: LG.roundType, playoff_seed_type: LG.reseed ? 1 : 0, playoff_type: 0, divisions: LG.div ? 2 : 0, league_average_match: LG.median ? 1 : 0, waiver_type: 2, waiver_budget: 100, reserve_slots: 1, num_teams: n, leg: nfl.week, last_scored_leg: lastReg } };
     body[`/league/${L}`] = league;
     body[`/league/${L}/users`] = rosters.map((_, i) => ({ user_id: `u${i + 1}`, display_name: `manager${i + 1}`, metadata: { team_name: `Team ${i + 1}` } }));
     body[`/league/${L}/rosters`] = rosters.map((pl, i) => { const rid = i + 1, r = rec[rid], ir = rid === me && story.ir ? [story.ir] : []; return { roster_id: rid, owner_id: `u${rid}`, players: M.fresh === 'pre_draft' ? [] : [...pl, ...ir], reserve: ir, taxi: null, keepers: null, starters: M.fresh === 'pre_draft' ? [] : lineups[rid] || lineupFor(pl, W || 1),
       settings: { wins: r.w, losses: r.l, ties: 0, fpts: Math.floor(r.pf), fpts_decimal: Math.round((r.pf % 1) * 100), fpts_against: Math.floor(r.pa), fpts_against_decimal: Math.round((r.pa % 1) * 100), waiver_budget_used: (rid * 7) % 60, ...(LG.div ? { division: divOf[rid] || 1 } : {}) } }; });
     body[`/league/${L}/traded_picks`] = [];
-    const draft = { draft_id: DRAFT_ID, league_id: L, season: String(season), type: LG.auction ? 'auction' : 'snake', status: M.fresh === 'pre_draft' ? 'pre_draft' : 'complete', start_time: Date.UTC(season, 7, 30), settings: { rounds, teams: n, budget: 200 }, slot_to_roster_id: Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, i + 1])) };
+    const draft = { draft_id: DRAFT_ID, league_id: L, season: String(season), type: LG.auction ? 'auction' : 'snake', status: M.fresh === 'pre_draft' ? 'pre_draft' : 'complete', start_time: Date.UTC(season, 7, 30), draft_order: M.fresh === 'pre_draft' ? null : Object.fromEntries(rosters.map((_, i) => [`u${i + 1}`, i + 1])), settings: { rounds, teams: n, budget: 200 }, slot_to_roster_id: Object.fromEntries(Array.from({ length: n }, (_, i) => [i + 1, i + 1])) };
     body[`/league/${L}/drafts`] = [draft]; body[`/draft/${DRAFT_ID}`] = draft;
     body[`/draft/${DRAFT_ID}/picks`] = M.fresh === 'pre_draft' ? [] : picks.map(p => ({ ...p, picked_by: `u${p.roster_id}`, is_keeper: type === 1 && p.round <= 2 && p.roster_id % 3 === 0 ? true : null, metadata: { first_name: nameOf(p.player_id).split(' ')[0], last_name: nameOf(p.player_id).split(' ').slice(1).join(' '), position: posOf(p.player_id) === 'DST' ? 'DEF' : posOf(p.player_id), team: tmOf(p.player_id), amount: String(Math.max(1, 60 - p.round * 4)) } }));
     for (let w = 1; w <= 18; w++) {
@@ -331,14 +331,19 @@ export function buildSeason(ROOT, FIX, M) {
     return undefined;
   }
 
-  // Sleeper's live feeds: the schedule and the projections the Stats page reads
+  // Sleeper's live feeds: the schedule and the projections every tab reads. (Dec 23, audit) The feed is what sleeper_week.json was copied from, moved since:
+  // one player in five is up a quarter, as when somebody becomes the starter after the morning's build. A page still on the file shows the old number.
+  function linesNow(w, t = now) {
+    const r = rosAt(daily(t)), T = lineTable(w, Math.max(0, r.season === season ? w - r.asofWeek - 1 : 0), t);
+    return { cols: T.cols, p: Object.fromEntries(Object.entries(T.p).map(([id, v]) => [id, hash(`${id}|moved`) < 0.2 ? v.map(x => r2(x * 1.25)) : v])) };
+  }
   const schedule = (y, t = now) => (y === season ? KO : y === season + 1 || y === season - 1 ? [] : []).map(g => ({ status: st(g, t), date: g.date, home: g.home, away: g.away, week: g.week, game_id: g.id }));
   function projections(url, t = now) {
     const u = new URL(url), pos = u.searchParams.getAll('position[]'), w = +u.pathname.split('/').pop(), row = (id, stats) => { const g = gameOf(w, tmOf(id)), tm = SITE[tmOf(id)] || tmOf(id), p = posOf(id), nm = nameOf(id); return { status: null, date: g.date, week: w, season: String(season), season_type: 'regular', player_id: id, team: tm, opponent: g.home === tm ? g.away : g.home, game_id: g.id, stats, player: { position: p === 'DST' ? 'DEF' : p, first_name: nm.split(' ')[0], last_name: nm.split(' ').slice(1).join(' '), team: tm, injury_status: (story.hurt === id && w === W) || t >= outFrom(id) ? 'Out' : back.has(id) ? 'IR' : listed.has(id) ? 'Out' : inj0[id]?.[0] || null } }; };
     if (pos.includes('K')) return TEAMS.filter(tm => gameOf(w, tm) && names[kd0.teams[tm]?.kicker]).map(tm => row(String(kd0.teams[tm].kicker), { fgm: 1.7, fgm_30_39: 0.9, fgm_40_49: 0.6, fgm_50p: 0.2, fgmiss_40_49: 0.2, xpm: 2.2, pts_ppr: 8, gp: 1 }));
-    const T = lineTable(w, w % 2, t), pjs = Object.entries(T.p).filter(([id]) => pos.includes(posOf(id))).map(([id, v]) => { const s = Object.fromEntries(T.cols.map((c, i) => [c, v[i]]).filter(([, x]) => x)); return row(id, { ...s, gp: 1, pts_ppr: r2((s.pass_yd || 0) * 0.04 + (s.pass_td || 0) * 4 - (s.pass_int || 0) + ((s.rush_yd || 0) + (s.rec_yd || 0)) * 0.1 + ((s.rush_td || 0) + (s.rec_td || 0)) * 6 + (s.rec || 0) - 2 * (s.fum_lost || 0) + 2 * ((s.pass_2pt || 0) + (s.rush_2pt || 0) + (s.rec_2pt || 0))) }); });
+    const T = linesNow(w, t), pjs = Object.entries(T.p).filter(([id]) => pos.includes(posOf(id))).map(([id, v]) => { const s = Object.fromEntries(T.cols.map((c, i) => [c, v[i]]).filter(([, x]) => x)); return row(id, { ...s, gp: 1, pts_ppr: r2((s.pass_yd || 0) * 0.04 + (s.pass_td || 0) * 4 - (s.pass_int || 0) + ((s.rush_yd || 0) + (s.rec_yd || 0)) * 0.1 + ((s.rush_td || 0) + (s.rec_td || 0)) * 6 + (s.rec || 0) - 2 * (s.fum_lost || 0) + 2 * ((s.pass_2pt || 0) + (s.rush_2pt || 0) + (s.rec_2pt || 0))) }); });
     return pjs;
   }
   const clean = () => tmpDirs.forEach(d => fs.rmSync(d, { recursive: true, force: true }));
-  return { now, season, LG, KO, nfl, W, me: String(me), order, story, lastWeek, regEnd, roundWeeks, rosters, lineups, sleeper, espn, file, schedule, projections, games, gameOf, st, startedAt, tmOf, posOf, nameOf, pts, full, healthy, usual, daily, clock, games_done: done, wb, weekRows, recordsThru, clean };
+  return { now, season, LG, KO, nfl, W, me: String(me), order, story, lastWeek, regEnd, roundWeeks, rosters, lineups, sleeper, espn, file, schedule, projections, linesNow, games, gameOf, st, startedAt, tmOf, posOf, nameOf, pts, full, healthy, usual, daily, clock, games_done: done, wb, weekRows, recordsThru, clean };
 }

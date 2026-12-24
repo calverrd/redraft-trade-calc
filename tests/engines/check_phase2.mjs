@@ -2,7 +2,7 @@
 // Keeper pick-shift math, VORP replacement baselines (FLEX / SF eligibility splits, 1.5 TE premium), the value
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
 import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, needsExtras, extraRates, firstDownNote, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
-import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
+import { optimalLineup, weekLineup, exactStarts, nestedSlots, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, buildKeeperCtx, solve } from '../../assets/js/engines/keeper.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
 import { valueAdjustment, ADJ, marketFormat, buildValueTable, pointsWeight, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
@@ -91,6 +91,14 @@ const settings = state.settings;
   const kv = Object.entries(v.vorp).filter(([id]) => state.players[id]?.pos === 'K').map(([, x]) => x);
   ok(kv.every(x => x < 5), 'kickers who score like an average start have about zero VORP (made-up league: every start scores 10)', kv.slice(0, 3).join());
 
+  // (Dec 23, audit) a league with no playoffs plays through Week 18: no playoff weeks, no odds, and every week projected
+  {
+    const none = { ...settings, playoffs: { teams: 0, startWeek: 0, byes: 0, weeks: 0 } }, f = fantasyWeeks(none), st0 = { ...state, settings: none };
+    ok(f.regEnd === 18 && f.end === 18 && f.playoffStart > 18, 'no playoffs: the regular season is weeks 1-18', JSON.stringify(f));
+    ok(buildProjections({ ros, settings: none, state: st0 }).weeks.join() === '15,16,17,18', 'no playoffs: Week 18 is projected');
+    const o = playoffOdds(st0, { sims: 50 }); ok(o.status === 'no_playoffs' && !o.final && Object.values(o.odds).every(x => x.playoff === null && x.bye === null), 'no playoffs: no odds and no byes', o.status);
+    ok(powerRankings(st0, buildProjections({ ros, settings: none, state: st0 })).playoffWeeks.length === 0, 'no playoffs: no playoff-weeks matrix');
+  }
   // fantasy weeks
   ok(fantasyWeeks({ playoffs: { teams: 6, startWeek: 15 } }).end === 17 && fantasyWeeks({ playoffs: { teams: 4, startWeek: 15 } }).end === 16 && fantasyWeeks({ playoffs: { teams: 0, startWeek: 15 } }).end === 14 && fantasyWeeks({ playoffs: { teams: 12, startWeek: 15 } }).end === 18, 'fantasy season end from bracket size (6->17, 4->16, none->14, 12->18 capped)');
 }
@@ -103,6 +111,29 @@ const settings = state.settings;
   ok(L.total === 30 && L.lineup[0].slot === 'FLEX' && L.lineup[0].id === 'w', 'narrow slots fill first: RB slot takes the RB, FLEX the WR (30, not 20)');
   const E = optimalLineup(['r'], pts(m), [S('RB', 1, ['RB']), S('WR', 1, ['WR'])]);
   ok(E.total === 20 && E.lineup.find(x => x.slot === 'WR').id === null, 'an empty slot scores 0');
+  // (Dec 23, audit) two flexes that only overlap (RB/WR beside WR/TE): narrowest first gave 20 here, the WR in one and the TE in the other
+  const wr = S('RB_WR_FLEX', 1, ['RB', 'WR']), wt = S('WR_TE_FLEX', 1, ['WR', 'TE']), m2 = { w: ['WR', 15], r: ['RB', 14], t: ['TE', 5] };
+  const O = optimalLineup(['w', 'r', 't'], pts(m2), [wr, wt]);
+  ok(O.total === 29 && O.lineup.find(x => x.slot === 'RB_WR_FLEX').id === 'r' && O.lineup.find(x => x.slot === 'WR_TE_FLEX').id === 'w' && O.bench.join() === 't', 'overlapping flexes: the best pair starts (RB 14 + WR 15), the TE sits', JSON.stringify(O));
+  ok(!nestedSlots([wr, wt]) && nestedSlots([S('QB', 1, ['QB']), S('RB', 2, ['RB']), S('FLEX', 1, ['RB', 'WR', 'TE']), S('SF', 1, ['QB', 'RB', 'WR', 'TE'])]), 'which sets of slots nest');
+  ok(weekLineup(['w', 'r', 't'], pts(m2), [wr, wt], [{ slot: 'RB_WR_FLEX', playerId: null, points: null }, { slot: 'WR_TE_FLEX', playerId: null, points: null }], () => false).total === 29, 'and in a week under way');
+  { // every assignment tried by hand on 400 made-up rosters, with nested and overlapping slots
+    let seed = 7; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }, POSN = ['QB', 'RB', 'WR', 'TE'], sets = [[S('RB', 1, ['RB']), S('WR', 1, ['WR']), wr, wt], [wr, wt, S('FLEX', 1, ['RB', 'WR', 'TE'])], [S('QB', 1, ['QB']), wr, wt, S('SF', 1, POSN)], [S('RB', 1, ['RB']), S('WR', 1, ['WR']), S('FLEX', 2, ['RB', 'WR', 'TE'])]];
+    let off = 0, dup = 0, wrong = 0;
+    for (let k = 0; k < 400; k++) {
+      const slots = sets[k % 4], one = slots.flatMap(s => Array(s.count).fill(s)), ros1 = Array.from({ length: 7 }, (_, i) => [`p${i}`, [POSN[Math.floor(rnd() * 4)], Math.round(rnd() * 250) / 10]]), mm = Object.fromEntries(ros1);
+      const best = (i, used) => (i === one.length ? 0 : Math.max(best(i + 1, used), ...ros1.filter(([id, [p]]) => !used.includes(id) && one[i].eligible.includes(p)).map(([id, [, v]]) => v + best(i + 1, [...used, id]))));
+      const L2 = optimalLineup(ros1.map(x => x[0]), pts(mm), slots), on = L2.lineup.filter(x => x.id);
+      if (!near(L2.total, best(0, []), 1e-6)) off++; if (new Set(on.map(x => x.id)).size !== on.length || L2.bench.length + on.length !== 7) dup++;
+      if (on.some(x => !slots.find(s => s.slot === x.slot).eligible.includes(mm[x.id][0]))) wrong++;
+    }
+    ok(!off && !dup && !wrong, 'best lineup = every assignment tried by hand, 400 rosters, nested and overlapping slots', `${off} short, ${dup} counted twice, ${wrong} in a spot he can't play`);
+  }
+  { // the same rule for the league's starts (replacement level)
+    const pl = [P('w1', 'WR', 15), P('w2', 'WR', 3), P('r1', 'RB', 14), P('r2', 'RB', 2), P('t1', 'TE', 5), P('t2', 'TE', 1)], b2 = replacementBaselines(pl, [wr, wt], 1);
+    ok([...b2.starters].sort().join() === 'r1,w1' && b2.baseline.TE === 5 && b2.baseline.WR === 3 && b2.baseline.RB === 2 && b2.split.RB_WR_FLEX.RB === 1 && b2.split.WR_TE_FLEX.WR === 1, 'overlapping flexes: replacement level counts the best starters too', JSON.stringify([b2.baseline, b2.split]));
+    ok(exactStarts(pl, [{ ...wr, count: 9 }, { ...wt, count: 9 }]).filter(x => x.p).length === 6, 'more spots than players: everybody starts once');
+  }
   const proj = buildProjections({ ros, settings, state });
   const t = rosLineupPoints(state.teams[0].roster, proj, settings.starterSlots);
   ok(Object.keys(t.byWeek).join() === '15,16,17' && Number.isFinite(t.total) && t.total > 0, 'ROS lineup points per remaining week');

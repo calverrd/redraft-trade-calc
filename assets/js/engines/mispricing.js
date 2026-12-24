@@ -17,7 +17,9 @@
 // market, since old FantasyCalc values don't exist): the top 15% of buys beat what their market rank usually scores by
 // 0.9 points a game, the bottom 15% fell short by 0.5. Expected points per game was a third read until then; it had no
 // tie to beating the market (rank correlation 0.02) and diluted the other two (0.074 with it, 0.110 without; as good or
-// better in all 5 seasons). Expected points and touchdown luck stay on the cards as context.
+// better in all 5 seasons). Expected points and touchdown luck stay on the cards as context: in that backtest touchdown luck said nothing (0.008) and points
+// under or over expected pointed the wrong way in 4 of 5 seasons (-0.029), so (Dec 23, audits) a card lists them all, whichever board it is on, in words that
+// describe instead of "buy" and "sell".
 // The boards are ordered by the value gap: the market value of a player at his production percentile minus his own.
 
 export const ROLE_W = {   // UTIL_W: v1 = b0 + w . [snap %, rush share, target share, air-yard share, PPR PPG]
@@ -166,13 +168,13 @@ export function mispricing({ table, usage, scoring }) {
       x.implied = mk.length ? atPct(x.pProd) : x.market;
       x.valueGap = x.implied - x.market;
       const tdDiff = x.ex.td - x.ex.tdx, oppDiff = x.ex.xppg - x.ex.par;
-      x.flags = [];
-      if (tdDiff >= TD_FLAG) x.flags.push({ kind: 'sell', text: `TD-inflated: ${x.ex.td} TDs on ${x.ex.tdx.toFixed(1)} expected` });
-      if (tdDiff <= -TD_FLAG) x.flags.push({ kind: 'buy', text: `TD-unlucky: ${x.ex.td} TDs on ${x.ex.tdx.toFixed(1)} expected` });
-      if (oppDiff >= OPP_FLAG) x.flags.push({ kind: 'buy', text: `under-producing his opportunity: ${x.ex.xppg.toFixed(1)} expected PPG vs ${x.ex.par.toFixed(1)} actual` });
-      if (oppDiff <= -OPP_FLAG) x.flags.push({ kind: 'sell', text: `over-producing his opportunity: ${x.ex.par.toFixed(1)} PPG vs ${x.ex.xppg.toFixed(1)} expected` });
-      if (x.rf.move >= ROLE_MOVE) x.flags.push({ kind: 'buy', text: 'role rising over his last 4 games' });
-      if (x.rf.move <= -ROLE_MOVE) x.flags.push({ kind: 'sell', text: 'role shrinking over his last 4 games' });
+      x.flags = [];   // context, not calls
+      if (tdDiff >= TD_FLAG) x.flags.push({ kind: 'td', text: `more touchdowns than expected: ${x.ex.td} on ${x.ex.tdx.toFixed(1)}` });
+      if (tdDiff <= -TD_FLAG) x.flags.push({ kind: 'td', text: `fewer touchdowns than expected: ${x.ex.td} on ${x.ex.tdx.toFixed(1)}` });
+      if (oppDiff >= OPP_FLAG) x.flags.push({ kind: 'xp', text: `scoring below his expected points: ${x.ex.par.toFixed(1)} a game on ${x.ex.xppg.toFixed(1)}` });
+      if (oppDiff <= -OPP_FLAG) x.flags.push({ kind: 'xp', text: `scoring above his expected points: ${x.ex.par.toFixed(1)} a game on ${x.ex.xppg.toFixed(1)}` });
+      if (x.rf.move >= ROLE_MOVE) x.flags.push({ kind: 'role', text: 'role up over his last 4 games' });
+      if (x.rf.move <= -ROLE_MOVE) x.flags.push({ kind: 'role', text: 'role down over his last 4 games' });
       scored.push(x);
     });
   }

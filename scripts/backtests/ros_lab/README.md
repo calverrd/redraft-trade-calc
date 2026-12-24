@@ -4,7 +4,8 @@
 
 `run4.py`, `RESULTS_run4.md`; the arithmetic is `scripts/proj/ros_blend.py`, shared with the daily build. Run 3's model was
 only ever compared with season-to-date averages. FantasyPros' rest-of-season consensus (DynastyProcess' weekly copies,
-2020 on) beats it at every position, and a blend of the two plus injury status beats both. Walk-forward 2021-2025, average
+2020 on) beats it at every position, and a blend of the two plus injury status beats our model at every position (Dec 23, audit: not "both";
+against the consensus alone it's better only at TE, see `docs/reports/accuracy.md`). Walk-forward 2021-2025, average
 miss in PPR points per remaining team game, run 3 -> run 4: QB 5.26 -> 4.63, RB 3.92 -> 3.43, WR 3.89 -> 3.41, TE 3.35 ->
 3.01, better in 5 of 5 seasons each. With ranks and injury tags a week old (Tuesday to Thursday): 4.92, 3.60, 3.62, 3.17,
 4 or 5 of 5. 2026 through Week 14, fit on 2020-2025: all positions 4.06 -> 3.58 (3.80 with old ranks); TE is level (2.62),

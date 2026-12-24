@@ -4,8 +4,8 @@
 // the league's own scoring and slots). VORP is put on FantasyCalc's scale first: it's multiplied so the players above
 // replacement add up to the same total as the same number of FantasyCalc's top players.
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
-import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=df06efe5';
-import { rosLineupPoints } from './lineup.js?v=077bebec';
+import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=623694f6';
+import { rosLineupPoints } from './lineup.js?v=c75f527b';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND, planSeason } from './keeper.js?v=c400e575';
 
 // Blend weight on the market value (the rest goes to scaled VORP). Chosen as an even split, then backtested Dec 21, 2026

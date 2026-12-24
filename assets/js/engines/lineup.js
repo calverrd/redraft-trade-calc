@@ -1,8 +1,43 @@
 // Best legal starting lineup for one week. Slots with fewer eligible positions fill first (QB, then RB / WR / TE,
 // then partial flexes, then FLEX, then SF), each taking the best player left who can play it. With nested slots
-// (QB inside SF, RB inside FLEX) filling the narrowest first gives the best total.
+// (QB inside SF, RB inside FLEX) filling the narrowest first gives the best total. (Dec 23, audit) It doesn't when two flexes only overlap, as RB/WR and
+// WR/TE do: the WR went to the first and a poor TE to the second while a good RB sat (9 of 44 real lineups, up to 10.9 points short). Those leagues go
+// through exactStarts below.
+
+/** Do these slots nest: is every pair one inside the other, or with no position in common? */
+export const nestedSlots = slots => slots.every((a, i) => slots.slice(i + 1).every(b => {
+  const both = a.eligible.filter(p => b.eligible.includes(p)).length; return !both || both === a.eligible.length || both === b.eligible.length;
+}));
+
+/** The best starters for any set of slots, nested or not: [{slot, p | null}], one entry a start, narrow slots first. list: {id, pos, pts}. A player's points don't
+ *  depend on which spot he fills, so taking players best first, each one if everybody taken still fits, gives the best total. They fit when, for every
+ *  group of positions, there are no more players than starts that can use one of them (Hall's theorem). */
+export function exactStarts(list, slots) {
+  const pos = [...new Set(slots.flatMap(s => s.eligible))], groups = Array.from({ length: 2 ** pos.length - 1 }, (_, b) => pos.filter((_, i) => ((b + 1) >> i) & 1));
+  const open = slots.map(s => ({ ...s })), has = Object.fromEntries(pos.map(p => [p, 0]));
+  const fits = () => groups.every(g => g.reduce((a, p) => a + has[p], 0) <= open.reduce((a, s) => a + (s.eligible.some(p => g.includes(p)) ? s.count : 0), 0));
+  const full = new Set(), taken = [];
+  for (const p of [...list].sort((a, b) => b.pts - a.pts || (String(a.id) < String(b.id) ? -1 : 1))) {
+    if (!(p.pos in has) || full.has(p.pos)) continue;
+    has[p.pos]++; if (fits()) taken.push(p); else { has[p.pos]--; full.add(p.pos); }   // no room for one more at his position now means none later
+  }
+  // who starts is settled; put them in spots: the best one who can play it and leaves everybody else a spot
+  const out = [];
+  for (const s of open.slice().sort((a, b) => a.eligible.length - b.eligible.length)) while (s.count > 0) {
+    s.count--;
+    const i = taken.findIndex(p => { if (!s.eligible.includes(p.pos)) return false; has[p.pos]--; const good = fits(); if (!good) has[p.pos]++; return good; });
+    out.push({ slot: s.slot, p: i < 0 ? null : taken.splice(i, 1)[0] });
+  }
+  return out;
+}
 
 export function optimalLineup(ids, pts, starterSlots) {
+  const slots = starterSlots.filter(s => s.count > 0);
+  if (!nestedSlots(slots)) {
+    const list = ids.map(id => ({ id, v: pts(id) })).filter(x => x.v).map(x => ({ id: x.id, pos: x.v.pos, pts: x.v.value }));
+    const lineup = exactStarts(list, slots).map(x => ({ slot: x.slot, id: x.p?.id ?? null, pts: x.p?.pts ?? 0 })), on = new Set(lineup.map(x => x.id));
+    return { lineup: slotOrder(lineup, starterSlots), total: lineup.reduce((a, x) => a + x.pts, 0), bench: ids.filter(id => !on.has(id)) };
+  }
   const left = new Set(ids);
   const order = starterSlots.map((s, i) => ({ ...s, i })).filter(s => s.count > 0)
     .sort((a, b) => a.eligible.length - b.eligible.length || a.i - b.i);

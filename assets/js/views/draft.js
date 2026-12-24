@@ -4,18 +4,18 @@
 // auction pricing (Base / Inflated / Max Bid), opponents' buying power and budget-drain nominations.
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
-import { h, ACC, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=21110d0f';
+import { h, ACC, warnings } from './dom.js?v=3fb192dc';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=36c61cbe';
 import { save, load } from '../state/leagueState.js?v=f081ea1d';
-import { marketFormat } from '../engines/trade.js?v=bc2235cb';
+import { marketFormat } from '../engines/trade.js?v=8ee427e4';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=c400e575';
-import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=9f1f60e0';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=10102637';
-import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=c6eac63f';
-import { pollEspnDraft } from '../adapters/espn.js?v=93ac7f9f';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=239c46dd';
+import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=cc467e15';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=bfbacd0f';
+import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=8f781dae';
+import { pollEspnDraft } from '../adapters/espn.js?v=de0e62d3';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=05a5df9d';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=8d9435d1';
+import { LIST_BADGE } from './preseason.js?v=81cf3c04';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -171,9 +171,10 @@ export async function render(el) {
     const B = baseDollars(rows, { settings: state.settings, teams, minBid, alpha: S.alpha });
     // before any pick: Layer 1 (keepers known but not bought yet); once picks are in (keepers placed in the draft are
     // picks with their price): Layer 2
-    const L2 = picks.length ? liveInflation(B, { picks, teams, settings: state.settings }) : null;
+    // (Dec 23, audit) a finished auction has no live prices: what's left over used to push the players nobody bought to several times their price
+    const done = live && state.draft.status === 'complete', L2 = picks.length ? liveInflation(B, { picks, teams, settings: state.settings }) : null;
     const L1 = !L2 && keepers.length ? keeperInflation(B, keepers.map(k => ({ id: k.playerId, cost: k.cost })), S.spread) : null;
-    const price = id => L2 ? L2.live.get(id) : L1 ? L1.inflated.get(id) : B.base.get(id);
+    const price = id => done ? B.base.get(id) : L2 ? L2.live.get(id) : L1 ? L1.inflated.get(id) : B.base.get(id);
     const meT = L2?.teams.find(t => t.teamId === mine);
     const spots = B.N / N, myKeep = keepers.filter(k => k.teamId === mine);
     const myBudget = teams.find(t => t.teamId === mine)?.auctionBudget || state.settings.auction?.budget || 200;
@@ -187,7 +188,7 @@ export async function render(el) {
     const spread = h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'Keeper inflation spread' },
       ...[['top', 'Top-heavy'], ['flat', 'Flat']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(S.spread === k), class: `px-3 py-1 ${S.spread === k ? ACC : 'bg-white dark:bg-slate-900'}`, onclick: () => { S.spread = k; draw(); } }, t)));
     const factor = L2 ? L2.factor : L1 ? L1.factor : 1;
-    const note = L2 ? `Live inflation ×${factor.toFixed(2)}: $${fmt(L2.cash)} left across the league for ${fmt(B.N - taken.size)} roster spots.`
+    const note = done ? "This auction is over: base prices, for the players nobody bought." : L2 ? `Live inflation ×${factor.toFixed(2)}: $${fmt(L2.cash)} left across the league for ${fmt(B.N - taken.size)} roster spots.`
       : L1 ? `Keeper inflation ×${factor.toFixed(2)}: keepers cost $${fmt(L1.keeperCost)} and take ${keepers.length} spots, so the rest of the money chases fewer players.` : 'No keepers or picks yet: inflated = base.';
     const priceT = h('table', { class: 'mt-2 w-full text-sm', 'data-prices': '1' },
       h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, ...['Player', 'Base', 'Inflated', 'Max bid', ''].map(t => h('th', { class: 'py-1 pr-2' }, t)))),
@@ -208,7 +209,7 @@ export async function render(el) {
       h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, ...['Team', 'Cash left', 'Open spots', 'Max legal bid'].map(t => h('th', { class: 'py-1 pr-2' }, t)))),
       h('tbody', {}, ...power.map(t => h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${t.teamId === mine ? 'font-semibold text-[#B85636]' : ''}` },
         h('td', { class: 'py-1 pr-2' }, t.name || teamName(state, t.teamId)), h('td', { class: 'py-1 pr-2 tabular-nums' }, `$${fmt(t.remainingCash)}`), h('td', { class: 'py-1 pr-2 tabular-nums' }, fmt(t.openSpots)), h('td', { class: 'py-1 pr-2 tabular-nums' }, `$${fmt(t.maxBid)}`)))));
-    const drain = drainNominations(L2 ? L2.live : L1 ? L1.inflated : B.base, rows, taken, needs);
+    const drain = done ? [] : drainNominations(L2 ? L2.live : L1 ? L1.inflated : B.base, rows, taken, needs);
     const log = [...keepers.filter(k => !k.placed).map(k => ({ ...k, amount: k.cost, isKeeper: true, planned: true })), ...picks].map(p =>
       h('li', { class: 'flex justify-between gap-2', ...(p.isKeeper ? { 'data-keeper': p.planned ? 'planned' : 'placed' } : {}) }, h('span', {}, `${nameOf(p.playerId)} `, h('span', { class: 'text-xs text-slate-500' }, `${posOf(p.playerId)} · ${teamName(state, p.teamId)}${p.isKeeper ? (p.planned ? ' · planned keeper' : ' · keeper') : ''}`)), h('span', { class: 'tabular-nums' }, `$${fmt(p.amount)}`)));
     const card = (t, ...c) => h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': t }, h('h3', { class: 'font-semibold' }, t), ...c);

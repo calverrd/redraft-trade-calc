@@ -187,6 +187,12 @@
             }
           }
         },
+        "tradeDeadline": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 18,
+          "description": "Optional (Dec 23). The last week trades go through (Sleeper's trade_deadline); left out when the league has none or the platform doesn't say."
+        },
         "median": {
           "type": "boolean"
         },
@@ -703,6 +709,13 @@
         "seeded": {
           "type": "boolean"
         }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "description": "Optional (Dec 23). What the last sync couldn't read or map, in words, so the League page still says so on the next visit.",
+      "items": {
+        "type": "string"
       }
     },
     "missingWeeks": {

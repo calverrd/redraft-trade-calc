@@ -6,7 +6,7 @@
 // documented there; tests/site/check_models.mjs fails if this file and the page differ by anything.
 
 const ALIAS = { LA: 'LAR', JAC: 'JAX', WSH: 'WAS', LVR: 'LV', OAK: 'LV', SD: 'LAC', STL: 'LAR' }, key = t => { const u = String(t || '').toUpperCase(); return ALIAS[u] || u; };
-const DEF_KEY = /^(pts_allow|yds_allow|sack$|int$|fum_rec$|ff$|safe$|blk_kick$|def_td$|def_2pt$|def_st_)/, K_KEY = /^(fgm|fgmiss|xpm|xpmiss)/;
+const DEF_KEY = /^(pts_allow|yds_allow|sack$|int$|fum_rec$|ff$|safe$|blk_kick$|def_td$|def_2pt$|def_4_and_stop$|def_st_)/, K_KEY = /^(fgm|fgmiss|xpm|xpmiss)/;
 export const DEF_STD = { sack: 1, int: 2, fum_rec: 2, ff: 1, safe: 2, blk_kick: 2, def_td: 6, def_2pt: 0, def_st_td: 6, def_st_ff: 1, def_st_fum_rec: 1,
   pts_allow_0: 10, pts_allow_1_6: 7, pts_allow_7_13: 4, pts_allow_14_20: 1, pts_allow_21_27: 0, pts_allow_28_34: -1, pts_allow_35p: -4 };
 export const K_STD = { fgm_0_19: 3, fgm_20_29: 3, fgm_30_39: 3, fgm_40_49: 4, fgm_50p: 5, xpm: 1, fgmiss: -1, xpmiss: -1 };
@@ -20,14 +20,16 @@ export function kdstKeys(settings) {
 }
 // Kicker and team-defense scoring no number here counts, because the stats file has no column for it, by Sleeper's key; the pages name it. Checked
 // against Sleeper's official points for every defense and kicker on a roster in two real leagues, Weeks 1-15 of 2026: these formulas match but for a few
-// stat corrections, except in a league that gives 2 for a fourth-down stop (1.3 points a game for the average defense).
+// stat corrections. (Dec 23, audit) Fourth-down stops count too (stop4, from the dynasty builder), 1.3 points a game for the average defense in a league
+// that gives 2; a stats file from before that has no column for them, and then they are still named.
 const COUNTED = { K: /^(fgm(_(0_19|20_29|30_39|40_49|50p|50_59|60p|yds|yds_over_30))?|fgmiss.*|xpm|xpmiss)$/, DST: /^(sack|int|fum_rec|ff|safe|blk_kick|def_td|def_2pt|def_st_(td|ff|fum_rec)|(pts|yds)_allow.*)$/ };
 const SCORED = { K: /^(fg|xp)(?!_ret)/, DST: /^(def_|sack_yd|tkl|qb_hit|(int|fum|blk_kick|fg)_ret_yd)/ };
 const PLAIN = { def_4_and_stop: 'fourth-down stops', def_3_and_out: 'three-and-outs', def_forced_punts: 'forced punts', def_pass_def: 'passes defended', tkl_loss: 'tackles for loss', qb_hit: 'hits on the quarterback' };
 /** What a league's K and D/ST scoring gives points for that these numbers leave out, for the positions it starts: {K: [...], DST: [...]} in words. */
-export function uncounted(settings) {
+export function uncounted(settings, stats = null) {
+  const stops = !!stats?.def?.cols?.includes('stop4');
   const on = pos => (settings?.starterSlots || []).some(s => s.count > 0 && s.eligible.includes(pos));
-  return Object.fromEntries(['K', 'DST'].map(pos => [pos, on(pos) ? Object.entries(settings.scoring || {}).filter(([k, v]) => v && SCORED[pos].test(k) && !COUNTED[pos].test(k)).map(([k]) => PLAIN[k] || k) : []]));
+  return Object.fromEntries(['K', 'DST'].map(pos => [pos, on(pos) ? Object.entries(settings.scoring || {}).filter(([k, v]) => v && SCORED[pos].test(k) && !COUNTED[pos].test(k) && !(stops && k === 'def_4_and_stop')).map(([k]) => PLAIN[k] || k) : []]));
 }
 const same = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])].every(k => (a[k] || 0) === (b[k] || 0));
 /** Does this league need the season's stats and lines to get its K or D/ST numbers? */
@@ -40,7 +42,7 @@ function kPoints(r, sc) {
 }
 function defPoints(r, sc) {
   const k = x => Number(sc[x]) || 0, pa = r.pa, ya = r.ya;
-  return k('sack') * r.sack + k('int') * r.int + k('fum_rec') * r.fr + k('ff') * r.ff + k('def_td') * r.dtd + k('safe') * r.sfty + k('blk_kick') * r.blk + k('def_2pt') * r.d2pt + k('def_st_td') * r.sttd + k('def_st_fum_rec') * r.stfr + k('def_st_ff') * r.stff
+  return k('sack') * r.sack + k('int') * r.int + k('fum_rec') * r.fr + k('ff') * r.ff + k('def_td') * r.dtd + k('safe') * r.sfty + k('blk_kick') * r.blk + k('def_2pt') * r.d2pt + k('def_st_td') * r.sttd + k('def_st_fum_rec') * r.stfr + k('def_st_ff') * r.stff + k('def_4_and_stop') * (r.stop4 || 0)
     + (pa <= 0 ? k('pts_allow_0') : pa <= 6 ? k('pts_allow_1_6') : pa <= 13 ? k('pts_allow_7_13') : pa <= 20 ? k('pts_allow_14_20') : pa <= 27 ? k('pts_allow_21_27') : pa <= 34 ? k('pts_allow_28_34') : k('pts_allow_35p'))
     + (ya < 100 ? k('yds_allow_0_100') : ya < 200 ? k('yds_allow_100_199') : ya < 300 ? k('yds_allow_200_299') : ya < 350 ? k('yds_allow_300_349') : ya < 400 ? k('yds_allow_350_399') : ya < 450 ? k('yds_allow_400_449') : ya < 500 ? k('yds_allow_450_499') : ya < 550 ? k('yds_allow_500_549') : k('yds_allow_550p'))
     + k('pts_allow') * pa + k('yds_allow') * ya;
@@ -101,9 +103,11 @@ export function leagueKdst(kdst, settings, stats, lines) {
       inLeague[pos] = true;
     }
   }
-  return { ...kdst, teams, inLeague, uncounted: uncounted(settings) };
+  return { ...kdst, teams, inLeague, uncounted: uncounted(settings, stats) };
 }
 
+/** The ones of K and DST this league starts; both without a league. */
+export const kdstStarted = state => ['K', 'DST'].filter(p => !state || state.settings.starterSlots.some(s => s.count > 0 && s.eligible.includes(p)));
 /** Which scoring the K and D/ST numbers on a page are in: "your league's scoring", "standard scoring", or both, and what of the league's they leave out.
  *  pos: the positions the page shows. */
 export function kdstScoringText(proj, pos = ['K', 'DST']) {

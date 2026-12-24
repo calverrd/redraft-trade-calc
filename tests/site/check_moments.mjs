@@ -56,6 +56,9 @@ const MOMENTS = {
   'superflex': { now: '2026-12-27T19:30Z', ...L({ teams: 12, slots: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'SUPER_FLEX'], scoring: { ...PPR, pass_td: 6, pass_int: -4, bonus_rec_te: 0.5 } }) },
   'kicker-dst': { now: '2026-12-27T19:30Z', ...L({ kd: KD_STD, slots: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX'] }) }, 'kicker-dst-fri': { now: '2026-12-25T15:00Z', ...L({ kd: KD_STD, slots: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX'] }) },
   'kicker-dst-sat': { now: '2026-12-26T18:00Z', ...L({ kd: KD_STD, slots: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX'] }) }, 'kicker-dst-odd': { now: '2026-12-26T18:00Z', ...L({ kd: KD_ODD, slots: ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX'] }) },
+  // (Dec 23, audit) no playoffs (the regular season runs through Week 18); two flexes that only overlap, in a league that pays for first downs
+  'no-playoffs-wk10': { now: '2026-11-15T19:30Z', ...L({ field: 0, keeper: false }) }, 'no-playoffs-wk16': { now: '2026-12-27T19:30Z', ...L({ field: 0, keeper: false }) }, 'no-playoffs-over': { now: '2027-01-20T18:00Z', week: 2, type: 'post', ...L({ field: 0, keeper: false }) },
+  'part-flexes': { now: '2026-12-26T18:00Z', ...L({ slots: ['QB', 'RB', 'WR', 'TE', 'WRRB_FLEX', 'REC_FLEX', 'WRRB_FLEX'], scoring: { ...PPR, rec_fd: 0.5, rush_fd: 0.5 } }) },
   // players
   'ruled-out': { now: '2026-12-27T17:40Z', out: { mine: 'WR' } }, 'hurt-mid-game': { now: '2026-12-27T19:30Z', hurt: true },
   'ir-return': { now: '2026-12-23T18:00Z', ir: true }, 'ir-return-sat': { now: '2026-12-26T18:00Z', ir: true }, 'ir-return-mon': { now: '2026-12-28T18:00Z', ir: true },   // on IR, and Sleeper projects them to return
@@ -63,6 +66,8 @@ const MOMENTS = {
   // ESPN; -byes: the first playoff week, two teams without a game (no-bye-rows: and ESPN sends nothing about them)
   'espn': { now: '2026-12-27T19:30Z', espn: true }, 'espn-byes': { now: '2026-12-20T19:30Z', espn: true }, 'espn-no-bye-rows': { now: '2026-12-20T19:30Z', espn: true, ...L({ byeRows: false }) }, 'espn-two-week': { now: '2026-12-27T19:30Z', espn: true, ...L({ roundType: 2, field: 4, pws: 14 }) }
 };
+// (Dec 23, audit) sleeper_week.json is a copy of Sleeper's feed, which every tab reads for the week it's on: without the file nothing changes
+const LIVE = f => (f === 'sleeper_week' ? { whole: true } : {});
 const re = x => u => x.test(u), F = 'data/', OPT = ['projections_ros', 'sleeper_week', 'proj', 'kdst', 'depth', 'values_redraft', 'usage', 'lines', 'players', 'sleeper-names', 'depth-chart'];
 const AT = 'wk16-sat', atOf = f => (f === 'kdst' ? 'kicker-dst-sat' : AT);   // where the file cases run: games played, games to come, playoffs on (the K and D/ST file: a league that starts them)
 const FAILS = {
@@ -73,11 +78,11 @@ const FAILS = {
   // a league saved before the site kept lineups, and Sleeper doesn't answer: which spots are used up isn't known (blind: this week can't be counted)
   'lineups-unread': { at: AT, down: re(/\/v1\/(league|state)\//), strip: true, file: 'lineups', blind: true }, 'lineups-unread-wk17': { at: 'wk17-sun-mid', down: re(/\/v1\/(league|state)\//), strip: true, file: 'lineups', blind: true },
   // this week's rows never come (first: from the first sync on): the lineups are known from the rosters, what the starters have scored isn't
-  'scores-unread': { at: AT, down: re(/\/matchups\/16(\?|$)/), first: true, noScores: true }, 'scores-unread-mon': { at: 'wk16-mon-noon', down: re(/\/matchups\/16(\?|$)/), first: true, noScores: true }, 'proj-feed-down': { at: AT, down: re(/api\.sleeper\.com/) },
-  ...Object.fromEntries(OPT.map(f => [`no-${f}`, { at: atOf(f), down: re(new RegExp(`${F}${f}\\.json`)), file: f }])),
+  'scores-unread': { at: AT, down: re(/\/matchups\/16(\?|$)/), first: true, noScores: true }, 'scores-unread-mon': { at: 'wk16-mon-noon', down: re(/\/matchups\/16(\?|$)/), first: true, noScores: true }, 'proj-feed-down': { at: AT, down: re(/api\.sleeper\.com/), whole: true }, 'no-sleeper-lines': { at: AT, down: re(/api\.sleeper\.com|data\/sleeper_week\.json/), file: 'sleeper_week' },
+  ...Object.fromEntries(OPT.map(f => [`no-${f}`, { at: atOf(f), down: re(new RegExp(`${F}${f}\\.json`)), file: f, ...LIVE(f) }])),
   'no-stats': { at: AT, down: re(/data\/stats\//), file: 'stats' }, 'no-stats-own-scoring': { at: 'kicker-dst-odd', down: re(/data\/stats\//), file: 'own-scoring' }, 'no-lines-own-scoring': { at: 'kicker-dst-odd', down: re(/data\/lines\.json/), file: 'own-scoring' }, 'no-reports': { at: AT, down: re(/data\/reports\//), file: 'reports' }, 'no-preseason': { at: AT, down: re(/data\/preseason/), file: 'preseason' },
-  ...Object.fromEntries(OPT.map(f => [`empty-${f}`, { at: atOf(f), hollow: re(new RegExp(`${F}${f}\\.json`)), file: f }])),
-  ...Object.fromEntries(['projections_ros', 'sleeper_week', 'proj', 'kdst', 'depth', 'values_redraft', 'usage', 'lines'].map(f => [`old-${f}`, { at: atOf(f), M: { stale: { [`${F}${f}.json`]: 7 } }, file: f }])),
+  ...Object.fromEntries(OPT.map(f => [`empty-${f}`, { at: atOf(f), hollow: re(new RegExp(`${F}${f}\\.json`)), file: f, ...LIVE(f) }])),
+  ...Object.fromEntries(['projections_ros', 'sleeper_week', 'proj', 'kdst', 'depth', 'values_redraft', 'usage', 'lines'].map(f => [`old-${f}`, { at: atOf(f), M: { stale: { [`${F}${f}.json`]: 7 } }, file: f, ...LIVE(f) }])),
   'old-everything': { at: AT, M: { staleAll: 7 }, file: 'all' }, 'old-everything-wk17': { at: 'wk17-sun-mid', M: { staleAll: 7 }, file: 'all' },
   'no-ros-wk17': { at: 'wk17-sun-mid', down: re(/data\/projections_ros\.json/), file: 'projections_ros' }
 };
@@ -165,7 +170,7 @@ function bestTotal(slots, players) {
   for (const p of players) { const nx = new Map(dp); for (const [m, v] of dp) slots.forEach((ok, i) => { if (!(m >> i & 1) && ok.includes(p.pos)) { const k = m | 1 << i, t = v + p.v; if (!(nx.get(k) >= t)) nx.set(k, t); } }); dp = nx; }
   return Math.max(...dp.values());
 }
-const SLOTS = { QB: ['QB'], RB: ['RB'], WR: ['WR'], TE: ['TE'], K: ['K'], DEF: ['DST'], FLEX: ['RB', 'WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'] };
+const SLOTS = { QB: ['QB'], RB: ['RB'], WR: ['WR'], TE: ['TE'], K: ['K'], DEF: ['DST'], FLEX: ['RB', 'WR', 'TE'], WRRB_FLEX: ['RB', 'WR'], REC_FLEX: ['WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'] };
 const QB6 = { pass_yd: 0.04, pass_td: 6, pass_int: -4, rush_yd: 0.1, rush_td: 6, fum_lost: -2 };
 /** What the injury file on the site says about him. LONG: out for a while, whatever last week's report was. */
 const tagIn = (S, D, id) => { const d = S.file('data/depth.json', D.t); return d?.inj?.[id]?.[0] || d?.out?.[id] || ''; }, LONG = /^(IR|PUP|NFI|Sus)/i;
@@ -187,13 +192,13 @@ function marked(at, { S, D }, rows, W) {
   if (out.length) ok(`${at}: players listed Out or Doubtful are marked for the right week (${out.length})`, !bad.length, bad.slice(0, 5).map(r => `${S.nameOf(r[0])} "${r[1].trim()}", not ${want(r)}`).join(', '));
 }
 /** One player's points for week w from the files on the site (docs/reports/weekly-models.md): Sleeper's line in the league's scoring plus the
- *  learned mix; the Schedule Edge number for kickers and defenses, in a league that scores them its own way the Stats page's (kdOnStats). null when
+ *  learned mix (Dec 23: its line as it is now, for the week the site is on; the file's when the feed is down); the Schedule Edge number for kickers and defenses, in a league that scores them its own way the Stats page's (kdOnStats). null when
  *  the file has no mix for him (other rules apply). */
 function oracle({ S, D, M, KD = {} }, id, w) {
   const sc = M.espn ? { ...S.LG.scoring, fum: 0, fum_lost: -2 } : S.LG.scoring, kd = S.file('data/kdst.json', D.t), pos = S.posOf(id), num = x => (Number.isFinite(x) ? x : null);
   if ((pos === 'K' || pos === 'DST') && kdOdd(S)) return num(KD[`${w}|${id}`]);
   if (pos === 'DST') return num(kd?.teams?.[id]?.dst?.[w]); if (pos === 'K') { const t = Object.values(kd?.teams || {}).find(x => String(x.kicker) === id); return t ? num(t.k?.[w]) : null; }
-  const sw = S.file('data/sleeper_week.json', D.t)?.weeks?.[w], pj = S.file('data/proj.json', D.t); const mix = pj?.week === w ? pj.m?.[id] : pj?.week === w - 1 ? 0 : null; if (!sw?.p?.[id] || mix == null) return null;   // the week after the model's: Sleeper alone
+  const live = w === rightWeek(S, D.t) && !D.down('https://api.sleeper.com/projections/nfl/'), sw = live ? S.linesNow(w, D.t) : S.file('data/sleeper_week.json', D.t)?.weeks?.[w], pj = S.file('data/proj.json', D.t); const mix = pj?.week === w ? pj.m?.[id] : pj?.week === w - 1 ? 0 : null; if (!sw?.p?.[id] || mix == null) return null;   // the week after the model's: Sleeper alone
   if (/^(Out|Doubt)/i.test(tagIn(S, D, id))) return null;   // on IR with a line from Sleeper: his projection decides (accuracy.md), so it's checked like anyone's
   const at = m => sw.cols.reduce((a, c, i) => a + (m[c] || 0) * sw.p[id][i], 0), ppr = at(PPR); if (ppr < 1) return null;
   const k = pos === 'QB' && sc.pass_td >= 5 ? Math.max(0.8, Math.min(1.6, at(QB6) / ppr)) : 1;
@@ -259,6 +264,8 @@ async function league(at, X) {
   // standings, playoff chances, seeds
   const T = await readStandings(page); if (!T || M.fresh === 'pre_draft') return; const LG = S.LG, col = T[0]['Playoff %'] != null ? 'Playoff %' : 'Playoffs', done = S.nfl.type !== 'regular' || S.nfl.week > S.regEnd, tid = r => +r.Team.replace(/\D/g, '');
   ok(`${at}: standings list ${LG.teams} teams`, T.length === LG.teams, T.length);
+  { const pill = await page.textContent('#league-pill'), kind = LG.keeper === false ? 'redraft' : 'keeper'; if (!M.espn) ok(`${at}: a ${kind} league is called one`, new RegExp(`· ${kind}`).test(pill), pill); }
+  if (!LG.field) { ok(`${at}: a league without playoffs: no odds, no byes, and it says so`, !['Playoff %', 'Playoffs', 'Bye %'].some(k => k in T[0]) && /no playoffs/i.test(all), Object.keys(T[0]).join()); return; }
   if (M.fresh) return;
   if (done) {
     ok(`${at}: the regular season reads as over`, col === 'Playoffs' && /Regular season over|season is over/i.test(all), col);
@@ -318,7 +325,7 @@ async function waivers(at, X, x) {
   const { S, page, M, D } = X, W = rightWeek(S, D.t); if (M.fresh === 'pre_draft') return;
   const B = await page.evaluate(() => { const secs = [...document.querySelectorAll('#view section[aria-label$="streamers"]')].map(s => [s.getAttribute('aria-label').split(' ')[0], [...s.querySelectorAll('li')].map(li => [li.querySelector('.font-medium').textContent.trim(), li.querySelector('.text-xs').textContent.trim(), parseFloat(li.lastElementChild.textContent), li.firstElementChild.textContent])]);
     const t = [...document.querySelectorAll('#view table')].find(z => /Lineup gain/.test(z.textContent)), st = [...document.querySelectorAll('#view table')].find(z => /Role Forecast/.test(z.textContent)), nm = r => r.querySelector('.font-medium')?.textContent.trim();
-    return { h: [...document.querySelectorAll('#view h3')].map(z => z.textContent), stream: Object.fromEntries(secs), bids: t ? [...t.tBodies[0].rows].map(r => [nm(r), r.cells[1].querySelector('.text-xs').textContent.trim(), parseFloat(r.cells[2].textContent), r.cells[1].textContent, r.querySelector('[data-drop]')?.dataset.drop || null, !!r.querySelector('[data-later]')]) : [], stash: st ? [...st.tBodies[0].rows].map(r => [nm(r), r.cells[0].querySelector('.text-xs').textContent.trim(), r.cells[0].textContent]) : [] }; });
+    return { h: [...document.querySelectorAll('#view h3')].map(z => z.textContent), stream: Object.fromEntries(secs), bids: t ? [...t.tBodies[0].rows].map(r => [nm(r), r.cells[1].querySelector('.text-xs').textContent.trim(), parseFloat(r.cells[2].textContent), r.cells[1].textContent, r.querySelector('[data-drop]')?.dataset.drop || null, !!r.querySelector('[data-later]')]) : [], stash: st ? [...st.tBodies[0].rows].map(r => [nm(r), r.cells[0].querySelector('.text-xs').textContent.trim(), r.cells[0].textContent, parseFloat(r.cells[1].textContent)]) : [] }; });
   const all = [...new Set([...S.rosters.flat(), S.story.ir].filter(Boolean))], rosT = S.file('data/projections_ros.json', D.t)?.players || {},   // the page shows the projection's team: "LA" for the Rams, and his last one for a man who has moved
     ids = Object.fromEntries(Object.keys(S.file('data/players.json', D.t).p).flatMap(id => [rosT[id]?.team, S.tmOf(id)].filter(t => t != null).map(t => [`${S.nameOf(id)}|${S.posOf(id)}|${t}`, id]))), idOf = (n, s) => ids[`${n}|${s.split(' · ')[0]}|${s.split(' · ')[1]}`];
   if (S.nfl.type !== 'regular' || W == null) { if (!M.fresh) ok(`${at}: the season is over, so nothing to bid on or stream`, !B.bids.length && Object.values(B.stream).every(z => !z.length) && /season is over|No fantasy weeks left/i.test(x), x.slice(0, 500)); return; }
@@ -329,6 +336,7 @@ async function waivers(at, X, x) {
   const mk = (r, cell) => [idOf(r[0], r[1]), cell.replace(r[0], '').replace(r[1], '')]; marked(at, X, [...Object.values(B.stream).flat().map(r => mk(r, r[3])), ...B.bids.map(r => mk(r, r[3])), ...B.stash.map(r => mk(r, r[2]))], W); if ([...Object.values(B.stream).flat().map(r => r[3]), ...B.bids.map(r => r[3]), ...B.stash.map(r => r[2])].some(c => / (IR|PUP|NFI|SUS|O|D|DNP) /.test(c))) ok(`${at}: the marks are explained, with their date`, x.includes(`as of ${tagDate(S, D)}`), x.slice(-500));
   ok(`${at}: no streamer whose game has started`, !str.some(z => started(z[4])), str.filter(z => started(z[4])).map(z => `${z[0]} ${z[1]} ${z[3]}`).join(', '));
   const owned = [...str.map(z => z[4]), ...B.bids.map(z => idOf(z[0], z[1]))].filter(id => all.includes(id)); ok(`${at}: nobody on a roster is offered`, !owned.length, owned.map(S.nameOf).join(', '));
+  const fc = B.stash.map(r => r[3]); ok(`${at}: stashes are in order of their forecast (${fc.length})`, fc.every((z, i) => !i || fc[i - 1] >= z), fc.join(', '));
   const starts = new Set(S.LG.slots.flatMap(s => SLOTS[s])), un = Object.keys(B.stream).filter(p => !starts.has(p) && B.stream[p].length); ok(`${at}: no streamers at a position the league doesn't start`, !un.length, un.join(', '));
   const off = str.filter(z => !started(z[4])).map(z => [z, oracle(X, z[4], W)]).filter(([z, o]) => o != null && Math.abs(o - z[3]) > 0.06); ok(`${at}: streamer numbers are the files'`, !off.length, off.map(([z, o]) => `${z[1]} ${z[3]}, file ${o.toFixed(2)}`).join('; '));
   if (kdOdd(S)) ok(`${at}: says its kicker and D/ST streamers are in this league's scoring`, /K and DST: [^.]*in your league's scoring/i.test(x) && NOT4TH.test(x), (x.match(/K and DST: .{0,200}/) || [])[0]);
@@ -375,18 +383,28 @@ async function cheat(at, X, x) {
   const late = C.rows.filter(r => S.startedAt(r[0], W, D.t)); ok(`${at}: nobody whose game has started is ranked to start (${C.rows.length} ranked)`, !late.length, `${late.length}: ${late.slice(0, 6).map(r => S.nameOf(r[0])).join(', ')}`);
   marked(at, X, C.rows.map(r => [r[0], r[4]]), W); const ir = C.rows.filter(r => LONG.test(tagIn(S, D, r[0]))); if (ir.length) ok(`${at}: doesn't say that players on IR score 0 when ${ir.length} of them are ranked`, !/IR and Doubtful players score 0/i.test(x), `${S.nameOf(ir[0][0])} ${ir[0][2]}; ${(x.match(/Out, IR.{0,60}/) || [])[0]}`);
   const out0 = S.story.listed; if (out0 && !S.startedAt(out0, W, D.t)) { const on = C.rows.some(r => r[0] === out0), wk = aboutWeek(S, D, out0, W); ok(`${at}: a starter listed Out is ${wk ? 'not ranked for that week' : "still ranked when that was about the week before"}`, on !== wk, S.nameOf(out0)); }
+  if (X.projShown?.w === W) { const V = X.projShown.v, both = C.rows.filter(r => S.nameOf(r[0]) in V && !S.startedAt(r[0], W, D.t) && !/^(Out|Doubt|IR|PUP|NFI|Sus)/i.test(tagIn(S, D, r[0]))), two = both.filter(r => Math.abs(V[S.nameOf(r[0])] - r[2]) > 0.11);
+    ok(`${at}: the same number as on Stats → Projections (${both.length} players on both)`, !two.length && (both.length > 0 || !C.rows.some(r => !S.startedAt(r[0], W, D.t))), two.slice(0, 5).map(r => `${S.nameOf(r[0])} ${r[2]}, Stats ${V[S.nameOf(r[0])]}`).join('; ')); }
   let n = 0; const off = C.rows.filter(r => !S.startedAt(r[0], W, D.t)).map(r => { const o = oracle(X, r[0], W); if (o != null) n++; return [r, o]; }).filter(([r, o]) => o != null && Math.abs(o - r[2]) > 0.06); ok(`${at}: every number is the files' in the league's scoring (${n} checked)`, (n > 0 || S.games(W).every(g => S.st(g, D.t) !== 'pre_game')) && !off.length, off.slice(0, 5).map(([r, o]) => `${S.nameOf(r[0])} ${r[2]}, file ${o.toFixed(2)}`).join('; '));
   if (kdOdd(S)) { ok(`${at}: says its kicker and D/ST ranks are in this league's scoring`, /K and DST in season: [^.]*in your league's scoring/i.test(x) && NOT4TH.test(x), x.slice(-420)); const kd = C.rows.filter(r => /^(K|DST)$/.test(r[3]) && oracle(X, r[0], W) != null); ok(`${at}: kickers and defenses were compared with the Stats page (${kd.length})`, kd.length >= 20, kd.length); }
 }
+/** Does Sleeper's projection feed answer? Without it Stats, like the other tabs, has the morning's file, but no kickers to list. */
+const feedUp = D => !D.down('https://api.sleeper.com/projections/nfl/');
+/** Stats → Projections as shown, by name: {w, v: {name: points}} (Dec 23, audit: it and the Cheat Sheet had two numbers for one player). */
+const projShown = async X => { const R = await frameOf(X.page, 'stats').evaluate(() => ({ w: +(document.body.innerText.match(/Week (\d+) projections/) || [])[1], rows: [...document.querySelectorAll('table tbody tr')].map(r => [...r.cells].map(c => c.textContent.trim().replace(/\s+/g, ' '))) })), v = {}; for (const r of R.rows) { const n = (r[1] || '').match(/^(.+?) (?:QB|RB|WR|TE)\d+ ·/), x = r.slice(2).map(parseFloat).find(Number.isFinite); if (n && x != null) v[n[1]] = x; } return { w: R.w, v }; };
 async function stats(at, X, sub, pos, x) {
   const { S, D, M } = X, reg = S.nfl.type === 'regular'; if (X.F && !/^(old|no)-(proj|everything)/.test(X.name)) return;
+  if (sub === 'proj' && !pos && !X.F) X.projShown = await projShown(X);
+  if (sub === 'proj' && !pos && !X.F) ok(`${at}: ${feedUp(D) ? 'no word of a feed that is down' : "says that Sleeper's projections didn't load, and how old its numbers are"}`, /Sleeper's projections didn't load just now, so its numbers here are the ones saved/.test(x) === !feedUp(D), x.slice(0, 700));
   if (sub === 'proj') { const pj = S.file('data/proj.json', D.t), wk = +(x.match(/Week (\d+) projections/) || [])[1] || null; if (X.F) return;
     if (pos === 'DST' && kdOdd(S)) ok(`${at}: says what the D/ST scoring leaves out`, NOT4TH.test(x), (x.match(/.{0,60}DEF scoring.{0,120}/) || [])[0]);
     if (!reg || pj.season !== S.season) ok(`${at}: old projections say so`, /last season's Week \d+ projections|season is over/i.test(x), x.slice(0, 300));
-    else { ok(`${at}: Week ${pj.week} projections`, wk === pj.week, wk); if (S.games(pj.week).some(g => S.st(g, D.t) !== 'pre_game')) ok(`${at}: players who have started are marked`, / · (played|playing now)/.test(x), x.slice(300, 600)); } }
+    else { ok(`${at}: Week ${pj.week} projections`, wk === pj.week, wk); if ((pos !== 'K' || feedUp(D)) && S.games(pj.week).some(g => S.st(g, D.t) !== 'pre_game')) ok(`${at}: players who have started are marked`, / · (played|playing now)/.test(x), x.slice(300, 600)); } }
   if (sub === 'stream' && !reg && !M.fresh) ok(`${at}: a finished schedule says so`, /regular season is over/i.test(x), x.slice(0, 300));
-  if (sub === 'stream' && reg && !X.F && !M.fresh) { const fr = frameOf(X.page, 'stats'), press = async k => { await fr.evaluate(z => document.querySelector(`[data-sfpre="${z}"]`)?.click(), k); await sleep(250); }; await press('playoffs');
-    const w = (await fr.evaluate(() => document.body.innerText)).match(/Weeks? (\d+)(?:–(\d+))? · /); ok(`${at}: "Playoffs" is this league's playoff weeks (${S.regEnd + 1} to ${S.lastWeek})`, w && +w[1] === S.regEnd + 1 && +(w[2] || w[1]) === S.lastWeek, w && w[0]); await press('next4'); }
+  if (sub === 'stream' && reg && !X.F && !M.fresh) { const fr = frameOf(X.page, 'stats'), press = async k => { await fr.evaluate(z => document.querySelector(`[data-sfpre="${z}"]`)?.click(), k); await sleep(250); }; await press('this'); const thisWk = +((await fr.evaluate(() => document.body.innerText)).match(/Weeks? (\d+)(?:–(\d+))? · /) || [])[1]; await press('playoffs');
+    const w = (await fr.evaluate(() => document.body.innerText)).match(/Weeks? (\d+)(?:–(\d+))? · /); if (!S.LG.field) ok(`${at}: no "Playoffs" in a league without them`, !(await fr.evaluate(() => !!document.querySelector('[data-sfpre="playoffs"]'))));
+    else { const from = Math.min(S.lastWeek, Math.max(S.regEnd + 1, thisWk)); ok(`${at}: "Playoffs" is this league's playoff weeks still to play (${from} to ${S.lastWeek})`, w && +w[1] === from && +(w[2] || w[1]) === S.lastWeek, w && w[0]); } await press('next4');
+    const n4 = (await fr.evaluate(() => document.body.innerText)).match(/Weeks? (\d+)(?:–(\d+))? · /), end4 = n4 && +(n4[2] || n4[1]); ok(`${at}: "Next 4" doesn't run past this league's last week (${S.lastWeek})`, end4 != null && end4 === Math.min(thisWk + 3, Math.max(thisWk, S.lastWeek)), n4 && n4[0]); }
   if (sub === 'players') ok(`${at}: players are listed`, !/No players match|\b0 players/.test(x) && x.length > 1500, x.slice(0, 300));
 }
 function weekly(at, { S, D }, x) { const { asof } = S.clock(S.daily(D.t)), wk = +(x.match(/Week (\d+)/) || [])[1]; if (S.nfl.type !== 'regular' || asof < 3) return; ok(`${at}: the report recaps the last finished week (${asof})`, wk === asof + 1 || wk === asof, (x.match(/.{0,60}Week \d+.{0,60}/) || [])[0]); }
@@ -425,7 +443,7 @@ const run = async (name, M, o, f) => { let X; try { X = await open(M, o); X.name
 try {
   if (!skip('refresh-times')) refreshTimes();
   for (const [name, M] of Object.entries(MOMENTS)) if (!skip(name)) await run(name, M, {}, X => read(name, X));
-  for (const [name, C] of Object.entries(FAILS)) if (!skip(name)) await run(name, { ...MOMENTS[C.at], ...(C.M || {}) }, { down: C.down, hollow: C.hollow, first: C.first, strip: C.strip, F: C }, X => read(name, X));
+  for (const [name, C] of Object.entries(FAILS)) if (!skip(name)) await run(name, { ...MOMENTS[C.at], ...(C.M || {}) }, { down: C.down, hollow: C.hollow, first: C.first, strip: C.strip, F: C.whole ? null : C }, X => read(name, X));
   for (const name of PHONE) if (!skip(`${name}-phone`)) { const C = FAILS[name]; await run(name, C ? { ...MOMENTS[C.at], ...(C.M || {}) } : MOMENTS[name], { width: 390, ...(C ? { down: C.down, hollow: C.hollow, first: C.first, strip: C.strip, F: C } : {}) }, X => read(name, X)); }
   // a league saved days ago, opened straight on another tab: the rosters are read again, or the page says how old they are
   if (!skip('saved-days-ago')) for (const espn of [false, true]) { const nm = `saved-days-ago${espn ? ' (ESPN)' : ''}`, M = { now: '2026-12-26T18:00Z', espn, moves: true }; await run(nm, M, { S0: buildSeason(ROOT, FIX, { now: '2026-12-22T22:00Z', espn }), start: 'waivers' }, async X => {

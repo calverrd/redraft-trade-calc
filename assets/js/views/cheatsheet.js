@@ -1,9 +1,9 @@
 // Cheat Sheet (owner, Dec 19): every position side by side, ranked by this league's projections, rest of season or one
 // week, with each player marked as yours (blue ✓), the compared team's or a free agent (green +), or another team's.
-import { h, segBtn as btn, segGroup as group, teamSelect, warnings, injuryMark } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=21110d0f';
-import { weekSource, firstDownNote } from '../engines/vorp.js?v=df06efe5';
-import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
+import { h, segBtn as btn, segGroup as group, teamSelect, warnings, injuryMark } from './dom.js?v=3fb192dc';
+import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=36c61cbe';
+import { weekSource, firstDownNote } from '../engines/vorp.js?v=623694f6';
+import { kdstScoringText, kdstStarted } from '../engines/kdst.js?v=8740fb5e';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { cheatSheet, CHEAT_POS } from '../engines/cheatsheet.js?v=ccf305d2';
 
@@ -72,6 +72,7 @@ export async function render(el) {
             x.status === 'mine' ? h('span', { class: 'text-sky-700 dark:text-sky-300' }, '✓') : (x.status === 'vs' || (x.status === 'free' && S.vs === 'free')) ? h('span', { class: 'text-emerald-700 dark:text-emerald-300' }, '+') : x.status === 'free' ? h('span', { class: 'text-[10px] text-emerald-700 dark:text-emerald-300' }, 'FA') : ''))))
           : h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, S.hide ? 'None to show.' : 'No projections.'));
     };
+    const kd = kdstStarted(state);   // (Dec 23, audit) nothing about kickers and defenses in a league that starts neither
     const note = S.mode === 'ros'
       ? `Rest of season: projected points in this league's scoring for ${sheet.weeks.length === 1 ? `week ${sheet.weeks[0]}` : `weeks ${sheet.weeks[0]}-${sheet.weeks[sheet.weeks.length - 1]}`} (the fantasy weeks left), so a bye or an injury counts against a player.`
       : `Week ${sheet.week}: projected points in this league's scoring${sheet.week === table.proj.nextWeek ? `. ${weekSource(table.proj)}${firstDownNote(table.proj)}${table.proj.sleeperWeek ? ` Sleeper's numbers are from ${timeText(m.sleeper.built)}.` : ''} Out and Doubtful players score 0. So do players on IR, unless Sleeper projects them to play: check that anyone marked IR is active. "DNP" = missed his last game, no word yet on this one.` : ' (rest-of-season rate; matchups count for week ' + table.proj.nextWeek + ' only).'} Players without a game that week aren't listed${m.clock?.anyStarted(sheet.week) ? ', nor are players whose game has started' : ''}.`;
@@ -79,7 +80,7 @@ export async function render(el) {
       ...(state ? [] : [h('p', { class: 'text-sm text-amber-700 dark:text-amber-300 mb-2', 'data-cheat-nosync': '1' }, 'Default scoring. Sync a league on the League tab to see who\'s yours and who\'s available.')]),
       h('div', { class: `grid gap-4 ${show.length > 1 ? 'sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6' : ''}` }, ...show.map(col)),
       h('p', { class: 'mt-3 text-xs text-slate-500 dark:text-slate-400' }, note,
-        state ? ` ✓ your team; + free agent (or the team you compare with, when free agents show as FA). K and DST in season: ${table.proj.kdst ? `the Schedule Edge projection, in ${kdstScoringText(table.proj)}` : 'their points per start in this league'}.` : ''));
+        state ? ` ✓ your team; + free agent (or the team you compare with, when free agents show as FA).${kd.length ? ` ${kd.join(' and ')} in season: ${table.proj.kdst ? `the Schedule Edge projection, in ${kdstScoringText(table.proj, kd)}` : 'their points per start in this league'}.` : ''}` : ''));
   }
   el.append(body);
   draw();
