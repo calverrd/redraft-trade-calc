@@ -1,12 +1,14 @@
 // Trade Chart: every player's blended redraft value for the synced league (or default 12-team PPR settings), tiered,
 // with overall and position rank, 30-day market trend and rest-of-season points per game.
 import { h, ACC, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=b3b44e15';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=e673d27a';
 import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
-import { tiers } from '../engines/trade.js?v=1f418890';
+import { tiers } from '../engines/trade.js?v=56b8135b';
 
 const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
 const PAGE = 150;
+// scoring worked out from the rest-of-season model's yards (vorp.js EXTRA), in words
+const EXTRA_NAME = { pass_fd: 'passing first downs', rush_fd: 'rushing first downs', rec_fd: 'receiving first downs', pass_cmp: 'completions', pass_inc: 'incompletions', fum: 'fumbles' };
 
 export async function render(el) {
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Trade Chart'));
@@ -93,7 +95,9 @@ export function notes({ table, ros, values, state }) {
   else lines.push(`No rest-of-season projections ${ros ? 'for this season yet' : 'here'}: values are the market alone.`);
   if (ros?.consensus?.used && table.proj.inSeason) lines.push(`Rest-of-season projections: our model blended with FantasyPros' expert consensus rank (${ros.consensus.date}, via DynastyProcess) and injury status.`);
   if (ros?.provisional?.length) lines.push(`${ros.provisional.join(', ')} projections are provisional (they missed the holdout test on points).`);
-  if (table.proj.unprojected.length) lines.push(`Not in the projections: your scoring's ${table.proj.unprojected.join(', ')} points.`);
+  if (table.proj.extras.length) lines.push(`Points for ${table.proj.extras.map(k => EXTRA_NAME[k] || k).join(', ')}${table.proj.sleeperWeek ? ` after week ${table.proj.nextWeek}` : ''}: his projected yards (attempts for completions, lost fumbles for fumbles) times what players at his position have averaged on them this season.`);
+  // Sleeper's line for the coming week has every kind of scoring; the rest-of-season model's hasn't
+  if (table.proj.unprojected.length) lines.push(`${table.proj.sleeperWeek ? `Counted in week ${table.proj.nextWeek} only, not in the weeks after it` : 'Not in the projections'}: your scoring's ${table.proj.unprojected.join(', ')} points.`);
   if (table.proj.kdst) lines.push(`Kickers and defenses: the Schedule Edge projection (each team's scoring, the opponent, the betting line, domes) in ${kdstScoringText(table.proj)}, from the dynasty calculator. No market value.`);
   else if (state) lines.push('Kickers and defenses are valued from the points they have scored in your league\'s lineups (no market value).');
   if (values) lines.push(`Market values: FantasyCalc ${table.format}, 12 teams (${new Date(values.updated).toLocaleDateString()}).`);

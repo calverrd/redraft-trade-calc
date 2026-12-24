@@ -1,7 +1,7 @@
 // Phase 2 gate, offline, on made-up data: node tests/engines/check_phase2.mjs
 // Keeper pick-shift math, VORP replacement baselines (FLEX / SF eligibility splits, 1.5 TE premium), the value
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
-import { injuryTag, staleTag, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
+import { injuryTag, staleTag, needsExtras, extraRates, firstDownNote, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
 import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES } from '../../assets/js/engines/keeper.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
@@ -10,7 +10,7 @@ import { teamScoring, SPREAD_STAND_IN, MEAN_PULL_GAMES, standings, allPlay, play
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
 import * as F from '../state/fixtures.mjs';
-import { rosJson, valuesJson, kdstJson, BYE_TEAM } from './fixtures2.mjs';
+import { rosJson, valuesJson, kdstJson, usageJson, BYE_TEAM } from './fixtures2.mjs';
 
 let pass = 0; const fails = [];
 const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${extra ? ` (${extra})` : ''}`); };
@@ -333,6 +333,19 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const old = buildProjections({ ros, settings, state, news: { sleeper: { ...sleeper, season: ros.season - 1 } } });
   ok(!old.sleeperWeek && old.players[wr].weekly[w0] === base.players[wr].weekly[w0], "last season's Sleeper file is not used");
 
+  // (Dec 23, audit) first downs, completions and fumbles in the weeks after next: his projected yards (attempts, lost fumbles) x his position's rate this season
+  {
+    const use = usageJson(), box = use.box, tot = (pos, c) => Object.values(use.players).filter(p => p.pos === pos).reduce((a, p) => a + p.s.box[box.indexOf(c)], 0);
+    for (const p of Object.values(use.players)) { const at = c => box.indexOf(c), b = p.s.box; b[at('cfd')] = +(b[at('cy')] / 20).toFixed(2); b[at('rfd')] = +(b[at('ry')] / 18).toFixed(2); b[at('fl')] = 1; b[at('fum')] = 2; }
+    const sc = { ...PPR, rec_fd: 1, rush_fd: 0.5, fum: -1 }, F1 = buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { week: wkb, sleeper, usage: use } }), F0 = buildProjections({ ros, settings: { ...settings, scoring: PPR }, state, news: { week: wkb, sleeper, usage: use } });
+    const w2 = F1.weeks.slice(1).find(w => F1.players[wr].weekly[w] > 0), l = line(wr), add = l.rec_yd * tot('WR', 'cfd') / tot('WR', 'cy') + 0.5 * l.rush_yd * (tot('WR', 'ry') ? tot('WR', 'rfd') / tot('WR', 'ry') : 0) - 2 * l.fum_lost;
+    ok(w2 && near(F1.players[wr].perGame - F0.players[wr].perGame, add, 1e-9) && add > 1, 'later weeks: a receiver\'s first downs from his projected yards, and fumbles from the ones he loses', `${F1.players[wr].perGame - F0.players[wr].perGame} vs ${add}`);
+    ok(near(F1.players[wr].weekly[w0] - F0.players[wr].weekly[w0], 4, 1e-9), 'the coming week still counts what Sleeper projects, no more');
+    ok([...(F1.extras || [])].sort().join() === 'fum,rec_fd,rush_fd' && !F1.unprojected.some(k => /_fd|^fum$/.test(k)) && F0.extras.length === 0, 'and they\'re no longer listed as left out', JSON.stringify([F1.extras, F1.unprojected]));
+    ok(buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { usage: { ...use, season: 2025 } } }).extras?.length === 0 && buildProjections({ ros, settings: { ...settings, scoring: sc }, state }).unprojected.join() === 'fum,rec_fd,rush_fd', 'without this season\'s box scores: as before, and said so');
+    ok(/week \d+ are Sleeper's/.test(firstDownNote(F1)) && firstDownNote(F0) === '' && firstDownNote({ ...F1, sleeperWeek: false }) === '', 'the coming week\'s first downs are Sleeper\'s, and a league that pays for them is told what they are', firstDownNote(F1));
+    ok(needsExtras({ scoring: { rush_fd: 1 } }) && !needsExtras({ scoring: PPR }) && Object.keys(extraRates(use, 2026, { pass_cmp: 0.1 })).join() === 'pass_cmp', 'only a league that pays for them reads the file');
+  }
   // tags left over from a game already played (found Dec 21: Sunday's inactives were 0 for the next week on Monday)
   const rl = { ...ros, lastGame: { [ros.players[wr].team]: '2026-12-20' } };
   const tagged = (when, tag) => buildProjections({ ros: rl, settings, state, news: { week: wkb, sleeper, depth: { updatedAt: when, inj: { [wr]: [tag, 'Knee', ''] }, out: {} } } }).players[wr];

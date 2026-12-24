@@ -3,12 +3,12 @@
 // Views read league data only from the saved LeagueState, which is read again here when it's too old to advise from (sync.js).
 import { loadIndex } from './adapters/players.js?v=4a849f44';
 import { load } from './state/leagueState.js?v=f081ea1d';
-import { currentLeague, isOld } from './sync.js?v=11bd00dd';
+import { currentLeague, isOld } from './sync.js?v=0cbba6f7';
 import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
 import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=3667a64f';
 import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=ab3556e9';
-import { buildValueTable } from './engines/trade.js?v=1f418890';
-import { DEFAULT_SETTINGS, injuryStatus } from './engines/vorp.js?v=21b39cc7';
+import { buildValueTable } from './engines/trade.js?v=56b8135b';
+import { DEFAULT_SETTINGS, injuryStatus, needsExtras } from './engines/vorp.js?v=3705b4d1';
 import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, statsUrl } from './config.js?v=edfe995a';
 
 // Files are kept for the visit but read again once they're 10 minutes old (GitHub Pages' own cache time), so a page left open overnight moves on with
@@ -56,7 +56,7 @@ export async function schedule(season) {
  */
 export async function getModel({ sync = true } = {}) {
   const was = load()?.state, season0 = was?.season, early = schedule(season0);   // read beside the files, so a tab waits once
-  ownScoringFiles(was?.settings, season0);
+  ownScoringFiles(was?.settings, season0); if (needsExtras(was?.settings)) getUsage();
   const [index, ros, values, kdst, week, sleeper, depth] = await Promise.all([playersIndex(), optional('ros', ROS_URL, 'players'), optional('values', VALUES_URL, 'formats'), optional('kdst', KDST_URL, 'teams'),
     optional('week', WEEK_PROJ_URL, 'p'), optional('sleeperWeek', SLEEPER_WEEK_URL, 'weeks'), optional('depth', DEPTH_URL, 'inj')]);
   const live = season0 ? await early : await schedule(ros?.season);
@@ -65,11 +65,12 @@ export async function getModel({ sync = true } = {}) {
   const clock = live || (ros && (!state || ros.season === state.season) ? fileClock(ros) : null);
   const settings = state?.settings || DEFAULT_SETTINGS;
   const [stats, lines] = kdst && state ? await ownScoringFiles(settings, kdst.season) : [null, null], kd = state ? leagueKdst(kdst, settings, stats, lines) : kdst;
+  const box = needsExtras(settings) ? await getUsage() : null;   // first downs and the like in later weeks (vorp.js extraRates)
   const own = kdstKeys(settings), kdStandard = !!(state && kd) && ['K', 'DST'].some(p => own[p] && !kd.inLeague[p]);   // its own scoring couldn't be worked out
   const over = clock ? Array.from({ length: 18 }, (_, i) => i + 1).filter(w => clock.weekOver(w)).length : '-';
-  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}|${week?.built || '-'}|${sleeper?.built || '-'}|${depth?.updatedAt || '-'}|${stats?.built || '-'}|${lines?.built || '-'}|${over}`;
+  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}|${week?.built || '-'}|${sleeper?.built || '-'}|${depth?.updatedAt || '-'}|${stats?.built || '-'}|${lines?.built || '-'}|${box?.updated || '-'}|${over}`;
   if (key !== tableKey) {
-    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst: kd, news: { week, sleeper, depth }, clock });
+    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst: kd, news: { week, sleeper, depth, usage: box }, clock });
     tableKey = key;
   }
   const table = tableVal, teamOf = id => table.byId.get(id)?.nowTeam || state?.players[id]?.nflTeam || '', progress = w => weekInProgress({ state, clock, week: w, teamOf, fresh: !lg.old });
