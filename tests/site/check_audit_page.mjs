@@ -120,6 +120,9 @@ await check('Waivers stashes', {}, async s => {
 await check('keeper rules', {}, async s => {
   await s.go('keepers', 'section[aria-label="Pick ownership"]'); await s.page.click('summary:text-is("League keeper rules")'); const i = s.page.locator('input[aria-label="Keepers per team"]');
   await i.fill('2'); await i.blur(); await s.page.waitForTimeout(200); ok(await s.page.locator('input[aria-label="Keepers per team"]').isVisible() && await s.page.inputValue('input[aria-label="Keepers per team"]') === '2', 'the rules box stays open when a number in it changes');
+  // (Dec 24) the same in the very instant it's opened, before the browser's toggle event: GitHub's run hit that once
+  await s.page.click('summary:text-is("League keeper rules")'); await s.page.waitForTimeout(150); const now = await s.page.evaluate(() => { const Q = 'input[aria-label="Keepers per team"]', box = () => document.querySelector(Q).closest('details'), was = box().open; box().querySelector('summary').click(); const i = document.querySelector(Q); i.value = '3'; i.dispatchEvent(new Event('change', { bubbles: true })); return { was, open: box().open, value: document.querySelector(Q).value }; });
+  ok(!now.was && now.open && now.value === '3', 'and in the instant it was opened', JSON.stringify(now));
 });
 await check('one price for a pick', {}, async s => {   // the Trade Calc and the Keepers tab used two different rules for the same pick
   await s.go('calc', 'section[aria-label="Side A"] select[aria-label="Next year\'s picks"]'); const A = 'section[aria-label="Side A"]', sel = s.page.locator(`${A} select[aria-label="Next year's picks"]`); await sel.selectOption(await sel.locator('option').nth(1).getAttribute('value'));

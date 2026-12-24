@@ -1,12 +1,12 @@
 // Tab router. Each tab is a module in views/; a tab that isn't built yet shows which phase builds it.
 import * as league from './views/league.js?v=b2b0df80';
-import * as calc from './views/calc.js?v=db8edff7';
+import * as calc from './views/calc.js?v=e0d63244';
 import * as chart from './views/chart.js?v=681bf7c6';
-import * as keepers from './views/keepers.js?v=2dd74c6d';
+import * as keepers from './views/keepers.js?v=a5ebc5f8';
 import * as weekly from './views/weekly.js?v=35477ed6';
 import * as stats from './views/stats.js?v=857865f7';
-import * as draft from './views/draft.js?v=02115f56';
-import * as preseason from './views/preseason.js?v=dfff5eb4';
+import * as draft from './views/draft.js?v=2cf02bed';
+import * as preseason from './views/preseason.js?v=7f13df6f';
 import { ACC } from './views/dom.js?v=3fb192dc';
 import * as buysell from './views/buysell.js?v=f7a1df49';
 import * as waivers from './views/waivers.js?v=f88e94da';

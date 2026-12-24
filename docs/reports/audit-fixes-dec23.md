@@ -146,6 +146,7 @@ After 1 to 3 games the forecast misses by 3.2 (RB), 2.7 (WR) and 1.9 (TE) points
 - **Deliberate breaks:** 57 lines of the fixes (11 of them commit 10's) put back the old way, one at a time, in a scratch copy. A check noticed every one.
 - **After each commit,** the engine and page suites pass, so the branch can stop at any of the first nine. Fixes 2, 4 and 8 were also taken out one at a time, and all three: the rest passes every suite. The season moments were run on the finished branch only.
 - **Two real leagues** (the owner's keeper and redraft leagues, read from Sleeper), every tab before and after: what moved is what's listed above. Keepers, Draft, Pre-Season and Weekly are the same to the letter in the keeper league.
+- **On GitHub, Dec 24:** the first run after the push failed one page check, "the rules box stays open when a number in it changes" (fix 18, K3); the same code passed everything on the second. The box learned that it's open from a browser event that comes a moment after the click, so a change in that very instant closed it. Nobody is that fast by hand. It now looks at itself when the tab redraws, with a check for that instant (audit page 72).
 - **Phone width (390 px):** Waivers, Buy & Sell, Trade Calc and Cheat Sheet looked at. No sideways scroll, no page errors.
 
 ## Gemini's pass, Dec 23
