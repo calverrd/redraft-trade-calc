@@ -285,7 +285,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
   }
   // (Dec 24, tab audit) Players the rest-of-season file doesn't have, because they haven't played this season: a backup's first start, a star's first game back. Sleeper projects
   // them and the Stats page shows it, but here they were nobody: "no projection" in a lineup, and not on Waivers or the Cheat Sheet. They get this week's number by the same rule as
-  // everyone else, and nothing after it (there's no rate to go on until they've played). About 12 a season are projected for 5 points or more, 2021-2026 Weeks 4 on: 12.4 projected on
+  // everyone else, and nothing after it (there's no rate to go on until they've played). About 12 a season are projected for 5 points or more, 2021-2026 Weeks 4 on: 12.5 projected on
   // average, 10.3 scored; closer than 0 in 6 of 6 seasons. weekOnly: trade values and replacement levels leave them as they were (engines/trade.js, computeVorp).
   if (inSeason) for (const id of new Set([overWeek, w0].flatMap(w => (w == null ? [] : Object.keys(linesFor(w)?.p || {}))))) {
     const pos = posOf(id), team = teamNow(id, null), g = teamGames[team]; if (players[id] || !g || !['QB', 'RB', 'WR', 'TE'].includes(pos)) continue;

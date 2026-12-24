@@ -1,7 +1,7 @@
 // League page math (CLAUDE.md §4 #league): standings, all-play, Monte Carlo playoff odds, remaining strength of
 // schedule, power rankings and the playoff-weeks matrix. A week counts as played once the league's current week is
 // past it (the current week's games may still be going).
-import { fantasyWeeks, playoffRounds } from './vorp.js?v=a71e6d89';
+import { fantasyWeeks, playoffRounds } from './vorp.js?v=2532aead';
 import { teamWeek } from './lineup.js?v=2f55d2d9';
 import { easternDay } from './gameClock.js?v=a6614dfd';
 

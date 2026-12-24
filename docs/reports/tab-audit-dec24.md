@@ -44,14 +44,14 @@ The whole value table of each league from both versions, on the same data at the
 
 **Fix 1.** From Week 4 on, players with no game yet that season whom Sleeper projects:
 
-| Projected | Players | Projected, on average | Scored | Miss with his number | Miss with nothing |
+| Projected | Cases | Projected, on average | Scored | Miss with his number | Miss with nothing |
 | --- | --- | --- | --- | --- | --- |
 | 1 to 5 | 141 | 2.4 | 3.1 | 3.02 | 3.19 |
 | 5 to 10 | 24 | 7.4 | 5.2 | 4.16 | 5.21 |
 | 10 or more | 48 | 15.0 | 12.8 | 5.26 | 12.81 |
 
 Squared error is lower with his number in all 6 seasons (5 points and up). About 12 such players a season, 38 of the 72 quarterbacks. They score about 2 points less than projected, so read the number as a little high. The
-archive holds Sleeper's last number before kickoff; an earlier one knows less.
+archive holds Sleeper's last number before kickoff, and 71 of the 72 played: a number read on Wednesday knows less, and that part isn't measured.
 
 **Fix 3.** About 105 player-weeks a season belong to somebody whose team isn't the one he last played for. That week the old team was off and the new one played 52 times in 633, and 17 of those men played; the other way round
 twice. It's about being right, not about points: they average 2.
