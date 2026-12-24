@@ -69,6 +69,9 @@ copy: Projections and Schedule Edge, no page errors.
 Status: **built on a branch (`dec24-same-numbers`), not live.** The dynasty site has had the weekly one since 8:49 that morning, so until this goes up the two sites' weekly numbers differ. The owner's word of Dec 23 is to hold model upgrades
 here until after Week 18, so this one is his to decide: match now, or wait.
 
+**Picking this up (Dec 24, 2:45 p.m.).** Saved here, not merged; Gemini read it that day, no blockers, and would hold it until after Week 18. It sits on main as of 9e5e603, where every test passed; main has moved on since (the tab audit). On that day's main the clashes were version stamps and three import lines
+(`app.js`, `model.js`, `views/chart.js`: keep both sides' names). So: rebase on main, `node scripts/stamp_versions.mjs`, take `scripts/proj/` and `data/next-game.json` fresh from the dynasty site if it has changed them, then run every test in checks.yml, the season moments too. The Week 18 refits may replace these model files; check first.
+
 | Page | Before | With this | Tested (each season by a fit on earlier ones) |
 | --- | --- | --- | --- |
 | Next week everywhere (Stats, Cheat Sheet, lineups, Waivers, trade values) | Sleeper plus a learned mix that reads the player alone | The mix also reads his team: whether Sleeper's numbers add up for it against the betting line, who is out or back, his QB, the rest days | Squared error -0.150 [-0.200, -0.099] on 2022-2025, 4 of 4 seasons; 2026 -0.040, too small to tell from chance. Close start / sit pairs 57.4% right against the Dec 22 mix's 57.1%, and 57.5% against Sleeper's 56.4% |
