@@ -7,7 +7,7 @@ Status: built on branch `dec24-tab-audit`, on main `a501b8b`. Not pushed. For Ge
 ## What was walked
 
 All 12 tabs at 390 px and 1280 px in the owner's two Sleeper leagues this site can sync (a 10-team keeper league that plays the median, a 12-team superflex redraft league with yardage and first-down bonuses), and in a third
-one, a dynasty league with four divisions, kickers and defenses, read as if it were a redraft league. Real answers from Sleeper, saved so that two versions of the site see the same ones. Every button and menu was pressed: 2,307 looks at a
+one, a dynasty league with four divisions, kickers and defenses, read as if it were a redraft league. Real answers from Sleeper, saved so that two versions of the site see the same ones. Every kind of button and menu was pressed (two of each kind, up to 20 choices of a menu, about 70 controls a tab at most): 2,307 looks at a
 page, plus every fold opened and every tab at 320, 360, 430 and 820 px. Then the two leagues again tonight during the game, on Friday, Sunday, Monday night and Tuesday, in Weeks 17 and 18, after the season and in the spring, with the clock and Sleeper's schedule moved on.
 
 The weather forecast and the web fonts couldn't be reached from the workspace, and ESPN neither, so the live forecast and the owner's ESPN league are not covered.
@@ -35,8 +35,10 @@ The whole value table of each league from both versions, on the same data at the
 
 - **This week (16):** two players, both from fix 1. Pittsburgh's quarterback 0 to 12.3, 14.0 and 15.9 in the three leagues, a Baltimore tight end 0 to 2.9, 4.9 and 3.6. Nobody else.
 - **Week 17, from fix 3:** 150 players by a little. The most: the quarterback now in Atlanta, 6.0 to 7.0, 6.9 to 8.1 and 7.9 to 9.2; the one he left behind in Indianapolis, 11.1 to 10.5, 13.4 to 12.6 and 13.8 to 13.0. Everyone else under 0.4.
-- **Trade values, from fix 3:** none by more than 14 on the 10,000 scale (2,477 to 2,463).
-- **No advice changed** for the owner's teams: same best lineups, same claims in the same order, same chances to win. The Stats page's own numbers are the same to the last digit.
+- **Trade values, from fix 3:** none by more than 14 on the 10,000 scale in the three leagues (2,477 to 2,463).
+- **Again on the day's later data** (`b661619`): the same two players in Week 16, the same sizes in Week 17, 14 at most in the leagues. With no league synced (12 teams, the site's own settings) up to 42 (Breece Hall 2,792 to 2,834):
+  a receiver's rest-of-season points moved by 0.01, just below a back's, so the last flex starter became a back and the backs' replacement level fell from 20.7 to 19.4. That step was always in the rule; any 0.01 can set it off.
+- **No advice changed** for the owner's teams: same best lineups, same claims in the same order, same chances to win, on both sets of data. The Stats page's own numbers are the same to the last digit.
 
 ## Backtests
 
@@ -58,16 +60,19 @@ twice. It's about being right, not about points: they average 2.
 
 ## Double-checked
 
-- **Every fix has a check that fails on the old version:** `tests/engines/check_tab_audit.mjs` (new; 32 pass here) and the last section of `tests/site/check_audit_page.mjs`. Both take a folder: run them on a copy of main to see the failures.
+- **Every fix has a check that fails on the old version:** `tests/engines/check_tab_audit.mjs` (new; 33 pass here) and the last section of `tests/site/check_audit_page.mjs`. Both take a folder: run them on a copy of main to see the failures. One line has no check of its own: the zero without a sign in `report.html` (part of fix 7).
 - **The numbers behind the pages, worked out again without the site's code:** standings, points and all-play records; who is alive in each bracket; pick ownership; the keeper cost and years left of all 159 rostered players in the
   keeper league (four are "collisions", bumped as the page says); all 414 draft picks on the boards; every best lineup by a different method (an assignment solver), every win chance, the power rankings, and the waiver claims with
   their drops by brute force. No differences.
 - **Points a player really scored,** the Stats page against Sleeper, Weeks 1 to 15: 1,947 of 1,950 player-weeks the same in the keeper league, 2,647 of 2,653 in the third one. In the redraft league 2,135 of 2,342: nearly all the rest are 40-yard
   plays and interceptions returned for a touchdown, which the page says it doesn't count. Defenses 413 of 422.
-- The full test suite and the season moments: counts in the next commit, run on the finished code.
+- **The whole test suite on the finished code** (commit 8): all 38 files pass. The season moments (145 runs: moments of a season, odd leagues, missing or old data, some at phone width): 17,302 checks, 0 failed.
+- **The walk again on the finished code,** with the day's later data and fresh answers from Sleeper: the same way, in all three leagues on phone and desktop, 2,305 looks. No page errors, no sideways scroll, no odd words.
+- **Re-reading the change** found one slip of its own: on the Tuesday after a player's first start he read "no game left this week". Fixed in commit 8, with a check.
 
 ## Found and left alone
 
+- **Replacement level moves in steps** with two weeks left: see the 42 points above. A model question, so it isn't touched here.
 - **Stats and the league pages still disagree on 135 players this week.** By its name that's what the branch `dec24-same-numbers` is for, so nothing here touches it. 132 are players Sleeper has under a point, mostly backup
   quarterbacks: 0 on the league pages, up to 7.6 on Stats. Two are backs on IR whom Sleeper projects to play: 6.7 to 10.3 for one of them on the league pages, 0 on Stats. If that branch also adds the players of fix 1, drop commit 4 here.
 - **Kickers:** the league pages take each team's kicker from its last game, Stats takes Sleeper's. This week they differ for Pittsburgh and Washington. None of the leagues the owner can sync here starts a kicker.
