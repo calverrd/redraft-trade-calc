@@ -25,7 +25,7 @@ Gemini's pass, and nothing goes up until the owner types "push".
 | 11 | Untested ideas | Playoff odds: live. The other two open | Any time |
 | 12 | The weather shares | Open | January, with the dynasty site |
 | 13 | Draft Board: Players and Odds | Live | |
-| 14 | One engine for both sites | Planned, not built (`docs/one-engine-plan.md`) | Fable's read, then the dynasty site's January merge |
+| 14 | One engine for both sites | Planned, not built (`docs/one-engine-plan.md`) | The dynasty site's January merge |
 
 **Before you build**
 
@@ -92,8 +92,8 @@ scored are live, from the night work.
 **13. Draft Board: Players and Odds** (Dec 24, `docs/reports/draft-views.md`). Players grey out as they're drafted, a heat map of who will still be there, and what waiting a turn costs. Tested, passed, live. The dynasty site has the same
 views. In August, look at the first real draft on it.
 
-**14. One engine for both sites** (Dec 24, `docs/one-engine-plan.md`). The weekly models get changed once, on the dynasty site, and copied here. Gemini confirmed the plan and the owner made his calls on Dec 24; Fable reads it before any
-code. Its order matters: the dynasty site's January merge, then the branch `dec24-same-numbers` goes in here, then the shared data. The owner's word again that day: that branch waits until after Week 18.
+**14. One engine for both sites** (Dec 24, `docs/one-engine-plan.md`). The weekly models get changed once, on the dynasty site, and copied here. Gemini confirmed the plan and the owner made his calls on Dec 24, and
+skipped Fable's read of it; five checks to do before building are near its end. Its order matters: the dynasty site's January merge, then the branch `dec24-same-numbers` goes in here, then the shared data. The owner's word again that day: that branch waits until after Week 18.
 
 ## Bugs that are left, and why
 

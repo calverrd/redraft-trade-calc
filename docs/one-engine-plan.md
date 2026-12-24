@@ -1,6 +1,6 @@
 # One engine for both sites: plan
 
-**Status:** version 2, Dec 24, 2026. Gemini reviewed it and confirmed this version the same day, with nothing left open. The owner made his three calls that day. **Waiting for Fable's read.** Only this plan is in the repos: no code is built.
+**Status:** version 2, Dec 24, 2026. Gemini reviewed it and confirmed this version the same day, with nothing left open. The owner made his three calls that day and decided Gemini's review was enough, so Fable's read is skipped. **Ready to build after Week 18.** Only this plan is in the repos: no code is built.
 **Read from:** `dynasty-trade-calc` main at `a7d2add`, `redraft-trade-calc` main at `0643f06`, and redraft's branch `dec24-same-numbers` at `8f1ea3e`.
 **Start:** after Week 18 (Jan 10, 2027), all of it.
 
@@ -61,7 +61,7 @@ Notes on those numbers:
 
 1. **It moves code. It changes no number.** Steps 1 to 5 must show the same numbers before and after. Model changes come separately, one at a time.
 2. **Each site keeps working if the other breaks.** Redraft always holds its own last good copy.
-3. **House rules stand:** a change report for each step, Gemini's pass, and nothing goes up until the owner types "push". Fable reads this plan before any code, as with the rest of the January list.
+3. **House rules stand:** a change report for each step, Gemini's pass, and nothing goes up until the owner types "push". The owner skipped Fable's read for this plan only (Dec 24); the rest of the January list keeps it.
 4. **Redraft's "old repo is read-only" rule** (its CLAUDE.md §0) has to be reworded first, with the owner's OK.
 
 ## Order
@@ -168,9 +168,9 @@ Trade values, prospects, rookies, keepers, auctions, the Pre-Season tab and the 
 
 The new order, copying the injury, depth and name files from dynasty, the time check with retries, and all four points under "Where the code says something different".
 
-## Questions for Fable
+## Check these before building
 
-Findings only, checked against the code. No changes and no pushes.
+Written as questions for Fable and still open: Gemini confirmed the plan, but these weren't answered. Whoever builds a step answers its question first, against the code, and puts the answer in that step's change report. Question 1 comes before the merge, 2 and 3 before Step 2, 4 before Step 3, and 5 during Step 1.
 
 1. **The January merge.** What does `swarm/dec-updates` hold that main never got, in the builders, the jobs and `index.html`? This plan only counted the files that differ.
 2. **Are the pass rules strong enough?** Name a change that would move a number a visitor sees and still pass Step 2 or Step 3.
