@@ -3,7 +3,7 @@
 // Views read league data only from the saved LeagueState, which is read again here when it's too old to advise from (sync.js).
 import { loadIndex } from './adapters/players.js?v=4a849f44';
 import { load } from './state/leagueState.js?v=23d65e3d';
-import { currentLeague, isOld } from './sync.js?v=6feaa9c3';
+import { currentLeague, isOld } from './sync.js?v=b125a90b';
 import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
 import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=3667a64f';
 import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=8740fb5e';

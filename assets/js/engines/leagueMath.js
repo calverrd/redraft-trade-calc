@@ -246,6 +246,8 @@ export function winChance(a, b) {   // {total: points so far + still to come, le
   const lead = a.total - b.total, left = a.left + b.left;
   return left > 0 ? normCdf(lead / Math.sqrt(WIN_V * left)) : lead > 0 ? 1 : lead < 0 ? 0 : 0.5;
 }
+/** The same chance for a lineup worth `gain` points less than the best one, or null when the game's own chance isn't known. All that's left can be the gain: everybody still to play in the set lineup is out. */
+export const chanceWithout = (me, opp, gain) => (me?.chance == null || me.left < gain - 1e-9 ? null : winChance({ total: me.total - gain, left: Math.max(0, me.left - gain) }, opp));
 function normCdf(z) {   // Abramowitz and Stegun 26.2.17, good to 7 decimals
   const t = 1 / (1 + 0.2316419 * Math.abs(z)), q = Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI) * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
   return z >= 0 ? 1 - q : q;

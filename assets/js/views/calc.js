@@ -2,12 +2,12 @@
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
 import { h, ACC, warnings, searchKey } from './dom.js?v=3fb192dc';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=63872ed5';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=c97c388e';
 import { FINDER, bestSwap, mustDrop } from '../engines/finder.js?v=fc2cf373';
 import { countedWeeks } from '../engines/lineup.js?v=2f55d2d9';
 import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft } from '../engines/keeper.js?v=aff17af0';
-import { deadlinePassed, tradeWindow } from '../engines/leagueMath.js?v=d5d1318e';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=9eaecf1d';
+import { deadlinePassed, tradeWindow } from '../engines/leagueMath.js?v=4d01aa1c';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=64afd0aa';
 import { marketFormat, evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, gapRecord, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=68a62628';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;

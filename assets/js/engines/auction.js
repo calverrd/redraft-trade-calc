@@ -66,7 +66,7 @@ export function marketDollars(rows, { settings, teams, minBid = 1, tilt = TILT.d
   const totalBudget = (teams || []).reduce((a, t) => a + (Number(t.auctionBudget) || 0), 0) || T * (settings.auction?.budget || 200);
   const at = r => { const x = adp?.get(r.id); return Number.isFinite(x) ? x : Infinity; };
   const skill = rows.filter(r => SKILL.includes(r.pos)).sort((a, b) => at(a) - at(b) || b.value - a.value || String(a.id).localeCompare(String(b.id))), kd = rows.filter(r => !SKILL.includes(r.pos));
-  const inPool = skill.slice(0, Math.max(0, N - kd.length)), disc = totalBudget - N * minBid;
+  const inPool = skill.slice(0, Math.max(0, N - kd.length)), disc = Math.max(0, totalBudget - N * minBid);
   const share = new Map(inPool.map((r, i) => [r.id, (PRICE.weight[r.pos] * Math.exp(-((PRICE.rate[r.pos] * (i + 1) / T) ** PRICE.shape))) ** tilt])), all = [...share.values()].reduce((a, x) => a + x, 0);
   const base = new Map(rows.map(r => [r.id, 0]));
   for (const r of kd.slice(0, N)) base.set(r.id, minBid);
@@ -82,7 +82,7 @@ export function baseDollars(rows, { settings, teams, minBid = 1, alpha = ALPHA.d
   const N = poolSize(settings);
   const totalBudget = (teams || []).reduce((a, t) => a + (Number(t.auctionBudget) || 0), 0) || settings.numTeams * (settings.auction?.budget || 200);
   const inPool = rows.slice(0, N), pool = new Set(inPool.map(r => r.id));
-  const disc = totalBudget - N * minBid;
+  const disc = Math.max(0, totalBudget - N * minBid);
   const pw = inPool.filter(r => r.vorp > 0).reduce((a, r) => a + r.vorp ** alpha, 0);
   const base = new Map();
   for (const r of rows) base.set(r.id, !pool.has(r.id) ? 0 : r.vorp > 0 && pw > 0 ? minBid + (r.vorp ** alpha / pw) * disc : minBid);

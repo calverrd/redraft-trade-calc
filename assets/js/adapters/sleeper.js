@@ -269,7 +269,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
       median: num(st.league_average_match) === 1,   // every team also plays the week's median: two results a week
       divisions,
       // the last week trades go through, its Monday included; 0, 99 or missing: no deadline, or the league didn't say
-      trades: st.trade_deadline == null ? null : { off: num(st.disable_trades) === 1, lastWeek: num(st.trade_deadline) >= 1 && num(st.trade_deadline) <= 18 ? num(st.trade_deadline) : null },
+      trades: st.trade_deadline == null && st.disable_trades == null ? null : { off: num(st.disable_trades) === 1, lastWeek: num(st.trade_deadline) >= 1 && num(st.trade_deadline) <= 18 ? num(st.trade_deadline) : null },
       waivers: { type: WAIVER[st.waiver_type] || 'rolling', budget: faabBudget },
       keeper: { keepersPerTeam: num(st.max_keepers), costType: draftType === 'auction' ? 'dollars' : 'round', costRule: '', maxYearsKept: null },
       auction: { budget: auctionBudget, minBid: 1 }   // 1: Sleeper auctions' minimum bid (not a league setting)

@@ -1,6 +1,6 @@
 # Change report: scoring, later weeks, playoff odds and three new cards (Dec 24, 2026)
 
-Status: **not pushed.** Fitted on top of the audit fixes (`e4d54a5`, live since Dec 24, 6:36 am). The Weather page isn't live yet; if it goes first, this gets one more fit. Gemini read this report before the code (Dec 24); its points and what came of them are at the end.
+Status: pushed Dec 24, 2026 (the owner typed it). Fitted on top of the audit fixes, the two small ones after them and the Weather page (`4d195dc`, live since Dec 24, 7:50 am). Gemini read this report and then the code (Dec 24) and approved it to push, no blockers; its points and what came of them are at the end. It confirmed the last commit and the line that keeps the weather out of the later weeks too.
 
 ## What a visitor sees change
 
@@ -91,3 +91,20 @@ as first downs.
 | Hold Weeks 1-3 (`early_ros.py`) for the summer | Agreed, taken out |
 | Do the auction prices still add up with other budgets, keepers and mid-draft? | Yes: a new test in `check_phase4.mjs`, 300 made-up leagues of 8 to 14 teams with uneven budgets, minimum bids of 0 to 2, up to 3 keepers a team and half a draft done |
 | Does the backup-quarterback rule cover superflex? | Yes: the spare is whoever is left once the QB and superflex spots are filled, so the third one there. It helps more in those leagues: by Week 15, +0.50 [0.20, 0.81] a move against +0.21 [0.10, 0.32] in one-QB ones. New test |
+
+## Gemini's pass on the code (Dec 24): approved, four findings
+
+| Finding | What came of it |
+| --- | --- |
+| Medium: all 64 kickers and defenses could reach `marketDollars` and push skill players out of the pool | Doesn't happen: `draftVorp` stops at the spots a league starts, and none where it starts none. 151 real one-QB leagues, no extra row in any. A test now holds it |
+| ... and prices under the minimum bid when the money can't cover one for every spot | Right, in the older rule too. Both stop at the minimum |
+| Low: an ESPN league with 4 a passing touchdown and 1 a passing first down reads as a 5-point league | True, and left: a passing touchdown pays 5 there, which is what that rule asks. It moves a quarterback 0.07 points on average, 0.25 at most |
+| Low: the chance to win before and after is missing when the change is all that's left to play | Right. `leagueMath.js` `chanceWithout` |
+| Low: a league with trades turned off and no deadline sent | Right. Fixed in `adapters/sleeper.js` |
+| Note: `bonus_rush_td_qb` isn't in Sleeper's weekly numbers | It is, so both sides of the gap have it |
+| Note: `kdst-<season>.json` stays behind if its step fails after the season's file was written | Right. The daily build now removes it then, and the pages read the whole file |
+| Follow-up: soften "wins this trade" at gaps of 15-30% | Not in this push; the owner's call |
+
+## Fitted with the Weather page
+
+Two changes met in one spot. The Weather page moves a player's number for this week by what the forecast does to his position. Here the weeks after follow this week's number, so a storm this Sunday would have lowered next week too: by 0.6 points for a quarterback at 22 in today's worst game (-9.4%). `weekPts` in `engines/vorp.js` now hands back his number without the weather as well (`dry`), and the later weeks follow that one. The number for this week has the weather in it, as on the Weather page. A test holds both.

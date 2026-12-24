@@ -40,6 +40,10 @@ const realTable = buildValueTable({ ros: null, values: realValues, names: id => 
   ok(Math.abs(b2.base.get(top) / b1.base.get(top) - 2.5) < 0.1, 'a $500 budget scales the prices', b2.base.get(top) / b1.base.get(top));
   ok(marketDollars(rows, { settings: S, teams, tilt: TILT.max }).base.get(top) > b1.base.get(top) && marketDollars(rows, { settings: S, teams, tilt: TILT.min }).base.get(top) < b1.base.get(top) && TILT.default === 1, 'the slider moves money to and from the top');
   const K = keeperInflation(B, [{ id: top, cost: 20 }]); ok(K.factor > 1 && Math.abs(sum([...K.inflated.values()]) + 20 - 200 * S.numTeams) < 1e-6, 'keeper inflation works on them as before: a cheap keeper raises everyone else, and the money still adds up', K.factor);
+  // (Dec 24, review) a league whose money can't cover the minimum bids: nobody under the minimum. And only the kickers and defenses a league starts reach the prices, however many there are
+  for (const f of [marketDollars, baseDollars]) { const P = f(rows, { settings: S, teams: teams.map(() => ({ auctionBudget: 10 })) }); ok([...P.pool].every(id => P.base.get(id) === 1), `${f.name}: $10 for 15 spots: every price is the minimum bid`); }
+  { const many = { currentWeek: 0, matchups: [], teams: [], players: Object.fromEntries(Array.from({ length: 64 }, (_, i) => [`x${i}`, { name: `x${i}`, pos: i % 2 ? 'K' : 'DST', nflTeam: 'DAL' }])) }, only = set => draftVorp(draftValues(realTable, null), set, many).filter(r => !['QB', 'RB', 'WR', 'TE'].includes(r.pos)).length, none = { ...S, starterSlots: S.starterSlots.filter(x => !['K', 'DST'].includes(x.slot)) };
+    ok(only(S) === 24 && only(none) === 0, '64 kickers and defenses in the league: 24 are priced where 12 teams start one of each, none where nobody starts them', `${only(S)}, ${only(none)}`); }
   // (Dec 24, asked for in review) the money adds up in any league: 300 made-up ones, 8 to 14 teams, budgets of 50 to 1,000 that differ by team, minimum bids of 0 to 2, keepers cheap and dear (some from outside the
   // pool), then a draft half done on top of them
   {

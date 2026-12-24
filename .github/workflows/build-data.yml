@@ -57,7 +57,7 @@ jobs:
           python3 scripts/build_usage.py /tmp/stats/$SEASON.json data/usage.json || err=1
           # the Stats page reads this season's file (build_stats.py checks it before writing; nothing written = keep yesterday's)
           if [ -f /tmp/stats/$SEASON.json ] && [ -f /tmp/stats/index.json ]; then mkdir -p data/stats && cp /tmp/stats/$SEASON.json /tmp/stats/index.json data/stats/; fi
-          if [ -f data/stats/$SEASON.json ]; then python3 scripts/slim_stats.py data/stats/$SEASON.json data/stats/kdst-$SEASON.json || err=1; fi   # the kicker and defense rows alone, for the League, Trades and Waivers tabs
+          if [ -f data/stats/$SEASON.json ]; then python3 scripts/slim_stats.py data/stats/$SEASON.json data/stats/kdst-$SEASON.json || { rm -f data/stats/kdst-$SEASON.json; err=1; }; fi   # the kicker and defense rows alone, for the League, Trades and Waivers tabs
           exit $err
       - name: Weekly Report edition (scripts/report/build_report.py, copied from dynasty-trade-calc)
         # one edition per finished week into data/reports (an edition for the same week is replaced); a failed build

@@ -4,9 +4,9 @@ Status: Dec 24, 2026, 8 am. Two audits on Dec 23 (Fable's and Claude Opus's, mer
 `docs/reports/audit-fixes-dec23.md`. This is the rest. The owner's word (Dec 23): "Hold model upgrades and auction prices until after Week 18." As always: a change report,
 Gemini's pass, and nothing goes up until the owner types "push".
 
-**Read this first: part of the list is built or tested, in two other chats.** None of it was live when this was written, so check `git log` and `docs/reports/` before you start.
+**Read this first: part of the list is built or tested, in two other chats.** The night work went live later that day; the upgrade tests aren't built. Check `git log` and `docs/reports/` before you start.
 
-- **The night work** (Dec 24, reviewed by Gemini, waiting for the owner's push): item 3 for one-QB leagues, items 5 and 6, the playoff odds of item 11, and ESPN's trade deadline. It has a change report of its own.
+- **The night work** (Dec 24, reviewed by Gemini, live): item 3 for one-QB leagues, items 5 and 6, the playoff odds of item 11, and ESPN's trade deadline. Its change report: `docs/reports/later-weeks-auction.md`.
 - **"Upgrade tests"** (Dec 24, pass rules written first, findings only): items 2, 3, 4 and 6 again, on more data than the audits had. Its numbers are the ones below. The report, its plan, a patch and the auction
   curve's numbers (`Upgrade tests.md`, `Upgrade test plan.md`, `Schedule Edge change on top of the weather.patch`, `Auction curve kit.zip`) are the owner's files, not in the repo. Ask for them.
 
@@ -14,15 +14,15 @@ Gemini's pass, and nothing goes up until the owner types "push".
 | --- | --- | --- | --- |
 | 1 | The Trade Calc between a renewal and the draft | Open | Before the keeper league is renewed for 2027 |
 | 2 | Next season's values | Tested, passed. Not built | Right after Week 18: the experts' new draft list has come between Jan 10 and 27 |
-| 3 | Auction prices | One-QB: built, waiting. Superflex and keeper auctions: tested, passed, not built | Before August 2027 |
+| 3 | Auction prices | One-QB: live. Superflex and keeper auctions: tested, passed, not built | Before August 2027 |
 | 4 | Projections for Weeks 1 to 3 | Tested, passed. Held for the summer | Before September 2027 |
-| 5 | First downs at the real rate | Built, waiting | |
-| 6 | The Schedule Edge in later weeks | Built, waiting | |
+| 5 | First downs at the real rate | Live here, not on the dynasty site | |
+| 6 | The Schedule Edge in later weeks | Live (the night work's version) | |
 | 7 | Sleeper's next game in the Role Forecast | Open | Any time |
 | 8 | Grade what's live | Open | Any time |
 | 9 | The last game nudges Tuesday-to-Thursday numbers | Open | Any time |
 | 10 | Expert ranks in the weekly number | Open, needs permission | |
-| 11 | Untested ideas | Playoff odds: built, waiting. The other two open | Any time |
+| 11 | Untested ideas | Playoff odds: live. The other two open | Any time |
 | 12 | The weather shares | Open | January, with the dynasty site |
 
 **Before you build**
@@ -83,14 +83,14 @@ than 0.05, by 0.34 at most. One build for both, or a daily check that they match
 **10. Expert ranks in the weekly number. Both sites** (F-U3). Doubles that model's gain over Sleeper (squared error -0.276 against -0.136). Off on the owner's choice, and it needs FantasyPros' permission first.
 
 **11. Untested ideas.** Sleeper's own projection for two weeks out (gradable from the weekly copies in 2027); waiver bids from real bids (`scripts/backtests/faab_bids`). Playoff odds from rosters instead of points
-scored are built, in the night work.
+scored are live, from the night work.
 
 **12. The weather shares. Both sites.** In January the dynasty site refits them and looks at heat by itself (its J45). Copy `wx.py` and `weather-effect.json` here then (`docs/reports/weather.md`).
 
 ## Bugs that are left, and why
 
 - **Dark mode never turns on.** The styles are there, nothing sets the class. Follow the phone, or a switch? The owner's pick, and every tab needs a look first.
-- **ESPN:** a pick traded there shows its old owner until it's made. ESPN couldn't be reached to see what it sends. (The trade deadline isn't read either; that's in the night work.)
+- **ESPN:** a pick traded there shows its old owner until it's made. ESPN couldn't be reached to see what it sends. (The trade deadline is read since the night work.)
 
 ## Never seen live yet
 

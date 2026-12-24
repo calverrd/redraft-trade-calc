@@ -167,6 +167,7 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     ok(r.state.settings.trades.lastWeek === 11 && !('tradeDeadline' in r.state.settings), 'sleeper: the trade deadline is read, into one field');
     b[key].settings.trade_deadline = 99; ok((await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW })).state.settings.trades.lastWeek === null, 'sleeper: 99 = no deadline'); delete b[key].settings.trade_deadline;
     ok((await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW })).state.settings.trades === null, 'sleeper: no word of a deadline is not the same as none');
+    b[key].settings.disable_trades = 1; const offT = (await syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(b), index, now: NOW })).state.settings.trades; ok(offT?.off === true && offT.lastWeek === null, 'sleeper: trades turned off, with no deadline sent', JSON.stringify(offT)); delete b[key].settings.disable_trades;
     ok(bothValid({ ...clone(state), warnings: ['a rule that isn\'t mapped'] }, 'state with warnings'), 'a state that keeps its sync warnings validates');
   }
   ok(playoffByes(6) === 2 && playoffByes(4) === 0 && playoffByes(8) === 0 && playoffByes(12) === 4 && playoffByes(0) === 0, 'playoff byes rule');

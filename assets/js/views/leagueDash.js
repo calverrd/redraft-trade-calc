@@ -2,13 +2,13 @@
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=3fb192dc';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=63872ed5';
-import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, winChance, titleOdds } from '../engines/leagueMath.js?v=d5d1318e';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=c97c388e';
+import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds } from '../engines/leagueMath.js?v=4d01aa1c';
 import { teamWeek, lineupMoves, lateFlex, MOVE_MIN } from '../engines/lineup.js?v=2f55d2d9';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
 import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=fc28972f';
-import { notes } from './chart.js?v=c7b6fce4';
+import { notes } from './chart.js?v=d2ac887e';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
@@ -96,7 +96,7 @@ export async function renderDash(el) {
     const swap = h('div', {}, mv.start.length ? [h('b', {}, 'Start '), who(mv.start), '. '] : null, mv.sit.length ? [h('b', {}, 'Sit '), who(mv.sit), '.'] : null, mv.empty ? ` ${mv.empty === 1 ? 'One spot is' : `${mv.empty} spots are`} empty.` : null);
     if (mv.gain < MOVE_MIN) return box('border-slate-200 dark:border-slate-800', `${read} is about as good: ${fmt(Math.max(0, mv.gain), 1)} points behind. Changes this small were a coin flip in other leagues, so go with the players you like.`, h('div', { class: 'mt-1 text-slate-500 dark:text-slate-400' }, swap), tip);
     const g = weekGames(state, proj, w, live).find(x => [x.a.teamId, x.b.teamId].includes(team)), me = g && (g.a.teamId === team ? g.a : g.b), opp = g && (g.a.teamId === team ? g.b : g.a);
-    const now = me?.chance != null && me.left > mv.gain ? winChance({ total: me.total - mv.gain, left: me.left - mv.gain }, opp) : null;
+    const now = chanceWithout(me, opp, mv.gain);
     return box('border-amber-300 dark:border-amber-800', h('div', { class: 'font-semibold' }, `${fmt(mv.gain, 1)} more points than the lineup you have set${now == null ? '' : `: chance to win ${pct(now)} → ${pct(me.chance)}`}`), swap,
       h('div', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `${read}; changed it since? Sync again. In 1,395 other leagues over two seasons, changes of a point or more got about nine tenths of the points they promised.${now == null ? '' : ' The chance assumes the other team starts its best lineup.'}`));
   }

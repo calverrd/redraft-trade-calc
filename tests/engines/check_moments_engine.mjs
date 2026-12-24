@@ -4,7 +4,7 @@
 import { gameClock, fileClock, playedSince, weekInProgress, easternDay } from '../../assets/js/engines/gameClock.js';
 import { weekLineup, teamWeek, optimalLineup, rosLineupPoints, lineupMoves, lateFlex } from '../../assets/js/engines/lineup.js';
 import { buildProjections, fantasyWeeks, playoffRounds, injuryStatus, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
-import { playoffOdds, powerRankings, certain, recorded, weekGames, winChance, WIN_V, LIVE_SHARE, titleOdds } from '../../assets/js/engines/leagueMath.js';
+import { playoffOdds, powerRankings, certain, recorded, weekGames, winChance, chanceWithout, WIN_V, LIVE_SHARE, titleOdds } from '../../assets/js/engines/leagueMath.js';
 import { waiverBoards } from '../../assets/js/engines/waivers.js';
 import { dataStatus, noteLines, OLD_FILE_MS } from '../../assets/js/engines/freshness.js';
 import { leagueWeek, playoffWeeks, playoffField, syncSleeper, SEASON_OVER } from '../../assets/js/adapters/sleeper.js';
@@ -92,6 +92,9 @@ ok(J([...swap.teams].sort()) === '["A","B","C","D","E","G"]' && J([...swap.byes]
 // ---------- a week's games and the chance to win (Dec 24) ----------
 {
   const near = (a, b, e = 1e-6) => Math.abs(a - b) < e, c = (t1, l1, t2, l2) => winChance({ total: t1, left: l1 }, { total: t2, left: l2 });
+  // (Dec 24, review) the chance with the lineup as set, when all that's left is what the change would add (Monday night, the last starter is out), and with nobody left on either side
+  { const me = { total: 110, left: 12, chance: 0.6 }, opp = { total: 105, left: 9 }; ok(near(chanceWithout(me, opp, 12), c(98, 0, 105, 9)) && chanceWithout(me, opp, 12) < 0.5 && near(chanceWithout(me, opp, 5), c(105, 7, 105, 9)), 'the chance without a change that is all that is left to play', String(chanceWithout(me, opp, 12)));
+    ok(chanceWithout(me, { total: 105, left: 0 }, 12) === 0 && chanceWithout(me, { total: 98, left: 0 }, 12) === 0.5 && chanceWithout({ ...me, chance: null }, opp, 5) === null && chanceWithout(me, opp, 13) === null && chanceWithout(undefined, opp, 5) === null, 'nobody left: it is over; not known: nothing said'); }
   ok(near(c(100, 100, 100, 100), 0.5) && near(c(110, 100, 100, 100) + c(100, 100, 110, 100), 1) && near(c(100 + Math.sqrt(WIN_V * 200), 100, 100, 100), 0.841345, 1e-5), 'win chance: even is 50%, both sides add to 100%, one spread ahead is 84%');
   ok(c(101, 0, 100, 0) === 1 && c(100, 0, 101, 0) === 0 && c(100, 0, 100, 0) === 0.5 && c(110, 10, 100, 10) > c(110, 100, 100, 100), 'nothing left to come: won or lost; the same lead is worth more late');
   const sl = [{ slot: 'RB', count: 2, eligible: ['RB'] }], S = { teams: [{ teamId: 'A', roster: ['a1', 'a2'], ir: [] }, { teamId: 'B', roster: ['b1', 'b2'], ir: [] }], players: {}, settings: { ...DEFAULT_SETTINGS, starterSlots: sl, playoffs: { teams: 4, startWeek: 15, byes: 0 } }, matchups: [{ week: 14, matchupId: 1, teamId: 'A', points: 0 }, { week: 14, matchupId: 1, teamId: 'B', points: 0 }, { week: 14, matchupId: null, teamId: 'C', points: 0 }] };
