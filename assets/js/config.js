@@ -14,3 +14,4 @@ export const DEPTH_CHART_URL = './data/depth-chart.json';
 export const LINES_URL = './data/lines.json';          // betting lines (scripts/proj/build_lines.py)
 export const statsUrl = season => `./data/stats/${season}.json`;   // the season's box scores (scripts/build_stats.py)
 export const kdstStatsUrl = season => `./data/stats/kdst-${season}.json`;   // its kicker and defense rows alone (scripts/slim_stats.py)
+export const EDGES_URL = './data/edges.json';          // Schedule Edge for the weeks left (scripts/build_edges.mjs)

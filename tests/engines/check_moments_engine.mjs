@@ -251,8 +251,8 @@ ok(!isOld(sv(0.1), C, t0) && isOld(sv(0.5), C, t0) && !isOld(sv(0.5), gameClock(
     ok(q.weekly[w + 1] > 0 && p.weekly[w + 1] === q.weekly[w + 1] && p.injury === null && p.lastWeekTag === 'Out', "ruled out of Monday night's game: his number for the next week stands", J([p.weekly, q.weekly]));
     ok(q.over > 0 && p.over === 0, "and he counts 0 for Monday's", J([p.over, q.over]));
     ok(Math.abs(p.ros - q.ros) < 1e-9, 'his rest of season stands too', J([p.ros, q.ros]));
-    const on18 = tag => buildProjections({ ros: R, settings: { ...DEFAULT_SETTINGS, playoffs: { ...DEFAULT_SETTINGS.playoffs, startWeek: 16 } }, news: { sleeper, depth: { updatedAt: `${day(0)}T09:52Z`, inj: tag ? { [best]: [tag, 'Ankle', ''] } : {}, out: {} } } }).players[best], a = on18('Out'), n = R.players[best].games.filter(x => x >= w && x <= 17).length;
-    ok(a.weekly[18] > 0 && Math.abs(a.weekly[18] - a.perGame * Math.min(1, a.avail * n / (n - 1))) < 1e-9 && a.weekly[w + 1] === on18('').weekly[w + 1], "the games he's expected to play fall in the weeks after tonight's", J([a.weekly, a.avail, n])); }
+    const on18 = tag => buildProjections({ ros: R, settings: { ...DEFAULT_SETTINGS, playoffs: { ...DEFAULT_SETTINGS.playoffs, startWeek: 16 } }, news: { sleeper, depth: { updatedAt: `${day(0)}T09:52Z`, inj: tag ? { [best]: [tag, 'Ankle', ''] } : {}, out: {} } } }).players[best], a = on18('Out'), b = on18('');
+    ok(a.weekly[18] > 0 && a.weekly[18] === b.weekly[18] && a.weekly[w + 1] === b.weekly[w + 1], "missing tonight's game leaves the weeks after as they are: next week's number already says how he is (Dec 24; they used to go up)", J([a.weekly, b.weekly])); }
   else ok(false, 'a starter to test Monday with'); }
 
 for (const f of fails) console.log('FAIL', f); console.log(`\n${pass} passed, ${fails.length} failed`); process.exitCode = fails.length ? 1 : 0;

@@ -3,13 +3,13 @@
 // Views read league data only from the saved LeagueState, which is read again here when it's too old to advise from (sync.js).
 import { loadIndex } from './adapters/players.js?v=4a849f44';
 import { load } from './state/leagueState.js?v=23d65e3d';
-import { currentLeague, isOld } from './sync.js?v=0e1e2003';
+import { currentLeague, isOld } from './sync.js?v=6f455e34';
 import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
 import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=3667a64f';
 import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=8740fb5e';
-import { buildValueTable } from './engines/trade.js?v=de800206';
-import { DEFAULT_SETTINGS, injuryStatus, siteWeeks, sleeperLines } from './engines/vorp.js?v=d78797d2';
-import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, statsUrl, kdstStatsUrl } from './config.js?v=b4a0af3f';
+import { buildValueTable } from './engines/trade.js?v=f0004a20';
+import { DEFAULT_SETTINGS, injuryStatus, siteWeeks, sleeperLines } from './engines/vorp.js?v=a53b0d4f';
+import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, EDGES_URL, statsUrl, kdstStatsUrl } from './config.js?v=f57e15f9';
 
 // Files are kept for the visit but read again once they're 10 minutes old (GitHub Pages' own cache time), so a page left open overnight moves on with
 // the morning's build. A failed read isn't kept: the next tab asks again, and a good copy already here stays in use (Dec 22; a file that failed
@@ -74,8 +74,8 @@ async function liveLines(season, week) {
 export async function getModel({ sync = true } = {}) {
   const was = load()?.state, season0 = was?.season, early = schedule(season0);   // read beside the files, so a tab waits once
   ownScoringFiles(was?.settings, season0);
-  const [index, ros, values, kdst, week, sleeperFile, depth] = await Promise.all([playersIndex(), optional('ros', ROS_URL, 'players'), optional('values', VALUES_URL, 'formats'), optional('kdst', KDST_URL, 'teams'),
-    optional('week', WEEK_PROJ_URL, 'p'), optional('sleeperWeek', SLEEPER_WEEK_URL, 'weeks'), optional('depth', DEPTH_URL, 'inj')]);
+  const [index, ros, values, kdst, week, sleeperFile, depth, edges] = await Promise.all([playersIndex(), optional('ros', ROS_URL, 'players'), optional('values', VALUES_URL, 'formats'), optional('kdst', KDST_URL, 'teams'),
+    optional('week', WEEK_PROJ_URL, 'p'), optional('sleeperWeek', SLEEPER_WEEK_URL, 'weeks'), optional('depth', DEPTH_URL, 'inj'), optional('edges', EDGES_URL, 'e')]);
   const live = season0 ? await early : await schedule(ros?.season);
   const saved = sync ? null : load(), lg = sync ? await currentLeague(index, live) : { state: saved?.state || null, old: saved && isOld(saved, live) ? 'saved' : null };
   const state = lg.state;
@@ -88,9 +88,9 @@ export async function getModel({ sync = true } = {}) {
   const own = kdstKeys(settings), kdStandard = !!(state && kd) && ['K', 'DST'].some(p => own[p] && !kd.inLeague[p]);   // its own scoring couldn't be worked out
   const over = clock ? Array.from({ length: 18 }, (_, i) => i + 1).filter(w => clock.weekOver(w)).length : '-';
   // (Dec 23) week.wx: the forecast in the weekly file is brought up to date by itself before kickoffs (scripts/proj/refresh_wx.py), its other numbers aren't
-  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}|${week?.built || '-'}|${week?.wx?.built || '-'}|${sleeper?.built || '-'}|${depth?.updatedAt || '-'}|${stats?.built || '-'}|${lines?.built || '-'}|${over}`;
+  const key = `${state?.leagueId || '-'}|${state?.syncedAt || '-'}|${ros?.updated || '-'}|${values?.updated || '-'}|${kdst?.updated || '-'}|${week?.built || '-'}|${week?.wx?.built || '-'}|${sleeper?.built || '-'}|${depth?.updatedAt || '-'}|${edges?.built || '-'}|${stats?.built || '-'}|${lines?.built || '-'}|${over}`;
   if (key !== tableKey) {
-    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst: kd, news: { week, sleeper, depth }, clock });
+    tableVal = buildValueTable({ ros, values, names: id => index.player(id), settings, state, kdst: kd, news: { week, sleeper, depth, edges }, clock });
     tableKey = key;
   }
   const table = tableVal, teamOf = id => table.byId.get(id)?.nowTeam || state?.players[id]?.nflTeam || '', progress = w => weekInProgress({ state, clock, week: w, teamOf, fresh: !lg.old });

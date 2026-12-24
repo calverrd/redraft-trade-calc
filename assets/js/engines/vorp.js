@@ -16,7 +16,7 @@ import { extraPoints, EXTRA_KEYS, LINE_KEYS } from './extras.js?v=8f69f8f7';
 
 // nflverse team codes (ROS model, kdst.json) vs this site's (Sleeper DST ids): only the Rams differ
 const SITE_TEAM = { LA: 'LAR' };
-const NFLVERSE_TEAM = { LAR: 'LA' };
+const NFLVERSE_TEAM = { LAR: 'LA' }, EDGE_TEAM = SITE_TEAM;   // the Stats page (edges.json) writes the Rams as this site does
 
 export const DEFAULT_SETTINGS = {
   // used when no league is synced: a common 12-team PPR league
@@ -134,12 +134,21 @@ export function kdstStats(state) {
 //   Out or Doubtful tag counts from the Thursday after his team's last game (Wednesday brings the new week's first
 //   practice reports); until then, and for a player on IR whom Sleeper projects to return, the projection decides. On a Monday, with the site on
 //   the next week already, a tag on one of Monday night's teams is about tonight: it counts there and not for the next week (Dec 23).
-// Later weeks: the rest-of-season model's rate x his chance of playing (it has the injury tags in it). When he's ruled
-// out of next week, the games he's expected to play fall in the weeks after it.
+// Later weeks: the rest-of-season model's rate x his chance of playing (it has the injury tags in it), moved part of the way to next week's number
+// (LATER_W): the rate's expert ranks are from last Friday, next week's number knows who has been hurt since. A player who's out next week comes down
+// too. (Until now the games he misses were added to the weeks after; in 2022-2025 that had such players at 6.5 points a game over the next weeks
+// and they scored 4.2.)
 // The projected weeks start with the first one that has at least half its teams still to play, so on Sunday night and
 // Monday the site is on the coming week, not on the last game or two of the old one.
+// How far later weeks follow next week's number: later = rate + up x gap when next week is higher, + down x gap when it's lower. Fit on 2021-2025
+// (20,145 player-weeks, target: points a team game two to five weeks out); each season 2022-2025 by a fit on earlier ones: squared error -0.80
+// [-0.98, -0.62] against the old rule, 4 of 4 seasons, better at every position. scripts/backtests/later_weeks/.
+export const LATER_W = { QB: [0.15, 0.31], RB: [0.35, 0.28], WR: [0.25, 0.29], TE: [0.23, 0.30] };
+export const laterRate = (pos, rate, next) => { const w = LATER_W[pos], gap = next - rate; return w && Number.isFinite(gap) ? Math.max(0, rate + (gap > 0 ? w[0] : w[1]) * gap) : rate; };
+// The matchup in later weeks (data/edges.json, scripts/build_edges.mjs: the Stats page's Schedule Edge for his team's position group, full PPR): a player gets
+// his share of it, by projected points. Two to four weeks out on 2022-2025 (23,181 player-weeks): squared error -0.38 [-0.55, -0.21] on top of the step above, 3 of 4
+// seasons; the two together -1.13 [-1.47, -0.83], 4 of 4. A typical move is half a point.
 const LONG_OUT = /^(IR|PUP|NFI|Sus)/i, WEEK_OUT = /^(Out|Doubtful)/i, SLEEPER_MIN = 1;
-const ROS_THROUGH = 17;   // the model's chance of playing is over the games through Week 17
 const PPR_SCORING = { pass_yd: 0.04, pass_td: 4, pass_int: -2, pass_2pt: 2, rush_yd: 0.1, rush_td: 6, rush_2pt: 2, rec: 1, rec_yd: 0.1, rec_td: 6, rec_2pt: 2, fum_lost: -2 };
 const QB6_SCORING = { pass_yd: 0.04, pass_td: 6, pass_int: -4, rush_yd: 0.1, rush_td: 6, fum_lost: -2 };   // build_proj.py's 6-point QB number
 export function injuryTag(news, id) { return news?.depth?.inj?.[id]?.[0] || news?.depth?.out?.[id] || null; }
@@ -240,11 +249,14 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       next = 'week-model';
     }
     const wx = next === 'ros' ? 0 : weatherPct(isWeek(wk, w) ? wk : null, w, p.pos, nflTeamOf(id) || p.team);   // today's team, as on the Stats page; the flat rate is no week's own number
-    pts *= 1 + wx / 100;
+    const dry = pts; pts *= 1 + wx / 100;
     const back = LONG_OUT.test(tag || '') && sW && sPpr >= SLEEPER_MIN;   // on IR, but Sleeper has him back next week
     const out = (model && (wk.late_out || []).includes(id)) || !!(tag && !stale && !back && (LONG_OUT.test(tag) || WEEK_OUT.test(tag)));
-    return out ? { pts: 0, next: 'out', out, wx: 0 } : { pts, next, out, wx };
+    return out ? { pts: 0, dry: 0, next: 'out', out, wx: 0 } : { pts, dry, next, out, wx };   // dry: the number before the weather, which the weeks after follow
   };
+  const edges = isWeek(news?.edges, w0) ? news.edges.e || {} : {}, group = {}, ppr = (p, line) => scoreLine(line, p.pos, PPR_SCORING);
+  if (inSeason) for (const p of Object.values(ros.players)) group[`${p.team}|${p.pos}`] = (group[`${p.team}|${p.pos}`] || 0) + ppr(p, Object.fromEntries(ros.stats.map((s, i) => [s, p.pg[i] || 0]))) * p.avail;
+  const covered = new Set(inSeason ? [...LINE_KEYS, ...ros.stats.flatMap(k => ['QB', 'RB', 'WR', 'TE'].flatMap(pos => statKeys(k, pos)))] : []), shared = Object.fromEntries(Object.entries(settings.scoring || {}).filter(([k]) => covered.has(k)));
   if (inSeason) {
     for (const [id, p] of Object.entries(ros.players)) {
       const line = Object.fromEntries(ros.stats.map((s, i) => [s, p.pg[i] || 0]));
@@ -254,12 +266,15 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       const avail = p.avail;
       const weekly = Object.fromEntries(weeks.map(w => [w, g.has(w) ? perGame * avail : 0]));
       const tonight = overWeek != null && g.has(overWeek) ? weekPts(id, p, line, perGame, avail, tag, staleTag(tag, news?.depth?.updatedAt, ros.lastGame?.[p.team]), overWeek) : null, over = tonight?.pts || 0;
-      let next = 'ros', wx = 0, from = tonight?.out && stale ? overWeek : null;   // from: the game his tag rules him out of; the ones he's expected to play fall in the weeks after it
+      let next = 'ros', wx = 0;
       if (w0 != null && g.has(w0)) {
         const x = weekPts(id, p, line, perGame, avail, tag, stale, w0);
-        weekly[w0] = x.pts; next = x.next; wx = x.wx; if (x.out) from = w0;
-        const n = from == null ? 0 : [...g].filter(w => w >= from && w <= ROS_THROUGH).length;
-        if (n > 1) for (const w of weeks.slice(1)) if (g.has(w)) weekly[w] = perGame * Math.min(1, avail * n / (n - 1));
+        weekly[w0] = x.pts; next = x.next; wx = x.wx;
+        // the gap is measured in the scoring both numbers cover: next week's can count things (a returner's yards) that the rate has no column for. It's also without the weather: a storm this Sunday says nothing about the week after
+        const like = x.next === 'ros' ? perGame * avail : x.out ? 0 : weekPts(id, p, line, perGame, avail, tag, stale, w0, shared).dry;
+        const later = laterRate(p.pos, perGame * avail, like);
+        const std = ppr(p, line) * avail, all = group[`${p.team}|${p.pos}`] || 0, share = all > 0 ? std / all : 0, unit = std > 0 ? perGame * avail / std : 0;
+        for (const w of weeks.slice(1)) if (g.has(w)) weekly[w] = Math.max(0, later + share * unit * (edges[p.pos]?.[EDGE_TEAM[p.team] || p.team]?.[w] || 0));
       }
       players[id] = { id, pos: p.pos, nflTeam: p.team, perGame, avail, ppg: perGame * avail, weekly, over, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, wx, injury, lastWeekTag };
     }

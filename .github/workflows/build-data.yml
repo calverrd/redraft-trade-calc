@@ -104,6 +104,10 @@ jobs:
           # (Dec 23) when and where each game is, for the Weather tab and the forecast refresh before kickoffs; it checks itself and a bad result leaves the old file
           python3 scripts/proj/build_venues.py /tmp/nflverse_raw data/venues.json || err=1
           exit $err
+      - name: Matchups for the weeks after next (scripts/build_edges.mjs, the Stats page's Schedule Edge)
+        # reads the files built above; a failed build keeps yesterday's edges.json
+        if: success() || failure()
+        run: "[ ! -f data/projections_ros.json ] || node scripts/build_edges.mjs"
       - name: Pre-Season board
         # next season's board once Sleeper has ADP for it (until then a "waiting" file); a failure keeps yesterday's, turns
         # the run red (GitHub then emails the owner), and after three days the page says its prices are old
@@ -122,6 +126,7 @@ jobs:
           git add data/sleeper_week.json 2>/dev/null || true
           git add data/usage.json 2>/dev/null || true
           git add data/kdst.json 2>/dev/null || true
+          git add data/edges.json 2>/dev/null || true
           git add data/stats data/proj.json data/lines.json data/sleeper-names.json 2>/dev/null || true
           git add data/venues.json 2>/dev/null || true
           git add data/depth.json data/depth-chart.json data/reports 2>/dev/null || true

@@ -1,7 +1,7 @@
 // Phase 2 gate, offline, on made-up data: node tests/engines/check_phase2.mjs
 // Keeper pick-shift math, VORP replacement baselines (FLEX / SF eligibility splits, 1.5 TE premium), the value
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
-import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
+import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS, laterRate, LATER_W } from '../../assets/js/engines/vorp.js';
 import { extras, extraPoints, RATES, ODDS, EXTRA_KEYS } from '../../assets/js/engines/extras.js';
 import { optimalLineup, weekLineup, exactStarts, nestedSlots, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, buildKeeperCtx, solve } from '../../assets/js/engines/keeper.js';
@@ -361,9 +361,25 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(P.players[rb].weekly[w0] === 0 && P.players[rb].injury === 'Doubtful', 'Doubtful: 0 next week');
   ok(P.players[qb].avail === base.players[qb].avail, 'a depth-chart starter gets no hand-set chance of playing');
   const O = buildProjections({ ros, settings, state, news: { depth: { inj: { [wr]: ['Out', 'Knee', ''] }, out: {} } } });
-  const wg = ros.players[wr].games.filter(w => w >= w0 && w <= 17).length, w1 = base.weeks.slice(1).find(w => base.players[wr].weekly[w] > 0);
+  const w1 = base.weeks.slice(1).find(w => base.players[wr].weekly[w] > 0), r0 = base.players[wr].perGame * base.players[wr].avail;
   ok(O.players[wr].weekly[w0] === 0 && injuryTag({ depth: { inj: { [wr]: ['Out'] } } }, wr) === 'Out', 'Out: 0 next week');
-  ok(w1 == null || Math.abs(O.players[wr].weekly[w1] - base.players[wr].perGame * Math.min(1, base.players[wr].avail * wg / (wg - 1))) < 1e-9, 'Out next week: the games he is expected to play fall in the later weeks');
+  ok(w1 == null || Math.abs(O.players[wr].weekly[w1] - r0 * (1 - LATER_W.WR[1])) < 1e-9, 'Out next week: the weeks after come down part of the way, not up (Dec 24)', w1 == null ? '' : `${O.players[wr].weekly[w1]} vs ${r0}`);
+  {
+    // later weeks follow next week's number, in the scoring both cover, and take his share of the matchup
+    ok(laterRate('RB', 5, 15) === 5 + LATER_W.RB[0] * 10 && Math.abs(laterRate('RB', 15, 5) - (15 - LATER_W.RB[1] * 10)) < 1e-12 && laterRate('K', 7, 20) === 7 && laterRate('WR', 8, NaN) === 8, 'later weeks: up and down weights, no weights = no change');
+    const up = { season: ros.season, weeks: { [w0]: { cols: ['rec', 'rec_yd', 'rec_fd'], p: { [wr]: [10, 150, 40] } } } }, fd = { ...settings, scoring: { ...settings.scoring, rec_fd: 1 } };
+    const a = buildProjections({ ros, settings, state, news: { sleeper: up } }).players[wr], b = buildProjections({ ros, settings: fd, state, news: { sleeper: up } }).players[wr];
+    ok(w1 == null || (a.weekly[w1] > r0 && Math.abs(a.weekly[w1] - laterRate('WR', r0, a.weekly[w0])) < 1e-9), 'a big number next week lifts the weeks after');
+    const fdOf = l => extras(l, 'WR').rec_fd, fd0 = fdOf({ rec: 10, rec_yd: 150 }), fdR = fdOf(line(wr)) * base.players[wr].avail;
+    ok(w1 == null || (Math.abs(b.weekly[w0] - a.weekly[w0] - fd0) < 1e-9 && Math.abs(b.weekly[w1] - a.weekly[w1] - (fdR + LATER_W.WR[0] * (fd0 - fdR))) < 1e-9), "first downs count in every week, from his yards and catches: Sleeper's own number for them (40 here) isn't used", `${b.weekly[w0] - a.weekly[w0]} vs ${fd0}`);
+    const wetTm = ros.players[wr].team, wet = x => buildProjections({ ros, settings, state, news: { sleeper: up, week: { season: ros.season, week: w0, p: {}, wx: { adj: { [wetTm]: { WR: x } } } } } }).players[wr], dry = wet(0), storm = wet(-20);
+    ok(w1 == null || (dry.weekly[w0] > 0 && Math.abs(storm.weekly[w0] - dry.weekly[w0] * 0.8) < 1e-9 && storm.wx === -20 && base.weeks.slice(1).every(w => storm.weekly[w] === dry.weekly[w])), "this week's weather moves this week only, not the weeks that follow its number (Dec 24)", `${storm.weekly[w0]} vs ${dry.weekly[w0]}, ${storm.weekly[w1]} vs ${dry.weekly[w1]}`);
+    const tm = ros.players[wr].team, mk = v => ({ season: ros.season, e: { WR: { [tm === 'LA' ? 'LAR' : tm]: Object.fromEntries(base.weeks.map(w => [w, v])) } } }), E = v => buildProjections({ ros, settings, state, news: { edges: mk(v) } });
+    const mates = Object.keys(ros.players).filter(id => ros.players[id].team === tm && ros.players[id].pos === 'WR'), tot = v => mates.reduce((x, id) => x + (E(v).players[id].weekly[w1] || 0) / (scoreLine(line(id), 'WR', settings.scoring) / scoreLine(line(id), 'WR', PPR) || 1), 0);
+    ok(w1 == null || Math.abs(tot(4) - tot(0) - 4) < 1e-6, "a 4-point matchup for his team's receivers adds 4 PPR points across them, by share", w1 == null ? '' : tot(4) - tot(0));
+    ok(w1 == null || (E(4).players[wr].weekly[w0] === base.players[wr].weekly[w0] && E(-500).players[wr].weekly[w1] === 0), 'next week is untouched by it, and no week goes below 0');
+    ok(w1 == null || buildProjections({ ros, settings, state, news: { edges: { ...mk(4), season: ros.season - 1 } } }).players[wr].weekly[w1] === base.players[wr].weekly[w1], "last season's file isn't used");
+  }
 
   // the Sleeper blend: Sleeper(league) + share x (ours - Sleeper(same scoring as ours))
   const cols = ['rec', 'rec_yd', 'rec_td', 'bonus_rec_te', 'pass_yd', 'pass_td', 'pass_int', 'rec_fd'];
