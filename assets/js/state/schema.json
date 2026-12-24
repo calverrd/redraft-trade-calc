@@ -187,14 +187,36 @@
             }
           }
         },
-        "tradeDeadline": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 18,
-          "description": "Optional (Dec 23). The last week trades go through (Sleeper's trade_deadline); left out when the league has none or the platform doesn't say."
-        },
         "median": {
           "type": "boolean"
+        },
+        "trades": {
+          "description": "When trades close (Dec 24). null: the league didn't say. off: turned off; lastWeek: the last week they go through, its Monday included (Sleeper's trade_deadline); until: a time in ms (ESPN's deadlineDate).",
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "off"
+          ],
+          "properties": {
+            "off": {
+              "type": "boolean"
+            },
+            "lastWeek": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "until": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          }
         },
         "divisions": {
           "type": "array",

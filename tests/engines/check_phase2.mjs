@@ -5,6 +5,9 @@ import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, scoreLine, rep
 import { extras, extraPoints, RATES, ODDS, EXTRA_KEYS } from '../../assets/js/engines/extras.js';
 import { optimalLineup, weekLineup, exactStarts, nestedSlots, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, buildKeeperCtx, solve } from '../../assets/js/engines/keeper.js';
+import { gapRecord, GAP_RECORD } from '../../assets/js/engines/trade.js';
+import { FINDER, offers, bestSwap, findTrades, mustDrop } from '../../assets/js/engines/finder.js';
+import { tradeWindow, deadlinePassed } from '../../assets/js/engines/leagueMath.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
 import { valueAdjustment, ADJ, marketFormat, buildValueTable, pointsWeight, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
 import { teamScoring, SPREAD_STAND_IN, MEAN_PULL_GAMES, standings, allPlay, playoffOdds, projectedStrength, STRENGTH, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
@@ -40,6 +43,27 @@ const S = (slot, count, eligible) => ({ slot, count, eligible });
     ok(extraPoints(wr1, 'WR', { rec: 1, rec_yd: 0.1 }) === 0 && Object.keys(extras(wr1, 'K')).length === 0 && near(scoreLine(wr1, 'WR', { rec: 1, rec_yd: 0.1 }), 14), 'a league without them scores as before');
     ok(near(scoreLine({ pass_att: 30, fum_lost: 0.5 }, 'QB', { pass_inc: -1, pass_sack: -1, fum: -1 }), -(30 * 0.352 + 30 * 0.072 + 0.5 * 2.46)) && near(scoreLine({ rush_td: 0.5 }, 'QB', { rush_td: 6, bonus_rush_td_qb: 2 }), 4) && near(scoreLine({ rush_td: 0.5 }, 'RB', { rush_td: 6, bonus_rush_td_qb: 2 }), 3), 'incompletions, sacks and fumbles from a rest-of-season line; the QB rushing TD bonus is only his');
   }
+}
+
+// ---------- trade finder (Dec 24) ----------
+// the calc's record under its verdict
+ok(gapRecord(0.05) === null && gapRecord(-0.03) === null && gapRecord(0.06).to === 0.3 && gapRecord(-0.3).to === 0.3 && gapRecord(0.31).to === 0.5 && gapRecord(-0.9).to === Infinity && GAP_RECORD.reduce((a, r) => a + r.trades, 0) === 1822, "the calc's record for a gap this size, either way round; none for a fair trade");
+{
+  // A has three backs and no receiver to speak of, B the other way round; C has nothing to offer
+  const V = { a1: ['RB', 90, 20], a2: ['RB', 60, 16], a3: ['RB', 58, 15], a4: ['WR', 5, 3], b1: ['WR', 88, 19], b2: ['WR', 61, 16], b3: ['WR', 57, 15], b4: ['RB', 5, 3], c1: ['RB', 1, 1], c2: ['WR', 1, 1], kk: ['K', 50, 9] };
+  const rows = Object.entries(V).map(([id, [pos, value]]) => ({ id, pos, value: value * 100, name: id })), table = { rows: rows.sort((x, y) => y.value - x.value), byId: new Map(rows.map(r => [r.id, r])), proj: { inSeason: true, weeks: [10, 11], players: Object.fromEntries(Object.entries(V).map(([id, [pos, , p]]) => [id, { pos, weekly: { 10: p, 11: p } }])) } };
+  const settings = { starterSlots: [{ slot: 'RB', count: 2, eligible: ['RB'] }, { slot: 'WR', count: 2, eligible: ['WR'] }] }, t = (id, r) => ({ teamId: id, roster: r, ir: [] }), A = t('A', ['a1', 'a2', 'a3', 'a4', 'kk']), B = t('B', ['b1', 'b2', 'b3', 'b4']), C = t('C', ['c1', 'c2']), ctx = { table, settings };
+  const x = bestSwap(A, B, ctx), sum2 = (r, pos) => r.filter(i => V[i][0] === pos).map(i => V[i][2]).sort((p, q) => q - p).slice(0, 2).reduce((p, q) => p + q, 0), tot = r => sum2(r, 'RB') + sum2(r, 'WR'), after = (r, out, into) => [...r.filter(i => !out.includes(i)), ...into];
+  ok(offers(A, table).join() === 'a1,a2,a3,a4', 'trade finder: skill players only, best first', offers(A, table).join());
+  ok(x && Math.abs(x.gap) <= FINDER.gap && near(x.mine, tot(after(A.roster, x.give, x.get)) - tot(A.roster)) && near(x.theirs, tot(after(B.roster, x.get, x.give)) - tot(B.roster)) && x.mine > 0 && x.theirs >= FINDER.theirs, 'a fair swap that lifts both lineups, with the gains it says', JSON.stringify(x));
+  ok(x.give.length === 1 && x.get.length === 1 && x.give[0][0] === 'a' && x.get[0][0] === 'b', 'a back for a receiver', JSON.stringify(x));
+  ok(bestSwap(A, C, ctx) === null && findTrades(A, [A, B, C], ctx).length === 1, 'nothing fair with a team that has nothing: left off the list');
+  const on = spots => () => ({ week: 10, started: () => false, spots }); ok(bestSwap(A, B, ctx, on(null)) === null && bestSwap(A, B, { ...ctx, table: { ...table, proj: { ...table.proj, weeks: [] } } }) === null, "a week on with lineups that haven't been read, or no weeks left: no swap");
+  // the trade deadline: open through the deadline week, shut after; ESPN's is a time; not said = null, so the page can say it doesn't know
+  const st = (trades, currentWeek = 13) => ({ currentWeek, settings: { trades } }), noon = Date.UTC(2026, 11, 2, 17);
+  ok(tradeWindow(st({ off: false, lastWeek: 13 })).open && !tradeWindow(st({ off: false, lastWeek: 13 }, 14)).open && tradeWindow(st({ off: false, lastWeek: null }, 17)).open && !tradeWindow(st({ off: true, lastWeek: null }, 3)).open, 'trades close after the deadline week, never without a deadline, always when turned off');
+  ok(tradeWindow(st({ off: false, until: noon }), noon - 1).open && !tradeWindow(st({ off: false, until: noon }), noon + 1).open && tradeWindow(st(null)) === null && tradeWindow({ settings: {} }) === null && tradeWindow(null) === null, "ESPN's deadline is a time; a league that doesn't say gives null");
+  const full = { ...settings, benchSlots: 1 }; ok(mustDrop({ roster: A.roster }, full, 1, 2) && !mustDrop({ roster: A.roster }, full, 1, 1) && !mustDrop({ roster: A.roster }, { ...full, benchSlots: 2 }, 1, 2) && !mustDrop({ roster: A.roster }, full, 2, 1), 'two for one: a full roster has to drop somebody, one with room does not');
 }
 
 // ---------- replacement baselines ----------

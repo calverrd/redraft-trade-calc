@@ -7,7 +7,7 @@
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
 import { mapEspnScoring } from './scoringMap.js?v=a370b127';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=91bbf900';
+import { playoffByes } from './sleeper.js?v=799e8781';
 import { playoffRounds } from '../engines/vorp.js?v=fc28972f';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
@@ -233,6 +233,7 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
       // playoffs start the week after the regular season's last matchup period
       playoffs: { teams: playoffTeams, startWeek: regEnd + 1, byes: playoffByes(playoffTeams), weeks: playoffWeeks },
       divisions,
+      trades: s.tradeSettings ? { off: false, until: num(s.tradeSettings.deadlineDate) || null } : null,   // until: a time in ms
       // not FAAB: ESPN's waiver order follows standings unless the league picks another rule (not sent in mSettings)
       waivers: { type: acq.isUsingAcquisitionBudget ? 'faab' : 'reverse_standings', budget: faabBudget },
       keeper: { keepersPerTeam, costType: draftType === 'auction' ? 'dollars' : 'round', costRule: '', maxYearsKept: null },

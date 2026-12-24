@@ -39,7 +39,7 @@ export function sleeperBodies({ type = 1, week = 14 } = {}) {
       league_id: L, name: 'Test League', season: '2026', status: 'in_season', total_rosters: n, draft_id: SLEEPER_DRAFT,
       roster_positions: rosterPositions,
       scoring_settings: { pass_yd: 0.04, pass_td: 4, pass_int: -2, rush_yd: 0.1, rush_td: 6, rec: 1, rec_yd: 0.1, rec_td: 6, bonus_rec_te: 0.5, fum_lost: -2 },
-      settings: { type, playoff_teams: 6, playoff_week_start: 15, reserve_slots: 1, waiver_type: 2, waiver_budget: 100, max_keepers: 1, divisions: 2 },
+      settings: { type, playoff_teams: 6, playoff_week_start: 15, trade_deadline: 13, reserve_slots: 1, waiver_type: 2, waiver_budget: 100, max_keepers: 1, divisions: 2 },
       metadata: { division_1: 'North', division_2: 'South' }
     },
     [`/league/${L}/users`]: users,
@@ -104,7 +104,7 @@ export function espnRaw({ season = 2026 } = {}) {
     settings: {
       name: 'ESPN Test', size: n,
       draftSettings: { type: 'AUCTION', auctionBudget: 200, keeperCount: 2, pickOrder: teams.map(t => t.id) },
-      acquisitionSettings: { isUsingAcquisitionBudget: true, acquisitionBudget: 100 },
+      acquisitionSettings: { isUsingAcquisitionBudget: true, acquisitionBudget: 100 }, tradeSettings: { deadlineDate: Date.UTC(2026, 11, 2, 17) },
       scheduleSettings: { matchupPeriodCount: 14, playoffTeamCount: 4, divisions: [{ id: 0, name: 'East' }, { id: 1, name: 'West' }] },
       rosterSettings: { lineupSlotCounts: { 0: 1, 2: 2, 4: 2, 6: 1, 23: 1, 16: 1, 17: 1, 20: 5, 21: 1, 24: 0 } },
       scoringSettings: { scoringItems: [

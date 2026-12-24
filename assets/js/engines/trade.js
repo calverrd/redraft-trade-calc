@@ -29,6 +29,11 @@ export const futureDiscount = state => (planningOwnDraft(state) ? 0 : FUTURE_DIS
 // Fairness meter bands on the gap between the two sides as a share of the bigger side. 5% = fair, the dynasty site's
 // default "Fair" range; 15% (slight edge vs lopsided) is a display band chosen by judgement, not fitted.
 export const FAIR_BANDS = { even: 0.05, slight: 0.15 };
+// How often the side the calc called ahead really gained more lineup points through Week 14, by the size of the gap (Dec 24): 1,822 player-only trades of Weeks 5-12, 2025 and 2026, public leagues
+// (scripts/backtests/season_replay/). 51%, 61% and 67% with the coming week's last projection, 52%, 58% and 66% with none; under 30% both seasons were a coin flip. Words for the page, not a weight.
+export const GAP_RECORD = [{ to: 0.3, trades: 660, often: 'only about half the time' }, { to: 0.5, trades: 436, often: 'about 6 times in 10' }, { to: Infinity, trades: 726, often: 'about 2 times in 3' }];
+/** The line under the verdict, or null for a fair trade. */
+export const gapRecord = gap => (Math.abs(gap) <= FAIR_BANDS.even ? null : GAP_RECORD.find(r => Math.abs(gap) <= r.to));
 
 // Keeper cost defaults, from the spec's own examples ("previous round - 1", "previous price + 5"). The page lets the
 // league change them.

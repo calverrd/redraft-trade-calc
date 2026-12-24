@@ -121,11 +121,17 @@ export function certain(teams, wins, left, spots) {
   }));
 }
 
-/** What a page about trades says once this season's deadline is behind you, or null. (Dec 23, audit: Buy & Sell and the Trade Calc went on as if trades
- *  were open. Sleeper sends the week; ESPN's isn't read.) */
-export function deadlinePassed(state) {
-  const d = state?.settings?.tradeDeadline;
-  return d && state.currentWeek > d && state.currentWeek <= 18 ? `Your league's trade deadline was week ${d}, so no trade can go through this season.` : null;
+/** Can the league's teams still trade? {open, lastWeek, until}, or null when its settings don't say (a league saved before Dec 24 has none until its next sync). Sleeper gives a week, and trades
+ *  go through until its Monday's over: 3,407 real trades in 840 leagues with a deadline, 2025 and 2026, 3 of them later. ESPN gives a time. */
+export function tradeWindow(state, now = Date.now()) {
+  const t = state?.settings?.trades; if (!t) return null;
+  return { open: !t.off && !(t.lastWeek && state.currentWeek > t.lastWeek) && !(t.until && now > t.until), off: !!t.off, lastWeek: t.lastWeek || null, until: t.until || null };
+}
+
+/** What a page about trades says when none can go through this season, or null. (Dec 23, audit: Buy & Sell and the Trade Calc went on as if trades were open.) */
+export function deadlinePassed(state, now = Date.now()) {
+  const w = tradeWindow(state, now); if (!w || w.open || state.currentWeek > 18) return null;
+  return w.off ? 'Trades are turned off in your league.' : `Your league's trade deadline was ${w.lastWeek ? `week ${w.lastWeek}` : new Date(w.until).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}, so no trade can go through this season.`;
 }
 
 /** Is the league split into divisions? (ESPN lists one division for a league that isn't.) */

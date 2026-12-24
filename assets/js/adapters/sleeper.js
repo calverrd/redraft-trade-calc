@@ -249,7 +249,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   const leftOut = dropped.map(id => ({ id, reason: pickMeta.get(id)?.position && !POS[pickMeta.get(id).position] ? 'non_fantasy' : 'unknown' }));
   const keepPicks = draftPicks.filter(p => players[p.playerId]);
 
-  const playoffTeams = noPlayoffs ? 0 : num(st.playoff_teams), deadline = num(st.trade_deadline);
+  const playoffTeams = noPlayoffs ? 0 : num(st.playoff_teams);
   const state = {
     schemaVersion: SCHEMA_VERSION,
     syncedAt: now.toISOString(),
@@ -266,9 +266,10 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
       benchSlots: bench,
       irSlots: num(st.reserve_slots),
       playoffs: { teams: playoffTeams, startWeek: num(st.playoff_week_start), byes: playoffByes(playoffTeams), weeks: noPlayoffs ? 0 : playoffWeeks(st) },
-      ...(deadline >= 1 && deadline <= 18 ? { tradeDeadline: deadline } : {}),   // the last week trades go through; Sleeper sends 99 for none
       median: num(st.league_average_match) === 1,   // every team also plays the week's median: two results a week
       divisions,
+      // the last week trades go through, its Monday included; 0, 99 or missing: no deadline, or the league didn't say
+      trades: st.trade_deadline == null ? null : { off: num(st.disable_trades) === 1, lastWeek: num(st.trade_deadline) >= 1 && num(st.trade_deadline) <= 18 ? num(st.trade_deadline) : null },
       waivers: { type: WAIVER[st.waiver_type] || 'rolling', budget: faabBudget },
       keeper: { keepersPerTeam: num(st.max_keepers), costType: draftType === 'auction' ? 'dollars' : 'round', costRule: '', maxYearsKept: null },
       auction: { budget: auctionBudget, minBid: 1 }   // 1: Sleeper auctions' minimum bid (not a league setting)

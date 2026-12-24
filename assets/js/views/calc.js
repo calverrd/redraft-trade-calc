@@ -2,12 +2,13 @@
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
 import { h, ACC, warnings, searchKey } from './dom.js?v=3fb192dc';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=5237946d';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=63872ed5';
+import { FINDER, bestSwap, mustDrop } from '../engines/finder.js?v=fc2cf373';
 import { countedWeeks } from '../engines/lineup.js?v=2f55d2d9';
 import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft } from '../engines/keeper.js?v=aff17af0';
-import { deadlinePassed } from '../engines/leagueMath.js?v=f3cabd30';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=7e947192';
-import { marketFormat, evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=ced6a5cc';
+import { deadlinePassed, tradeWindow } from '../engines/leagueMath.js?v=d5d1318e';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=9eaecf1d';
+import { marketFormat, evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, gapRecord, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=68a62628';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"
@@ -134,7 +135,7 @@ export async function render(el) {
       return h('li', { class: 'flex items-start justify-between gap-2' },
         h('span', {}, itemLabel(it), badge, whose),
         h('span', { class: 'flex items-center gap-2 shrink-0' }, h('span', { class: 'tabular-nums' }, fmt(v)),
-          h('button', { type: 'button', class: 'text-slate-400 hover:text-red-600', 'aria-label': `Remove ${itemLabel(it)}`, onclick: () => { side.items.splice(k, 1); draw(); } }, '×')));
+          h('button', { type: 'button', class: 'text-slate-500 dark:text-slate-400 hover:text-red-600', 'aria-label': `Remove ${itemLabel(it)}`, onclick: () => { side.items.splice(k, 1); draw(); } }, '×')));
     })));
     return card;
   }
@@ -153,8 +154,11 @@ export async function render(el) {
       h('div', { class: 'absolute top-[-3px] h-[18px] w-1 rounded bg-slate-900 dark:bg-white', style: `left: calc(${100 - pos}% - 2px)` }));
     const row = (i, raw, adj, tot) => h('div', { class: 'flex justify-between text-sm' }, h('span', {}, `${nameOf(i)} gets`),
       h('span', { class: 'tabular-nums' }, fmt(raw), adj > 0 ? h('span', { class: 'text-xs text-slate-500', title: 'Value adjustment: credit for getting the best single player' }, ` + ${fmt(adj)}`) : null, ' = ', h('b', {}, fmt(tot))));
+    // how such calls have turned out: this season's points only, so not in keeper mode, before Week 4 or with a pick in the deal
+    const seen = S.mode === 'redraft' && table.proj.inSeason && A.items.length && B.items.length && [...A.items, ...B.items].every(x => x.kind === 'player') ? gapRecord(e.gap) : null;
+    const record = seen ? h('p', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-record': String(seen.trades) }, `Its record: in ${seen.trades} real trades with a gap like this, over two seasons, the side it called ahead gained more lineup points ${seen.often}.${seen.to === 0.3 ? ' Go by what your team needs.' : ''}`) : null;
     const box = h('div', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 space-y-2' },
-      h('h3', { class: 'font-semibold' }, 'Verdict'), h('p', { class: 'text-sm', 'data-verdict': e.band }, verdict), meter,
+      h('h3', { class: 'font-semibold' }, 'Verdict'), h('p', { class: 'text-sm', 'data-verdict': e.band }, verdict), record, meter,
       h('div', { class: 'flex justify-between text-xs text-slate-500 dark:text-slate-400' }, h('span', {}, `${nameOf(0)} wins`), h('span', {}, 'even'), h('span', {}, `${nameOf(1)} wins`)),
       row(0, e.rawA, e.adjA, e.totalA), row(1, e.rawB, e.adjB, e.totalB));
     // lineup impact: side A's team gives side B's items and gets side A's items, and the other way round
@@ -167,7 +171,7 @@ export async function render(el) {
       if (weeks.length) box.append(h('div', { class: 'pt-2 border-t border-slate-100 dark:border-slate-800 text-sm' },
         h('div', { class: 'font-semibold mb-1' }, `Projected starting lineup, week${weeks.length > 1 ? `s ${weeks[0]}–${weeks.at(-1)}` : ` ${weeks[0]}`}`),
         imp.map((x, i) => h('div', { class: 'flex justify-between' }, h('span', {}, nameOf(i)),
-          h('span', { class: `tabular-nums ${x.change > 0.05 ? 'text-emerald-600' : x.change < -0.05 ? 'text-red-600' : ''}` }, `${fmt(x.before, 1)} → ${fmt(x.after, 1)} pts (${x.change >= 0 ? '+' : ''}${fmt(x.change, 1)})`))),
+          h('span', { class: `tabular-nums ${x.change > 0.05 ? 'text-emerald-700 dark:text-emerald-400' : x.change < -0.05 ? 'text-red-600 dark:text-red-400' : ''}` }, `${fmt(x.before, 1)} → ${fmt(x.after, 1)} pts (${x.change >= 0 ? '+' : ''}${fmt(x.change, 1)})`))),
         h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `Each team's best lineup each week from its roster after the trade.${blind ? ` Week ${live.week} isn't counted: its lineups haven't been read.` : live ? ` Week ${live.week}'s games are on: starters who have played count the points they have, and nobody else who has played counts until next week.` : ''}${imp.some(x => x.unread) ? " Some starters' points haven't been read yet, so the totals leave them out; the change is right." : ''}${table.proj.kdst ? '' : ' Kickers and defenses count from their scoring so far.'}`)));   // with the Schedule Edge file they have projections
     }
     result.append(box);
@@ -207,6 +211,37 @@ export async function render(el) {
       onclick: () => { S.mode = md; if (md === 'redraft') S.sides.forEach(s => { s.items = s.items.filter(it => it.kind === 'player'); }); draw(); }
     }, md === 'redraft' ? 'Redraft' : 'Keeper')));
   }
+  // ---------- trade finder: the best fair swap with each other team that helps both lineups (engines/finder.js) ----------
+  const finder = h('section', { class: 'mt-6', 'aria-label': 'Find a trade' }), found = h('div', { class: 'mt-2 space-y-2', 'aria-live': 'polite' });
+  function drawFinder() {
+    if (!state || teams.length < 2 || !table.proj.inSeason || !table.proj.weeks.length) return;
+    const win = tradeWindow(state), day = t => new Date(t).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    if (win && !win.open) return;   // the page says so at the top (deadlinePassed)
+    const pick = h('select', { class: 'border rounded px-2 py-1 text-sm bg-white dark:bg-slate-900', 'aria-label': 'Find trades for' }, teams.map(t => h('option', { value: t.teamId, selected: t.teamId === mine }, `${t.name}${t.teamId === mine ? ' (you)' : ''}`)));
+    const go = h('button', { type: 'button', class: `rounded px-3 py-1 text-sm ${ACC}`, 'data-find': '1' }, 'Find trades');
+    let run = 0; pick.addEventListener('change', () => { run++; found.replaceChildren(); go.disabled = false; });
+    const nm = l => l.map(id => table.byId.get(id)?.name || id).join(' + '), wk = x => `${x >= 0 ? '+' : ''}${fmt(x, 1)}`;
+    go.addEventListener('click', async () => {
+      const id = ++run, me = teams.find(t => t.teamId === pick.value), live = m.progress(table.proj.weeks[0]), now = t => live?.of(t) || null, list = []; go.disabled = true;
+      const others = teams.filter(t => t !== me);
+      for (const [i, t] of others.entries()) {
+        found.replaceChildren(h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, `Looking through ${t.name}'s roster (${i + 1} of ${others.length})…`));
+        await new Promise(r => setTimeout(r)); if (id !== run) return;   // lets the page draw between teams; another search or tab ends this one
+        const x = bestSwap(me, t, { ...ctx(), keeper: false }, now); if (x) list.push(x);
+      }
+      go.disabled = false; list.sort((x, y) => y.mine - x.mine);
+      found.replaceChildren(...(list.length ? list.slice(0, FINDER.show).map(x => h('div', { class: 'rounded border border-slate-200 dark:border-slate-800 p-2 text-sm', 'data-swap': x.teamId },
+        h('div', { class: 'flex items-start justify-between gap-2' }, h('div', {}, h('div', {}, h('b', {}, 'Give '), nm(x.give)), h('div', {}, h('b', {}, 'Get '), `${nm(x.get)} from ${teamName(state, x.teamId)}`)),
+          h('button', { type: 'button', class: 'underline shrink-0', onclick: () => { S.sides[0] = { teamId: me.teamId, items: x.get.map(p => ({ kind: 'player', id: p })) }; S.sides[1] = { teamId: x.teamId, items: x.give.map(p => ({ kind: 'player', id: p })) }; draw(); sidesBox.scrollIntoView({ block: 'start' }); } }, 'Open in the calc')),
+        h('div', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `Projected lineup: ${me.name} ${wk(x.mine)} a week, ${teamName(state, x.teamId)} ${wk(x.theirs)}${
+          mustDrop(me, state.settings, x.give.length, x.get.length) ? `. ${me.name} would have to drop a player` : mustDrop(teams.find(t => t.teamId === x.teamId), state.settings, x.get.length, x.give.length) ? `. ${teamName(state, x.teamId)} would have to drop a player` : ''}`)))
+        : [h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, live && !now(me.teamId)?.spots ? "This week's games are on and its lineups haven't been read. Sync again to search." : 'No fair swap found that helps both lineups.')]));
+    });
+    finder.append(h('h3', { class: 'font-semibold' }, 'Find a trade'),
+      h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `The best fair swap with each other team (1 for 1, 2 for 1 or 1 for 2) that lifts both projected lineups, up to ${FINDER.show}. Tested on 696 other leagues over two seasons: teams really gained half to two thirds of the points shown, and any one swap helped them 55 to 58% of the time. Whether the other manager says yes is another matter${win ? '.' : ', and your league may have a trade deadline.'}${win?.lastWeek ? ` Trades close after Week ${win.lastWeek}'s games.` : win?.until ? ` Trades close ${day(win.until)}.` : ''}${S.mode === 'keeper' ? ' This season only: keeper value isn\'t counted.' : ''}`),
+      h('div', { class: 'mt-2 flex flex-wrap items-center gap-2' }, pick, go), found);
+  }
+
   const drawSides = () => sidesBox.replaceChildren(sideCard(0), sideCard(1));
   function draw() { drawMode(); drawSides(); drawResult(); drawOpts(); }
 
@@ -216,6 +251,6 @@ export async function render(el) {
     h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, state
       ? 'Pick the two teams, then add what each side gets. Values use your league\'s scoring and lineup.'
       : 'Add what each side gets. No league synced: values for a 12-team, 1-QB PPR league (sync one on the League tab for its own scoring, rosters and picks).'),
-    modeBox, datalist, sidesBox, result, opts);
-  draw();
+    modeBox, datalist, sidesBox, result, finder, opts);
+  drawFinder(); draw();
 }

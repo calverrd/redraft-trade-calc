@@ -34,7 +34,7 @@ const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x}
 const sleeper = F.sleeperBodies(), espn = JSON.stringify(F.espnRaw());
 const TABS = ['league', 'calc', 'chart', 'weekly', 'stats', 'keepers', 'buysell', 'waivers', 'cheatsheet', 'draft', 'preseason'];
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 for (const width of [1280, 390]) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 } });
   const errors = [];
@@ -183,6 +183,11 @@ for (const width of [1280, 390]) {
   await pickFirst('B', 'From');
   await page.waitForSelector('[data-verdict]');
   ok(/Fair|edge|wins this trade/.test(await page.textContent('[data-verdict]')), `${width}: calc gives a verdict`);
+  { // (Dec 24) the record under it: in redraft mode, not for a fair trade, never in keeper mode
+    const look = async () => [await page.getAttribute('[data-verdict]', 'data-verdict'), await page.locator('[data-record]').count(), await page.locator('#view button[aria-pressed="true"]:text-is("Keeper")').count()], right = ([kind, n, keeper]) => n === (kind === 'even' || keeper ? 0 : 1), one = await look();
+    await page.click('#view button[aria-pressed]:text-is("Redraft")'); const two = await look(); ok(right(one) && right(two) && !two[2], `${width}: the calc's record is under a verdict that favors a side`, JSON.stringify([one, two]));
+    if (one[2]) await page.click('#view button[aria-pressed]:text-is("Keeper")');
+  }
   ok((await page.textContent('#view')).includes('Projected starting lineup'), `${width}: calc shows the lineup impact`);
   ok(await page.isVisible('section[aria-label="Side A"] select[aria-label="Next year\'s picks"]'), `${width}: keeper league opens in Keeper mode with next year's picks`);
   await pickFirst('A', "Next year's picks");
@@ -201,6 +206,18 @@ for (const width of [1280, 390]) {
   ok(await countItems('B') === 0 && await countItems('A') === beforeA && beforeA > 0, `${width}: changing Side A's team clears Side B, keeps Side A`, `${beforeA} -> ${await countItems('A')}, B ${await countItems('B')}`);
   // Weekly: the report page in a frame gets the synced league's owners (its All / My roster / Free agents switch shows), and
   // a tapped name opens the Trade Chart searched for him
+  {
+    // (Dec 24) Find a trade: at most five swaps, each fair and good for both lineups; one opens in the calc
+    // the made-up league's trade deadline was Week 13: no search, and the page says why. Then without one
+    const reopen = async f => { await page.evaluate(g => { const x = JSON.parse(localStorage.getItem('rtc_league_state')); x.settings.trades = g; localStorage.setItem('rtc_league_state', JSON.stringify(x)); }, f); await page.goto(`${BASE}#league`); await page.goto(`${BASE}#calc`); };
+    await page.goto(`${BASE}#league`); await page.goto(`${BASE}#calc`); await page.waitForSelector('section[aria-label="Side A"] select');
+    const wkNow = await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state')).currentWeek);
+    ok(wkNow > 13 ? /trade deadline was week 13/.test(await page.textContent('#view')) && await page.locator('[data-find]').count() === 0 : await page.locator('[data-find]').count() === 1, `${width}: past the trade deadline there's no search (week ${wkNow})`);
+    await reopen({ off: false, lastWeek: null }); await page.waitForSelector('[data-find]'); await page.click('[data-find]'); await page.waitForFunction(() => { const b = document.querySelector('[data-find]'); return b && !b.disabled; }, null, { timeout: 60000 });
+    const n = await page.locator('[data-swap]').count(), text = await page.locator('[data-swap]').allTextContents(); ok(n >= 1 && n <= 5 && text.every(x => /Give .+Get .+ from .+Projected lineup: .+ \+\d/.test(x.replace(/\s+/g, ' '))), `${width}: the trade finder lists swaps`, JSON.stringify(text).slice(0, 300));
+    if (n) { await page.click('[data-swap] button'); const v = await page.getAttribute('[data-verdict]', 'data-verdict'), im = await page.textContent('#view'); ok(['even', 'slight'].includes(v) && (im.match(/pts \(\+/g) || []).length === 2, `${width}: the swap opens in the calc: fair, and both lineups go up`, v); }
+    await noSide('calc with the finder');
+  }
   await page.goto(`${BASE}#weekly`);
   const rf = page.frameLocator('#report-frame');
   ok(await rf.locator('#ownSeg:not([hidden])').waitFor({ timeout: 10000 }).then(() => true, () => false), `${width}: Weekly Report gets the league's owners`);

@@ -5,7 +5,7 @@
 import { h, warnings } from './dom.js?v=3fb192dc';
 import { playoffRounds } from '../engines/vorp.js?v=fc28972f';
 import { uncounted } from '../engines/kdst.js?v=8740fb5e';
-import { getModel, myTeam } from '../model.js?v=5237946d';
+import { getModel, myTeam } from '../model.js?v=63872ed5';
 
 // Sleeper's roster_positions names, which the copied page reads (Gemini, Dec 19: one entry per starter, as Sleeper lists them)
 const SLOT = { DST: 'DEF', SF: 'SUPER_FLEX', RB_WR_FLEX: 'WRRB_FLEX', WR_TE_FLEX: 'REC_FLEX' };
