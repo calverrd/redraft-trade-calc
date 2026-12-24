@@ -94,7 +94,7 @@ moment whoever is on IR has to be marked, nobody else, and an Out or Doubtful ta
 
 ### Second follow-up, Dec 23: two audits
 
-The fixes are in `audit-fixes-dec23.md` (not pushed until the owner's OK). **Result:** all 15,653 checks pass with them; on the version before, 31 of 650 fail in the five moments run on it. What's new in this check:
+The fixes are in `audit-fixes-dec23.md` (live since Dec 24, on the owner's OK). **Result:** all 15,653 checks pass with them; on the version before, 31 of 650 fail in the five moments run on it. What's new in this check:
 
 - **Four moments:** a league without playoffs in Week 10, in Week 16 and after the season; two flexes that only overlap (RB/WR beside WR/TE) in a league that pays for first downs.
 - **The made-up leagues send what Sleeper really sends:** `max_keepers` 1 for a redraft league, no `draft_order` before a draft.

@@ -1,6 +1,6 @@
 # Change report: one fix list from the two audits of Dec 23, 2026
 
-Status: built locally Dec 23, 2026 (branch `audit-fixes-dec23`, ten commits on main `1828342`). Gemini's pass the same evening: confirmed with fixes, and it would ship fixes 2, 4 and 8 now. What held up is fixed in commit 10 (see "Gemini's pass"). **Not pushed** (waiting for Gemini to confirm commit 10 and for the owner's OK).
+Status: built locally Dec 23, 2026 (branch `audit-fixes-dec23`, ten commits on main `1828342`); pushed Dec 24 (the owner typed it). Gemini's pass the same evening: confirmed with fixes, and it would ship fixes 2, 4 and 8 now. What held up is fixed in commit 10 (see "Gemini's pass"), and Gemini confirmed that too, with nothing new.
 
 **Owner's ask (Dec 23):** "Merge these two audits into one fix list. Re-check each finding before fixing it." Fix L1, L4, S1, T1/B11, B1, N12, then D1 and K1, in that order. "Then the rest of the bugs, highest impact first. Show before and after for any number that changes. Hold model upgrades and auction prices until after Week 18."
 
@@ -163,6 +163,8 @@ Each of its five findings, checked against the code before anything was changed:
 What it couldn't check: `scoreLine` reads all four catch bonuses; Stats reads the RB, WR and TE ones and names a QB's as not counted. `max_keepers` is read in one place, for how many a team keeps; nothing takes the league's type from it.
 
 These five change no number in the owner's two leagues today: every tab says the same as before them.
+
+**Confirmation pass, Dec 23:** all five resolved, no new findings. It agrees that the Trade Calc between a renewal and the draft (below) can wait for January.
 
 ## Left as it is
 
