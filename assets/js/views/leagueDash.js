@@ -2,13 +2,13 @@
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=3fb192dc';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=4e0f554a';
-import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=e40f39bf';
-import { teamWeek } from '../engines/lineup.js?v=c75f527b';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=5237946d';
+import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, winChance, titleOdds } from '../engines/leagueMath.js?v=f3cabd30';
+import { teamWeek, lineupMoves, lateFlex, MOVE_MIN } from '../engines/lineup.js?v=2f55d2d9';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
-import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=a53b0d4f';
-import { notes } from './chart.js?v=39d1cd53';
+import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=fc28972f';
+import { notes } from './chart.js?v=d572dbf5';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
@@ -32,7 +32,8 @@ export async function renderDash(el) {
   let team = myTeam(state);
 
   // ---------- standings ----------
-  const st = standings(state), ap = allPlay(state), od = playoffOdds(state, { clock }), sos = remainingSos(state);
+  const st = standings(state), ap = allPlay(state), od = playoffOdds(state, { clock, strength: projectedStrength(state, proj) }), sos = remainingSos(state);
+  const title = od.final ? titleOdds(state, proj, m.progress) : null;   // once the playoffs are on; before that such odds were too sure of the best teams
   const sosVals = Object.values(sos).map(s => s.oppAvg).filter(x => x != null).sort((a, b) => b - a);
   const divName = id => state.settings.divisions.find(d => d.id === id)?.name || '';
   const hasDiv = splitLeague(state.settings), hasPo = od.status !== 'no_playoffs';   // (Dec 23, audit) ESPN lists one division for a league that has none
@@ -42,6 +43,7 @@ export async function renderDash(el) {
     head('Luck', 'text-right hidden md:table-cell', 'Actual wins minus the wins the all-play record would give'),
     !hasPo ? null : head(od.final ? 'Playoffs' : 'Playoff %', 'text-right', od.weeksLeft ? `${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left` : od.final || od.status === 'simulated' ? 'Regular season over' : undefined),
     !hasPo ? null : head('Bye %', 'text-right hidden sm:table-cell'),
+    title ? head('Title %', 'text-right', "This round's game as it stands, then each team's projected lineup") : null,
     head('SOS left', 'text-right hidden md:table-cell', "Average weekly points of the remaining regular-season opponents (1 = hardest)")],
   st.map(({ rank, team: t }) => {
     const a = ap[t.teamId], o = od.odds[t.teamId], s = sos[t.teamId];
@@ -50,9 +52,10 @@ export async function renderDash(el) {
       cell(rank, 'text-right tabular-nums text-slate-500'), cell(t.name, 'font-medium'), hasDiv ? cell(divName(t.division), 'hidden md:table-cell') : null,
       cell(rec, 'text-right tabular-nums'), cell(fmt(t.pf, 1), 'text-right tabular-nums hidden sm:table-cell'), cell(fmt(t.pa, 1), 'text-right tabular-nums hidden md:table-cell'),
       cell(`${a.w}-${a.l}${a.t ? `-${a.t}` : ''}`, 'text-right tabular-nums hidden sm:table-cell'),
-      cell(`${a.luck >= 0 ? '+' : ''}${fmt(a.luck, 1)}`, `text-right tabular-nums hidden md:table-cell ${a.luck > 0.5 ? 'text-amber-600' : a.luck < -0.5 ? 'text-sky-600' : ''}`),
+      cell(`${a.luck >= 0 ? '+' : ''}${fmt(a.luck, 1)}`, `text-right tabular-nums hidden md:table-cell ${a.luck > 0.5 ? 'text-amber-700 dark:text-amber-400' : a.luck < -0.5 ? 'text-sky-700 dark:text-sky-400' : ''}`),
       !hasPo ? null : cell(od.final && !od.waiting ? (!o.playoff ? 'out' : o.avgSeed ? `#${Math.round(o.avgSeed)} seed` : 'in') : pctTxt(o.playoff, o.settled), 'text-right tabular-nums'),
       !hasPo ? null : cell(pctTxt(o.bye, o.settledBye), 'text-right tabular-nums hidden sm:table-cell'),
+      title ? cell(title[t.teamId] === 1 ? 'won' : title[t.teamId] === 0 ? 'out' : pctTxt(title[t.teamId]), 'text-right tabular-nums font-semibold') : null,
       cell(s.oppAvg == null ? '—' : `${sosVals.indexOf(s.oppAvg) + 1}`, 'text-right tabular-nums hidden md:table-cell'));
   }));
 
@@ -70,6 +73,34 @@ export async function renderDash(el) {
   }
   function drawBody() { body.replaceChildren(view === 'weekly' ? weekly() : rosView()); }
 
+  // ---------- Weekly: the week's games, and the chance to win each ----------
+  function gamesCard(w, live) {
+    const G = weekGames(state, proj, w, live).sort((x, y) => [y, x].map(g => +(g.a.teamId === team || g.b.teamId === team)).reduce((a, b) => a - b)); if (!G.length) return null;
+    const name = id => state.teams.find(t => t.teamId === id)?.name || id, pct = x => (x == null ? '' : x >= 0.995 ? (x === 1 ? 'won' : '>99%') : x < 0.005 ? (x === 0 ? 'lost' : '<1%') : `${Math.round(x * 100)}%`);
+    const line = (x, y) => h('div', { class: `flex justify-between gap-2 ${x.teamId === team ? 'font-semibold' : ''}` }, h('span', { class: 'truncate' }, name(x.teamId)),
+      h('span', { class: 'tabular-nums whitespace-nowrap' }, fmt(x.total, 1), h('span', { class: `inline-block w-14 text-right ${x.chance != null && x.chance > (y.chance ?? 0) ? '' : 'text-slate-500 dark:text-slate-400'}` }, pct(x.chance))));
+    return h('section', { class: 'mt-4', 'data-week-games': String(G.length), 'aria-label': `Week ${w} games` }, h('h3', { class: 'font-semibold' }, `Week ${w} games`),
+      h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${live ? "Points so far plus each team's best lineup from who's left (a player in a game now: his points so far and half his projection)" : "Each team's best lineup by projection"}${G.some(g => g.a.chance != null) ? ", and its chance to win. Checked on 68,900 games in 1,395 other leagues over two seasons: teams given 60%, 70% or 80% won about that often." : '.'}${G.some(g => g.a.chance == null) ? " No chance where a lineup or some points haven't been read, or in a two-week playoff round." : ''}`),
+      h('div', { class: 'mt-1 grid gap-2 sm:grid-cols-2 text-sm' }, G.map(g => h('div', { class: `rounded border p-2 ${g.a.teamId === team || g.b.teamId === team ? 'border-sky-300 dark:border-sky-800' : 'border-slate-200 dark:border-slate-800'}` }, line(g.a, g.b), line(g.b, g.a)))));
+  }
+
+  // ---------- Weekly: the lineup set in the app against the best one ----------
+  function movesCard(w, live, L, pts, nm, slotPos, day) {
+    const mv = state.lineups?.week === w ? lineupMoves(L, state.lineups.teams[team], pts) : null; if (!mv) return null;
+    const app = state.platform === 'espn' ? 'ESPN' : 'Sleeper', v = id => pts(id)?.value || 0, who = l => l.map(id => `${nm(id)} (${v(id) > 0 ? fmt(v(id), 1) : 'not playing'})`).join(', '), pct = x => (x > 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
+    const read = `The lineup set in ${app} as of ${timeText(state.syncedAt)}`, box = (tone, ...kids) => h('div', { class: `mt-1 mb-2 rounded border p-2 text-sm ${tone}`, 'data-moves': fmt(mv.gain, 1) }, ...kids);
+    // who's in the FLEX, in the lineup as set (a spot named nowhere in the settings is left alone)
+    const set = state.lineups.teams[team].map(x => ({ slot: x.slot, id: x.playerId, pts: 0, held: !!live?.started(x.playerId) })), flex = lateFlex(set, state.settings.starterSlots, slotPos, day).moved[0], wd = id => new Date(`${day(id)}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+    const tip = flex ? h('div', { class: 'mt-1', 'data-flex': flex[0] }, `${nm(flex[0])} plays ${wd(flex[0])} and ${nm(flex[2])} ${wd(flex[2])}. Swap their spots, ${nm(flex[2])} at ${flex[3]}: if someone is ruled out late, more of your bench can fill in.`) : null;
+    if (!mv.start.length && !mv.sit.length) return box('border-emerald-300 dark:border-emerald-800', `${read} has the right players. ${flex ? 'One thing to change:' : 'Nothing to change.'}`, tip);
+    const swap = h('div', {}, mv.start.length ? [h('b', {}, 'Start '), who(mv.start), '. '] : null, mv.sit.length ? [h('b', {}, 'Sit '), who(mv.sit), '.'] : null, mv.empty ? ` ${mv.empty === 1 ? 'One spot is' : `${mv.empty} spots are`} empty.` : null);
+    if (mv.gain < MOVE_MIN) return box('border-slate-200 dark:border-slate-800', `${read} is about as good: ${fmt(Math.max(0, mv.gain), 1)} points behind. Changes this small were a coin flip in other leagues, so go with the players you like.`, h('div', { class: 'mt-1 text-slate-500 dark:text-slate-400' }, swap), tip);
+    const g = weekGames(state, proj, w, live).find(x => [x.a.teamId, x.b.teamId].includes(team)), me = g && (g.a.teamId === team ? g.a : g.b), opp = g && (g.a.teamId === team ? g.b : g.a);
+    const now = me?.chance != null && me.left > mv.gain ? winChance({ total: me.total - mv.gain, left: me.left - mv.gain }, opp) : null;
+    return box('border-amber-300 dark:border-amber-800', h('div', { class: 'font-semibold' }, `${fmt(mv.gain, 1)} more points than the lineup you have set${now == null ? '' : `: chance to win ${pct(now)} → ${pct(me.chance)}`}`), swap,
+      h('div', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `${read}; changed it since? Sync again. In 1,395 other leagues over two seasons, changes of a point or more got about nine tenths of the points they promised.${now == null ? '' : ' The chance assumes the other team starts its best lineup.'}`));
+  }
+
   // ---------- Weekly: best lineup next week ----------
   const plain = t => h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, t);
   function weekly() {
@@ -81,7 +112,8 @@ export async function renderDash(el) {
     // once a game has kicked off: starters who've started keep their spot and real points, nobody else who has can go in (engines/lineup.js)
     const live = m.progress(w), pts = id => { const p = proj.players[id]; return p ? { pos: p.pos, value: p.weekly[w] || 0 } : null; };
     const mine = live?.of(team), blind = !!live && !mine.spots;   // blind: games are on, and this team's lineup hasn't been read
-    const L = teamWeek([...t.roster], pts, state.settings.starterSlots, mine);
+    const L = teamWeek([...t.roster], pts, state.settings.starterSlots, mine), slotPos = id => pts(id)?.pos || state.players[id]?.pos || '', day = id => m.dayOf(w, id);
+    const spots = lateFlex(L.lineup, state.settings.starterSlots, slotPos, day), late = spots.moved[0]; L.lineup = spots.lineup;   // the latest game in the FLEX
     const nm = id => table.byId.get(id)?.name || state.players[id]?.name || id;
     const posOf = id => state.players[id]?.pos || table.byId.get(id)?.pos || '';
     const gone = id => { const s = live?.stateOf(id); return s === 'live' ? 'playing now' : s === 'done' ? 'played' : ''; };
@@ -100,13 +132,15 @@ export async function renderDash(el) {
     const kd = proj.kdst ? ['K', 'DST'].filter(p => state.settings.starterSlots.some(s => s.count > 0 && s.eligible.includes(p))) : [];
     return h('div', {},
       warnings([...m.notes(WEEK_FILES), ...(blind ? [`Week ${w}'s lineups haven't been read, so spots already used by players who have played aren't known here.`] : [])]),
-      h('h3', { class: 'font-semibold' }, `Best lineup for week ${w}`),
+      h('h3', { class: 'font-semibold' }, `Best lineup for week ${w}`), blind || !proj.sleeperWeek ? null : movesCard(w, live, L, pts, nm, slotPos, day),
       tableBox([head('Slot'), head('Player'), head(L.scored != null ? 'Points' : 'Proj', 'text-right'), head('', 'hidden sm:table-cell')],
         L.lineup.map(x => h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${x.held ? 'text-slate-500 dark:text-slate-400' : ''}`, ...(x.held ? { 'data-held': x.id } : {}) }, cell(x.slot, 'text-xs text-slate-500'),
           cell(x.id ? [`${nm(x.id)} (${posOf(x.id)})`, ...(x.held ? [small(gone(x.id))] : mark(x.id)), ...(!x.held && !(x.pts > 0) ? [h('span', { class: 'sm:hidden text-xs font-normal text-slate-500 dark:text-slate-400', 'data-why': '1' }, ` · ${why(x.id)}`)] : [])] : 'empty: no projected player', x.id ? 'font-medium' : 'text-red-600'),
           cell(fmt(x.pts, 1), 'text-right tabular-nums'), cell(x.id ? (x.held ? (x.pts == null ? 'points not read yet' : gone(x.id) === 'played' ? 'final' : 'so far') : why(x.id)) : '', 'text-xs text-slate-500 hidden sm:table-cell')))),
       h('p', { class: 'mt-1 text-sm' }, blind ? `Players still to play: ${fmt(L.total, 1)} points. What your lineup has scored so far hasn't been read.` : `Projected: ${fmt(L.total, 1)} points${L.lineup.some(x => x.held) ? `: ${fmt(L.scored, 1)} so far and ${fmt(L.total - L.scored, 1)} from players yet to start` : ''}.${L.lineup.some(x => x.held && gone(x.id) === 'playing now') ? ' Players in a game now count only what they have so far.' : ''}${L.unread ? ` ${L.unread} player${L.unread > 1 ? 's have' : ' has'} started but ${L.unread > 1 ? 'their' : 'his'} points aren't read yet, so they aren't in it.` : ''}`),
+      late ? h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `${nm(late[2])} is at ${late[3]} because he plays later than ${nm(late[0])}: if someone is ruled out late, more of your bench can fill in.`) : null,
       back.length ? h('p', { class: 'mt-1 text-sm text-amber-700 dark:text-amber-300', 'data-not-cleared': '1' }, `Not cleared as of ${timeText(m.depth.updatedAt)}: ${back.map(x => `${nm(x.id)} (${injuryCode(proj.players[x.id].injury)})`).join(', ')}. Sleeper projects ${many ? 'them' : 'him'} to play in week ${w}, so ${many ? 'they count' : 'he counts'} in full here. Check that ${many ? "they're" : "he's"} active before you start ${many ? 'them' : 'him'}.`) : null,
+      gamesCard(w, live),
       h('h4', { class: 'mt-3 font-semibold text-sm' }, 'Bench'),
       h('ul', { class: 'text-sm' }, [...bench, ...(L.late || []).map(id => ({ id, late: gone(id) }))].map(b => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' },
         h('span', {}, `${nm(b.id)} (${posOf(b.id)})`, ...(b.late || !(b.v > 0) ? [] : mark(b.id))), h('span', { class: 'tabular-nums text-slate-500' }, b.late ? b.late : b.v == null ? 'no projection' : `${fmt(b.v, 1)}${proj.players[b.id] && !proj.players[b.id].weekly[w] ? ` · ${why(b.id)}` : ''}`)))),
@@ -141,7 +175,7 @@ export async function renderDash(el) {
       : od.status === 'preseason' ? "The season hasn't started: playoff odds appear after Week 1."
       : od.status === 'no_schedule' ? "The rest of the schedule isn't available, so playoff odds can't be simulated. Sync again to refresh it."
       : !od.weeksLeft ? "The regular season's last games are over. The playoff column counts them; the records and points here do once your league moves to the next week. Seeds by wins, then points for."
-      : `Playoff odds from ${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left${od.started?.length ? `, counting week ${od.started[0]} as still to play until its last game is over` : ''} (each team's average score this season, pulled a little toward the league's, and the league's week-to-week spread); seeds by wins, then points for${state.settings.median ? ', with the weekly median result' : ''}.${splitLeague(state.settings) ? " Sleeper and ESPN put division winners in first and these odds don't, so nobody shows 100% or 0% until the bracket is set." : ''}`),
+      : `Playoff odds from ${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left${od.started?.length ? `, counting week ${od.started[0]} as still to play until its last game is over` : ''} (${od.roster ? "each team's projected lineup from here on and its average score this season" : "each team's average score this season, pulled a little toward the league's"}, and the league's week-to-week spread); seeds by wins, then points for${state.settings.median ? ', with the weekly median result' : ''}.${splitLeague(state.settings) ? " Sleeper and ESPN put division winners in first and these odds don't, so nobody shows 100% or 0% until the bracket is set." : ''}`),
     stTable,
     h('div', { class: 'mt-6 flex flex-wrap items-center gap-3' }, toggle, h('label', { class: 'flex items-center gap-2 text-sm' }, 'Your team', teamSel)),
     body, notes(m));

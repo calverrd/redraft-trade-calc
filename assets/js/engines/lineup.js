@@ -84,6 +84,32 @@ export function weekLineup(ids, pts, starterSlots, spots, started) {
  *  see weekInProgress in engines/gameClock.js. */
 export const teamWeek = (ids, pts, starterSlots, week) => (week ? weekLineup(ids, pts, starterSlots, week.spots, week.started) : optimalLineup(ids, pts, starterSlots));
 
+/** The same starters, the latest game in the FLEX (Dec 24): a spot more positions can fill stays open longer, so a late scratch leaves more bench players to choose from. Swaps two spots whenever both players
+ *  may play in both, the wider spot holds the earlier game, and neither has kicked off. Free by design: the same players, the same points. day(id): his game's date, '' = not known (left where he is).
+ *  Returns {lineup, moved: [[a player who goes to the narrower spot, his new spot, the one who takes the wider spot, that spot]]}. */
+export function lateFlex(lineup, starterSlots, posOf, day) {
+  const el = Object.fromEntries(starterSlots.map(s => [s.slot, s.eligible])), wide = x => el[x.slot]?.length || 0, out = lineup.map(x => ({ ...x })), can = (x, slot) => el[slot]?.includes(posOf(x.id)), moved = [], open = x => x.id && !x.held && day(x.id);
+  for (const a of [...out].sort((x, y) => wide(y) - wide(x))) {   // the widest spot first, and the latest game that may go there
+    if (!open(a)) continue;
+    const b = out.filter(x => open(x) && wide(x) < wide(a) && day(a.id) < day(x.id) && can(a, x.slot) && can(x, a.slot)).sort((x, y) => (day(x.id) < day(y.id) ? 1 : day(x.id) > day(y.id) ? -1 : y.pts - x.pts))[0]; if (!b) continue;
+    moved.push([a.id, b.slot, b.id, a.slot]); [a.id, b.id] = [b.id, a.id]; [a.pts, b.pts] = [b.pts, a.pts];
+  }
+  return { lineup: out, moved };
+}
+
+// Under this many projected points a lineup change is a coin flip: over two seasons, 28,400 lineups that promised less gained 0.2 [-0.2, 0.5] and scored more 51% of the time, while those that promised 1 or more got
+// about nine tenths of it (scripts/backtests/season_replay/). A test's result, not a setting to tune.
+export const MOVE_MIN = 1;
+
+/** What separates the lineup set in the league's app from the best one: {start, sit (player ids, the biggest first), empty (spots with nobody in them), gain (points)}, or null when nobody is set (not read, or best ball).
+ *  best: teamWeek's result; set: this week's spots, [{slot, playerId | null}] (LeagueState lineups). Starters who've kicked off are in both and don't count. */
+export function lineupMoves(best, set, pts) {
+  if (!set?.some(x => x.playerId)) return null;
+  const v = id => pts(id)?.value || 0, held = new Set(best.lineup.filter(x => x.held).map(x => x.id)), by = l => l.sort((a, b) => v(b) - v(a) || String(a).localeCompare(String(b)));
+  const want = best.lineup.filter(x => x.id && !x.held).map(x => x.id), have = set.map(x => x.playerId).filter(id => id && !held.has(id)), sum = l => l.reduce((a, id) => a + v(id), 0);
+  return { start: by(want.filter(id => !have.includes(id))), sit: by(have.filter(id => !want.includes(id))), empty: set.filter(x => !x.playerId).length, gain: sum(want) - sum(have) };
+}
+
 /** The weeks a team's total can count: the ones left, minus a week in progress whose lineups haven't been read (now.spots null). There it isn't known
  *  which spots are used up, and with every spot counted as open anyone still to play looks like a starter (Gemini, Dec 22). */
 export const countedWeeks = (proj, now = null) => proj.weeks.filter(w => !(now?.week === w && !now.spots));

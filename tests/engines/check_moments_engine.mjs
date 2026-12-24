@@ -2,9 +2,9 @@
 // started, weeks that are over, the league's real week and playoff field, odds that are settled, and data that is old. No network, no data files.
 //   node tests/engines/check_moments_engine.mjs
 import { gameClock, fileClock, playedSince, weekInProgress, easternDay } from '../../assets/js/engines/gameClock.js';
-import { weekLineup, teamWeek, optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
+import { weekLineup, teamWeek, optimalLineup, rosLineupPoints, lineupMoves, lateFlex } from '../../assets/js/engines/lineup.js';
 import { buildProjections, fantasyWeeks, playoffRounds, injuryStatus, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
-import { playoffOdds, powerRankings, certain, recorded } from '../../assets/js/engines/leagueMath.js';
+import { playoffOdds, powerRankings, certain, recorded, weekGames, winChance, WIN_V, LIVE_SHARE, titleOdds } from '../../assets/js/engines/leagueMath.js';
 import { waiverBoards } from '../../assets/js/engines/waivers.js';
 import { dataStatus, noteLines, OLD_FILE_MS } from '../../assets/js/engines/freshness.js';
 import { leagueWeek, playoffWeeks, playoffField, syncSleeper, SEASON_OVER } from '../../assets/js/adapters/sleeper.js';
@@ -49,6 +49,20 @@ ok(J(L.lineup.map(x => x.slot)) === '["QB","RB","RB","WR","FLEX"]', 'in the leag
 ok(weekLineup(ids, pts, slots, [spot('QB', 'q2', null)], id => id === 'q2').unread === 1, 'points not read yet are counted as such');
 ok(weekLineup(['r1'], pts, slots, [spot('QB', 'gone', 12)], id => id === 'gone').lineup[0].id === 'gone', 'a starter who has played and was dropped since still counts');
 ok(J(teamWeek(ids, pts, slots, null)) === J(optimalLineup(ids, pts, slots)), 'no game yet: the usual best lineup');
+// (Dec 24) the lineup set in the app against the best one
+{
+  const best = optimalLineup(ids, pts, slots), same = lineupMoves(best, [spot('QB', 'q1'), spot('RB', 'r2'), spot('RB', 'r1'), spot('WR', 'w3'), spot('FLEX', 'w1')], pts), mv = lineupMoves(best, [spot('QB', 'q2'), spot('RB', 'r1'), spot('RB', 'r3'), spot('WR', 'w1'), spot('FLEX', null)], pts);
+  ok(near(same.gain, 0) && !same.start.length && !same.sit.length && same.empty === 0, 'the same players in other spots: nothing to change', J(same));
+  ok(J(mv.start) === '["q1","r2","w3"]' && J(mv.sit) === '["q2","r3"]' && mv.empty === 1 && near(mv.gain, best.total - (18 + 15 + 10 + 14)), 'who comes in, who sits, an empty spot, and the points between them', J(mv));
+  const M2 = lineupMoves(L, spots, pts); ok(J(M2.start) === '["r1"]' && J(M2.sit) === '["r3"]' && near(M2.gain, 5), "once games are on only players still to play are named", J(M2));
+  // the latest game in the FLEX: r1 Monday, r2 Thursday, w1 Thursday, w3 Sunday
+  const posOf = id => P[id][0], dayIs = d => id => d[id] || '', d1 = dayIs({ q1: '2026-12-27', r1: '2026-12-28', r2: '2026-12-24', w1: '2026-12-24', w3: '2026-12-27' }), at = l => Object.fromEntries(l.map(x => [x.id, x.slot]));
+  const lf = lateFlex(best.lineup, slots, posOf, d1), S1 = at(best.lineup), S2 = at(lf.lineup); ok(S1.w3 === 'FLEX' && J(S1) === J(S2) && !lf.moved.length, "a Sunday receiver in the FLEX with a Thursday one at WR stays there", J(S2));
+  const l2 = lateFlex(best.lineup, slots, posOf, dayIs({ w1: '2026-12-28', w3: '2026-12-24', r1: '2026-12-29' })); ok(at(l2.lineup).w1 === 'FLEX' && at(l2.lineup).w3 === 'WR' && at(l2.lineup).r1 === 'RB' && near(l2.lineup.reduce((a, x) => a + x.pts, 0), best.total) && J(l2.moved) === '[["w3","WR","w1","FLEX"]]', 'Thursday to WR, Monday to the FLEX; a back stays, since no receiver can take his spot; same points', J(l2));
+  ok(!lateFlex(best.lineup, slots, posOf, dayIs({ w1: '2026-12-28' })).moved.length && !lateFlex(best.lineup.map(x => (x.id === 'w3' ? { ...x, held: true } : x)), slots, posOf, dayIs({ w1: '2026-12-28', w3: '2026-12-24' })).moved.length, "a day that isn't known, or a player who has kicked off: left where he is");
+  ok(lineupMoves(best, null, pts) === null && lineupMoves(best, [], pts) === null && lineupMoves(best, [spot('QB', null)], pts) === null, 'no lineup read, or nobody in it (best ball): nothing said');
+  ok(near(lineupMoves(best, [spot('QB', 'gone'), spot('RB', 'r1'), spot('RB', 'r2'), spot('WR', 'w1'), spot('FLEX', 'w3')], pts).gain, 20), 'a starter without a projection counts 0');
+}
 const state0 = { syncedAt: '2026-12-24T18:00Z', lineups: { week: 16, teams: { 1: [spot('QB', 'h', 0), spot('RB', 'i', 0)] } } }, teamOf = id => ({ h: 'HOU', i: 'IND', m: 'MIN' }[id] || ''), old = weekInProgress({ state: state0, clock: C, week: 16, teamOf, fresh: false }), now = weekInProgress({ state: state0, clock: C, week: 16, teamOf });
 ok(old.of('1').spots.every(x => x.points === null) && now.of('1').spots.every(x => x.points === 0) && old.known && old.stateOf('m') === 'pre', "a league that couldn't be read since a kickoff: no 0 passes for a score");
 ok(weekInProgress({ state: state0, clock: C, week: 17, teamOf }) === null && weekInProgress({ state: { ...state0, lineups: undefined }, clock: C, week: 16, teamOf }).known === false, 'nothing to hold before a week begins; unknown lineups are said to be unknown');
@@ -74,6 +88,37 @@ ok(playoffField([m(1, 1, 'A', 'B'), m(1, 2, 'C', 'Y')], div, 4).seeded === false
 // a real bracket (2024, a league without divisions): the commissioner gave the last spot to a team with more points and a worse record
 const swap = playoffField([m(1, 1, 'D', 'E'), m(1, 2, 'G', 'C', { t1_original: 'F' }), m(2, 3, 'A', 'D'), m(2, 4, 'B', 'C'), m(2, 5, 'E', 'G', { p: 5 }), m(3, 6, 'D', 'C', { p: 1, t1_from: { w: 3 }, t2_from: { w: 4 } }), m(3, 7, 'A', 'B', { p: 3, t1_from: { l: 3 }, t2_from: { l: 4 } })], six, 6);
 ok(J([...swap.teams].sort()) === '["A","B","C","D","E","G"]' && J([...swap.byes].sort()) === '["A","B"]' && !swap.seeded, "a commissioner's swap: the bracket's teams and byes, no seed numbers", J(swap));
+
+// ---------- a week's games and the chance to win (Dec 24) ----------
+{
+  const near = (a, b, e = 1e-6) => Math.abs(a - b) < e, c = (t1, l1, t2, l2) => winChance({ total: t1, left: l1 }, { total: t2, left: l2 });
+  ok(near(c(100, 100, 100, 100), 0.5) && near(c(110, 100, 100, 100) + c(100, 100, 110, 100), 1) && near(c(100 + Math.sqrt(WIN_V * 200), 100, 100, 100), 0.841345, 1e-5), 'win chance: even is 50%, both sides add to 100%, one spread ahead is 84%');
+  ok(c(101, 0, 100, 0) === 1 && c(100, 0, 101, 0) === 0 && c(100, 0, 100, 0) === 0.5 && c(110, 10, 100, 10) > c(110, 100, 100, 100), 'nothing left to come: won or lost; the same lead is worth more late');
+  const sl = [{ slot: 'RB', count: 2, eligible: ['RB'] }], S = { teams: [{ teamId: 'A', roster: ['a1', 'a2'], ir: [] }, { teamId: 'B', roster: ['b1', 'b2'], ir: [] }], players: {}, settings: { ...DEFAULT_SETTINGS, starterSlots: sl, playoffs: { teams: 4, startWeek: 15, byes: 0 } }, matchups: [{ week: 14, matchupId: 1, teamId: 'A', points: 0 }, { week: 14, matchupId: 1, teamId: 'B', points: 0 }, { week: 14, matchupId: null, teamId: 'C', points: 0 }] };
+  const proj = { players: Object.fromEntries([['a1', 20], ['a2', 10], ['b1', 14], ['b2', 12]].map(([i, v]) => [i, { pos: 'RB', weekly: { 14: v, 15: v } }])) }, g0 = weekGames(S, proj, 14);
+  ok(g0.length === 1 && g0[0].a.total === 30 && g0[0].b.total === 26 && near(g0[0].a.chance, c(30, 30, 26, 26)) && near(g0[0].a.chance + g0[0].b.chance, 1), "a week's games: best lineups, chances that add up, no game for a team without one", J(g0));
+  const spots = { A: [{ slot: 'RB', playerId: 'a1', points: 31 }, { slot: 'RB', playerId: 'a2', points: null }], B: [{ slot: 'RB', playerId: 'b1', points: 3 }, { slot: 'RB', playerId: 'b2', points: null }] }, now = (st, sp = spots) => ({ week: 14, started: i => i in st, stateOf: i => st[i] || 'pre', of: t => ({ week: 14, started: i => i in st, spots: sp[t] }) });
+  const g1 = weekGames(S, proj, 14, now({ a1: 'done', b1: 'live' }))[0]; ok(g1.a.total === 41 && g1.a.left === 10 && g1.b.total === 3 + 12 + LIVE_SHARE * 14 && g1.b.left === 12 + LIVE_SHARE * 14, 'games on: points so far, who is left, and half the projection of a player in a game now', J(g1));
+  const done = weekGames(S, proj, 14, now({ a1: 'done', a2: 'done', b1: 'done', b2: 'live' }, { A: spots.A.map(x => ({ ...x, points: x.points ?? 5 })), B: spots.B.map(x => ({ ...x, points: x.points ?? 5 })) }))[0]; ok(done.a.chance < 1 && done.a.chance > 0.99, "a player still in a game: not won yet", done.a.chance);
+  ok(weekGames(S, proj, 14, now({ a1: 'done' }, { A: null, B: null }))[0].a.chance === null && weekGames(S, proj, 14, now({ a1: 'done', a2: 'done' }))[0].a.chance === null, "a lineup or points that haven't been read: no chance shown");
+  const po = { ...S, matchups: S.matchups.map(m => ({ ...m, week: 15 })) }; ok(weekGames(po, proj, 15)[0].a.chance > 0.5 && weekGames({ ...po, settings: { ...po.settings, playoffs: { ...po.settings.playoffs, weeks: 4 } } }, proj, 15)[0].a.chance === null, 'a two-week playoff round: one week does not decide it, so no chance');
+}
+
+// ---------- title odds (Dec 24) ----------
+{
+  const pl = {}, teams = Array.from({ length: 8 }, (_, i) => { pl[`p${i + 1}`] = { pos: 'RB', weekly: { 15: 120 - 4 * i, 16: 120 - 4 * i, 17: 120 - 4 * i } }; return { teamId: String(i + 1), name: String(i + 1), roster: [`p${i + 1}`], ir: [], pf: 1500 - i, record: { wins: 12 - i, losses: 2 + i, ties: 0 } }; });
+  const proj = { players: pl, weeks: [15, 16, 17], inSeason: true }, g = (w, k, a, b, x = 0, y = 0) => [{ week: w, matchupId: k, teamId: a, points: x }, { week: w, matchupId: k, teamId: b, points: y }];
+  const st = (cw, n, ms, more = {}) => ({ season: 2026, currentWeek: cw, teams, players: {}, settings: { ...DEFAULT_SETTINGS, starterSlots: [{ slot: 'RB', count: 1, eligible: ['RB'] }], playoffs: { teams: n, startWeek: 15, byes: n === 6 ? 2 : 0, ...more } }, bracket: { teams: teams.slice(0, n).map(t => t.teamId), byes: n === 6 ? ['1', '2'] : [], seeded: true }, matchups: ms });
+  const sum = o => Object.values(o).reduce((a, x) => a + x, 0), one = o => o && Math.abs(sum(o) - 1) < 1e-9, r1 = [...g(15, 1, '3', '6', 90, 100), ...g(15, 2, '4', '5', 99, 80)], W = (a, b) => winChance({ total: 124 - 4 * a, left: 124 - 4 * a }, { total: 124 - 4 * b, left: 124 - 4 * b });
+  const A = titleOdds(st(15, 6, [...g(15, 1, '3', '6'), ...g(15, 2, '4', '5'), ...g(15, 3, '7', '8')]), proj), B = titleOdds(st(16, 6, [...r1, ...g(16, 1, '1', '4'), ...g(16, 2, '2', '6'), ...g(16, 3, '3', '5')]), proj), C = titleOdds(st(17, 6, [...r1, ...g(16, 1, '1', '4', 100, 90), ...g(16, 2, '2', '6', 90, 100), ...g(17, 1, '1', '6'), ...g(17, 2, '4', '2')]), proj);
+  ok(one(A) && A[1] > A[2] && A[2] > A[3] && A[3] > A[6] && A[7] === 0 && A[8] === 0, 'title odds: add up to 100%, byes and better lineups lead, a team outside the playoffs has none', J(A));
+  ok(one(B) && B[3] === 0 && B[5] === 0 && Math.abs(B[1] - W(1, 4) * (W(2, 6) * W(1, 2) + (1 - W(2, 6)) * W(1, 6))) < 1e-9, 'semifinals: his game, then whoever comes out of the other one; losers are out', J(B));
+  ok(one(C) && Math.abs(C[1] - W(1, 6)) < 1e-9 && C[2] === 0 && C[4] === 0, 'the final: the chance to win that game', J(C));
+  const over = titleOdds(st(18, 6, [...r1, ...g(16, 1, '1', '4', 100, 90), ...g(16, 2, '2', '6', 90, 100), ...g(17, 1, '1', '6', 80, 120)]), proj); ok(over && over[6] === 1 && sum(over) === 1, 'over: the winner has it', J(over));
+  const re = titleOdds(st(16, 6, [...r1, ...g(16, 1, '1', '6'), ...g(16, 2, '2', '4')]), proj); ok(one(re) && Math.abs(re[1] - W(1, 6) * (W(2, 4) * W(1, 2) + (1 - W(2, 4)) * W(1, 4))) < 1e-9, 'a league that re-seeded: the games it really has', J(re));
+  ok(one(titleOdds(st(15, 8, [...g(15, 1, '1', '8'), ...g(15, 2, '2', '7'), ...g(15, 3, '3', '6'), ...g(15, 4, '4', '5')]), proj)) && one(titleOdds(st(15, 4, [...g(15, 1, '1', '4'), ...g(15, 2, '2', '3')]), proj)), '8 and 4 team brackets');
+  ok([st(16, 6, [...g(15, 1, '3', '6', 90, 90), ...g(15, 2, '4', '5', 99, 80)]), st(15, 6, []), { ...st(15, 6, g(15, 1, '3', '6')), bracket: null }, st(15, 6, [...g(15, 1, '3', '6'), ...g(15, 2, '4', '5')], { weeks: 6 }), st(15, 6, g(15, 1, '3', '6'))].every(x => titleOdds(x, proj) === null), 'a tie, no games read, no bracket, two-week rounds or a missing game: no odds rather than wrong ones');
+}
 
 // ---------- odds ----------
 const team = (id, w, l, pf) => ({ teamId: id, name: id, record: { wins: w, losses: l, ties: 0 }, pf, pa: 0, roster: [], ir: [], division: null });

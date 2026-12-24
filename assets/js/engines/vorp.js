@@ -10,7 +10,7 @@
 // 3. VORP = projected points - baseline. Only players who win a start can be above zero, so the count of positive
 //    VORP is at most numTeams x starters, inside the draftable pool numTeams x (starters + bench).
 
-import { nestedSlots, exactStarts } from './lineup.js?v=c75f527b';
+import { nestedSlots, exactStarts } from './lineup.js?v=2f55d2d9';
 
 import { extraPoints, EXTRA_KEYS, LINE_KEYS } from './extras.js?v=8f69f8f7';
 

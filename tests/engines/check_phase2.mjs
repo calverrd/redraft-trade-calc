@@ -7,7 +7,7 @@ import { optimalLineup, weekLineup, exactStarts, nestedSlots, rosLineupPoints } 
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, buildKeeperCtx, solve } from '../../assets/js/engines/keeper.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
 import { valueAdjustment, ADJ, marketFormat, buildValueTable, pointsWeight, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
-import { teamScoring, SPREAD_STAND_IN, MEAN_PULL_GAMES, standings, allPlay, playoffOdds, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
+import { teamScoring, SPREAD_STAND_IN, MEAN_PULL_GAMES, standings, allPlay, playoffOdds, projectedStrength, STRENGTH, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
 import * as F from '../state/fixtures.mjs';
@@ -330,6 +330,15 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const o2 = playoffOdds(state, { sims: 2000 });
   ok(JSON.stringify(o.odds) === JSON.stringify(o2.odds), 'the same odds on every run (seeded)');
   ok(o.status === 'simulated', 'mid-season odds are simulated');
+  {
+    // (Dec 24) the odds know who can play from here on: each team's projected lineup
+    const T0 = standings(state)[6].team.teamId, flat = Object.fromEntries(state.teams.map(t => [t.teamId, 100])), up = { ...flat, [T0]: 140 }, down = { ...flat, [T0]: 60 }, P = s => playoffOdds({ ...state, currentWeek: 10, matchups: state.matchups.map(m => m) }, { sims: 2000, strength: s }).odds;
+    const a = P(flat), u = P(up), d = P(down); ok(u[T0].playoff + u[T0].bye > d[T0].playoff + d[T0].bye && u[T0].avgSeed < a[T0].avgSeed && a[T0].avgSeed < d[T0].avgSeed, 'a stronger lineup from here on means better odds, a weaker one worse', `${u[T0].avgSeed} ${a[T0].avgSeed} ${d[T0].avgSeed}`);
+    ok(near(Object.values(u).reduce((x, y) => x + y.playoff, 0), 6, 1e-9) && JSON.stringify(P(up)) === JSON.stringify(u), 'they still add up to 6 spots, and are the same on every run');
+    ok(JSON.stringify(playoffOdds(state, { sims: 500, strength: { ...flat, [T0]: NaN } }).odds) === JSON.stringify(playoffOdds(state, { sims: 500 }).odds) && JSON.stringify(playoffOdds(state, { sims: 500, strength: null }).odds) === JSON.stringify(playoffOdds(state, { sims: 500 }).odds), 'without a projection for every team: past scores alone, as before');
+    ok(STRENGTH.past > 0 && STRENGTH.now > 0 && projectedStrength(state, null) === null && projectedStrength(state, { inSeason: true, weeks: [16, 17], players: {} }) === null && projectedStrength(state, { inSeason: true, weeks: [14, 15], players: {} }) === null, 'no regular-season weeks left, no projections or an empty team: no strength');
+    const some = projectedStrength(state, { inSeason: true, weeks: [13, 14, 15], players: Object.fromEntries(state.teams.flatMap(t => t.roster).map(id => [id, { pos: state.players[id]?.pos || 'RB', weekly: { 13: 10, 14: 20, 15: 1000 } }])) }); ok(some && Object.values(some).every(x => x > 0 && x < 500), 'only the regular-season weeks count', JSON.stringify(some));
+  }
   const pre = playoffOdds({ ...state, currentWeek: 0, matchups: [], teams: state.teams.map(t => ({ ...t, record: { wins: 0, losses: 0, ties: 0 }, pf: 0 })) });
   ok(pre.status === 'preseason' && !pre.final && Object.values(pre.odds).every(x => x.playoff === null), 'before Week 1: no odds, not called final');
   const gone = playoffOdds({ ...state, matchups: state.matchups.filter(m => m.week < state.currentWeek) });

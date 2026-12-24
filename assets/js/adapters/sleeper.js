@@ -2,7 +2,7 @@
 // Field meanings below are from Sleeper's API docs (docs.sleeper.com) unless a comment says otherwise.
 
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
-import { playoffRounds } from '../engines/vorp.js?v=a53b0d4f';
+import { playoffRounds } from '../engines/vorp.js?v=fc28972f';
 
 const API = 'https://api.sleeper.app/v1';
 

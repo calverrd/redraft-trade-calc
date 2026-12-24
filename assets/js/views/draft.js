@@ -5,17 +5,17 @@
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings } from './dom.js?v=3fb192dc';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=4e0f554a';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=5237946d';
 import { save, load } from '../state/leagueState.js?v=23d65e3d';
-import { marketFormat } from '../engines/trade.js?v=f0004a20';
+import { marketFormat } from '../engines/trade.js?v=ced6a5cc';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=aff17af0';
-import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=a895db3e';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=253ae81a';
-import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=d5c5f765';
-import { pollEspnDraft } from '../adapters/espn.js?v=87f4cfb9';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=23e8b895';
+import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=535edd1b';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=3b7b0d23';
+import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=91bbf900';
+import { pollEspnDraft } from '../adapters/espn.js?v=cf95d18d';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=7e947192';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=c097caa3';
+import { LIST_BADGE } from './preseason.js?v=c4607b56';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
