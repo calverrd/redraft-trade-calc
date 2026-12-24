@@ -3,9 +3,9 @@
 // slots, playoff start, teams, and every valued or rostered player with the Trade Chart's blended value and owner), sizes
 // the frame from its height messages, and opens the Trade Chart searched for a tapped player (as the Weekly tab does).
 import { h, warnings } from './dom.js?v=3fb192dc';
-import { playoffRounds } from '../engines/vorp.js?v=623694f6';
+import { playoffRounds } from '../engines/vorp.js?v=d2cebff9';
 import { uncounted } from '../engines/kdst.js?v=8740fb5e';
-import { getModel, myTeam } from '../model.js?v=36c61cbe';
+import { getModel, myTeam } from '../model.js?v=27844ff0';
 
 // Sleeper's roster_positions names, which the copied page reads (Gemini, Dec 19: one entry per starter, as Sleeper lists them)
 const SLOT = { DST: 'DEF', SF: 'SUPER_FLEX', RB_WR_FLEX: 'WRRB_FLEX', WR_TE_FLEX: 'REC_FLEX' };
@@ -37,7 +37,7 @@ export function keepForFullPage(key, msg, at) { try { if (msg) localStorage.setI
 
 let listener = null;
 export function render(el) {
-  const frame = h('iframe', { id: 'stats-frame', src: './stats.html?v=95ac268b', title: 'Stats', style: 'width:100%;min-height:900px;border:0' });
+  const frame = h('iframe', { id: 'stats-frame', src: './stats.html?v=dae735c6', title: 'Stats', style: 'width:100%;min-height:900px;border:0' });
   if (listener) window.removeEventListener('message', listener);
   listener = async e => {
     if (e.origin !== location.origin || !e.data || e.source !== frame.contentWindow) return;
@@ -58,6 +58,6 @@ export function render(el) {
   window.addEventListener('message', listener);
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Stats'),
     h('p', { class: 'text-sm text-slate-600 dark:text-slate-300 mb-3' }, "This season's stats in your league's scoring, the Usage Chart, Schedule Edge and weekly projections. From the dynasty calculator. ",
-      h('a', { href: './stats.html?v=95ac268b', class: 'underline', target: '_blank', rel: 'noopener' }, 'Open full page')),
+      h('a', { href: './stats.html?v=dae735c6', class: 'underline', target: '_blank', rel: 'noopener' }, 'Open full page')),
     frame);
 }

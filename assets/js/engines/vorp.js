@@ -309,8 +309,9 @@ export const weekSource = proj => proj.sleeperWeek && proj.weekModel ? `Week ${p
   : proj.sleeperWeek ? `Week ${proj.nextWeek} is Sleeper's projection in this league's scoring; our matchup model is added once the week before is over.`
   : proj.weekModel ? `Week ${proj.nextWeek} comes from our matchup model (usage, betting line, opponent, teammates out).`
   : `Week ${proj.nextWeek} is each player's rest-of-season rate times his chance of playing.`;
-/** (Dec 23, audit) What to know about the coming week in a league that pays for first downs (see EXTRA); '' in any other. */
-export const firstDownNote = proj => (proj.sleeperWeek && (proj.extras || []).some(k => /_fd$/.test(k)) ? ` First downs in week ${proj.nextWeek} are Sleeper's, one for every ten projected yards. Really it's about half that, so everyone's points for that week read high.` : '');
+/** (Dec 23, audit) What to know about the coming week in a league that pays for first downs (see EXTRA), whether or not the later weeks have them; '' in any
+ *  other. */
+export const firstDownNote = proj => (proj.sleeperWeek && [...(proj.extras || []), ...(proj.unprojected || [])].some(k => /_fd$/.test(k)) ? ` First downs in week ${proj.nextWeek} are Sleeper's, one for every ten projected yards. Really it's about half that, so everyone's points for that week read high.` : '');
 
 /**
  * Replacement baselines. `players` is a list of {id, pos, pts}. Each slot's starts (numTeams x count) go, one at a

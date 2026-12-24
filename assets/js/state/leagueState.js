@@ -102,8 +102,13 @@ export function assertNoCredentials(obj, path = '') {
   }
 }
 
+// What the Stats and Weekly tabs keep of the league for their full pages (views/stats.js keepForFullPage). It goes with the league, and when another one is
+// synced in its place (Dec 23, Gemini: "Forget this league" left it, and a bookmarked page went on showing it).
+const dropPageCopies = storage => { for (const k of ['rtc_stats_page', 'rtc_report_page']) storage.removeItem(k); };
+
 export function save(state, storage = globalThis.localStorage) {
   assertNoCredentials(state);
+  if (load(storage)?.state.leagueId !== state.leagueId) dropPageCopies(storage);
   storage.setItem(STORAGE_KEY, JSON.stringify(state));
 }
 
@@ -117,4 +122,4 @@ export function load(storage = globalThis.localStorage, now = Date.now()) {
   return { state: s, stale: !(age >= 0 && age < STALE_AFTER_MS) };
 }
 
-export function clear(storage = globalThis.localStorage) { storage.removeItem(STORAGE_KEY); }
+export function clear(storage = globalThis.localStorage) { storage.removeItem(STORAGE_KEY); dropPageCopies(storage); }

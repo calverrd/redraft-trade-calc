@@ -2,12 +2,12 @@
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
 import { h, ACC, warnings, searchKey } from './dom.js?v=3fb192dc';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=36c61cbe';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=27844ff0';
 import { countedWeeks } from '../engines/lineup.js?v=c75f527b';
-import { cleanRules, buildKeeperCtx, solve, planSeason } from '../engines/keeper.js?v=c400e575';
-import { deadlinePassed } from '../engines/leagueMath.js?v=2fa42d27';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=05a5df9d';
-import { marketFormat, evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=8ee427e4';
+import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft } from '../engines/keeper.js?v=aff17af0';
+import { deadlinePassed } from '../engines/leagueMath.js?v=f2e78d1c';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=2dd74c6d';
+import { marketFormat, evaluateTrade, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=5270697a';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"
@@ -28,21 +28,23 @@ export async function render(el) {
   const rules = cleanRules(state ? savedKeeperRules(state.leagueId) : {});
   const S = {
     mode: state?.mode === 'keeper' ? 'keeper' : 'redraft', surplus: true,
-    strength: ADJ.defaultStrength, discount: FUTURE_DISCOUNT.default, rule: { ...KEEPER_RULE_DEFAULT, dollarIncrease: rules.dollarIncrease },
+    strength: ADJ.defaultStrength, discount: futureDiscount(state), rule: { ...KEEPER_RULE_DEFAULT, dollarIncrease: rules.dollarIncrease },
     sides: [{ teamId: mine, items: [], msg: '' }, { teamId: teams.find(t => t.teamId !== mine)?.teamId || null, items: [], msg: '' }]
   };
   const vals = nextYearValues(table), vpd = valuePerDollar({ vals, settings, state });
   const picks = state ? nextYearPicks(state, state.draft?.rounds || 15) : [];
-  // a synced snake league: next year's picks and what a keeper costs are priced as on the Keepers tab, with its rules and locks (Dec 23, audit)
+  // a synced league: next year's picks or dollars and what a keeper costs are priced as on the Keepers tab, with its rules and locks (Dec 23, audit; auctions
+  // too since Gemini's pass)
   let planned;
   const plan = () => {
     if (planned === undefined) {
-      const k = state && !auction ? buildKeeperCtx({ state, values: m.values, format: marketFormat(settings), names: id => m.index.player(id), rules, locks: savedKeeperLocks(state.leagueId) }) : null;
+      const k = state ? buildKeeperCtx({ state, values: m.values, format: marketFormat(settings), names: id => m.index.player(id), rules, locks: savedKeeperLocks(state.leagueId) }) : null;
       planned = k ? { ctx: k, curve: solve(k).curve } : null;
     }
     return planned;
   };
-  const nextSeason = state ? planSeason(state) : null;
+  // renewed: the league has been renewed and hasn't drafted, so its picks (or dollars) are for this season's draft and aren't discounted (Dec 23, Gemini)
+  const nextSeason = state ? planSeason(state) : null, renewed = planningOwnDraft(state);
   const ctx = () => ({ table, settings, state, discount: S.discount, keeper: S.mode === 'keeper' && S.surplus, vals, vpd, rule: S.rule, rules, strength: S.strength, plan: S.mode === 'keeper' ? plan() : null });
 
   // player search: "Name (POS, TEAM)" -> id
@@ -65,7 +67,7 @@ export async function render(el) {
 
   function itemLabel(it) {
     if (it.kind === 'pick') return `${nextSeason ?? 'Next year'} ${ord(it.round)}${state ? ` (${teamName(state, it.originalTeamId)})` : ''}`;
-    if (it.kind === 'dollars') return `$${it.amount} of next year's auction budget`;
+    if (it.kind === 'dollars') return `$${it.amount} of ${renewed ? `the ${nextSeason}` : "next year's"} auction budget`;
     const r = table.byId.get(it.id);
     return r ? label(r) : it.id;
   }
@@ -106,7 +108,7 @@ export async function render(el) {
     if (S.mode === 'keeper') {
       if (auction) {
         const amt = h('input', { type: 'number', min: 1, max: 100, value: 10, class: 'border rounded px-2 py-1 w-20 text-sm bg-white dark:bg-slate-900', 'aria-label': 'Auction dollars' });
-        card.append(h('div', { class: 'mt-2 flex items-center gap-2 text-sm' }, "Next year's $", amt,
+        card.append(h('div', { class: 'mt-2 flex items-center gap-2 text-sm' }, renewed ? `${nextSeason} draft: $` : "Next year's $", amt,
           h('button', { type: 'button', class: 'underline', onclick: () => { const a = Math.max(1, Math.min(100, Math.round(Number(amt.value) || 0))); add({ kind: 'dollars', amount: a }); } }, 'Add')));
       } else {
         const owned = fromTeam ? picks.filter(p => p.ownerTeamId === fromTeam.teamId) : Array.from({ length: 15 }, (_, k) => ({ round: k + 1, originalTeamId: null }));
@@ -123,7 +125,7 @@ export async function render(el) {
       let badge = null;
       if (it.kind === 'player' && S.mode === 'keeper' && S.surplus) {
         const ks = keeperSurplus({ id: it.id, table, state, settings, vals, vpd, rule: S.rule, rules, discount: S.discount, plan: c.plan });
-        badge = h('span', { class: `ml-1 text-xs rounded px-1 ${ks.value > 0 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`, title: 'Keeper surplus: next year\'s market value minus his keeper cost, discounted' },
+        badge = h('span', { class: `ml-1 text-xs rounded px-1 ${ks.value > 0 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900 dark:text-emerald-200' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'}`, title: `Keeper surplus: ${renewed ? 'his' : "next year's"} market value minus his keeper cost${renewed ? '' : ', discounted'}` },
           keeperBadge(ks, aOrd));
       }
       // whose he is, when it isn't the team this side is getting things from
@@ -181,7 +183,7 @@ export async function render(el) {
     const kids = [h('summary', { class: 'cursor-pointer font-semibold' }, 'Settings'),
       slider('Value adjustment (0 = off)', 0, 1, 0.05, S.strength, v => { S.strength = v; }, v => `×${v.toFixed(2)}`)];
     if (S.mode === 'keeper') {
-      kids.push(slider('Future discount', FUTURE_DISCOUNT.min, FUTURE_DISCOUNT.max, 0.01, S.discount, v => { S.discount = v; }, v => `${Math.round(v * 100)}%`));
+      if (!renewed) kids.push(slider('Future discount', FUTURE_DISCOUNT.min, FUTURE_DISCOUNT.max, 0.01, S.discount, v => { S.discount = v; }, v => `${Math.round(v * 100)}%`));
       const surplus = h('input', { type: 'checkbox', checked: S.surplus });
       surplus.addEventListener('change', () => { S.surplus = surplus.checked; draw(); });
       kids.push(h('label', { class: 'flex items-center gap-2' }, surplus, 'Add keeper surplus to player values'));
@@ -194,7 +196,7 @@ export async function render(el) {
     }
     kids.push(h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' },
       `The value adjustment credits the side getting the best single player, so two good players don't automatically beat one great one. ×${ADJ.defaultStrength} is the default for FantasyCalc-based values (from the dynasty calculator's backtest).`
-      + (S.mode === 'keeper' ? ` Next year's ${auction ? 'dollars are priced from the draft pool\'s market value per budget dollar' : state ? 'picks are priced as on the Keepers tab: by the players left after the keepers it expects, on average over the round' : 'picks are priced mid-round by overall rank'}, minus the future discount.` : '')));
+      + (S.mode === 'keeper' ? ` ${renewed ? `The ${nextSeason} draft's` : "Next year's"} ${auction ? 'dollars are priced from the draft pool\'s market value per budget dollar' : state ? 'picks are priced as on the Keepers tab: by the players left after the keepers it expects, on average over the round' : 'picks are priced mid-round by overall rank'}${renewed ? ". No future discount: it's this season's draft" : ', minus the future discount'}.` : '')));
     opts.replaceChildren(...kids);
   }
 

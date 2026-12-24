@@ -1,6 +1,6 @@
 # Change report: one fix list from the two audits of Dec 23, 2026
 
-Status: built locally Dec 23, 2026 (branch `audit-fixes-dec23`, nine commits on main `1828342`); **not pushed** (waiting for the Gemini pass and the owner's OK).
+Status: built locally Dec 23, 2026 (branch `audit-fixes-dec23`, ten commits on main `1828342`). Gemini's pass the same evening: confirmed with fixes, and it would ship fixes 2, 4 and 8 now. What held up is fixed in commit 10 (see "Gemini's pass"). **Not pushed** (waiting for Gemini to confirm commit 10 and for the owner's OK).
 
 **Owner's ask (Dec 23):** "Merge these two audits into one fix list. Re-check each finding before fixing it." Fix L1, L4, S1, T1/B11, B1, N12, then D1 and K1, in that order. "Then the rest of the bugs, highest impact first. Show before and after for any number that changes. Hold model upgrades and auction prices until after Week 18."
 
@@ -121,6 +121,7 @@ After 1 to 3 games the forecast misses by 3.2 (RB), 2.7 (WR) and 1.9 (TE) points
 | 7 (fix 7) | `adapters/sleeper.js` (`pollSleeperDraft`, `sleeperDraftNow`, no order until one is set), `adapters/espn.js`, `engines/draft.js`, `engines/keeper.js` (`planningOwnDraft`, `planSeason`), `views/draft.js`, `views/keepers.js`, `views/calc.js` |
 | 8 (fix 8) | `engines/waivers.js`, `engines/mispricing.js` (the floor, `MOSTLY_OUT`), `views/waivers.js` |
 | 9 (the rest) | `engines/lineup.js` (`nestedSlots`, `exactStarts`), `leagueMath.js`, `kdst.js`, `mispricing.js` (flags), `adapters/espn.js` and `scoringMap.js`, `schema.json` (optional `tradeDeadline` and `warnings`), `sync.js`, the views, `stats.html` (Stats' own fallback of fix 3 too), `report.html`, `build_stats.py` (`stop4`), the page tests, `CLAUDE.md` and the reports |
+| 10 (Gemini's pass) | `engines/keeper.js` (`pickCurve`), `engines/trade.js` (`futureDiscount`, auction prices), `views/calc.js`, `engines/vorp.js` (`firstDownNote`), `stats.html`, `state/leagueState.js` (`save`, `clear`), the tests and the reports |
 
 **Wording only** (F-N4, F-B9, F-B12): `accuracy.md` said the rest-of-season blend beats the experts' ranks it's built on. Checked again, it's level with them at QB, RB and WR and better only at TE. The page now says so, says that the model was never graded after Week 14, and lists the numbers it quotes that have no script in the repo.
 
@@ -129,7 +130,7 @@ After 1 to 3 games the forecast misses by 3.2 (RB), 2.7 (WR) and 1.9 (TE) points
 | Number | Where | Why |
 | --- | --- | --- |
 | 4 seconds | `model.js` `LINES_WAIT` | An answer takes well under a second; past 4 the tab goes ahead with the file. A failed request isn't repeated for a minute (`SCHED_TTL`, as for the schedule) |
-| 200 players | `vorp.js` `LINES_MIN` | The same floor as `build_sleeper_week.py`: a normal week has 400 or more |
+| 200 players | `vorp.js` `LINES_MIN`, and the same in `stats.html` | The same floor as `build_sleeper_week.py`: a normal week has 400 or more |
 | Wednesday to Tuesday | `snapshot_values.py` | A week's first good build from Wednesday on: after Monday night's game, before the next Thursday's. A failed Wednesday is made up on Thursday |
 | 150 and 200 players a list | `snapshot_values.py` `MIN_ROWS` | The floors `build_redraft_data.py` has for the same lists |
 | Half of the games left | `mispricing.js` `MOSTLY_OUT` | Judgement, a display cut: said on a Sell High card, and off the stash list |
@@ -139,13 +140,29 @@ After 1 to 3 games the forecast misses by 3.2 (RB), 2.7 (WR) and 1.9 (TE) points
 
 ## Checks
 
-- **Every suite passes on the branch.** Phase 1 175, Phase 2 180, Phase 3 63, Phase 4 74, Keepers 61, moments engine 104, Pre-Season engine 123; shell 244, Stats 30, Draft 63, Pre-Season page 212, the new audit page 63; models 39, stamps 8, styles 6, syntax; all the Python suites (Weekly Report 31, Pre-Season 92, the weekly copy 6).
-- **Season moments, both halves, after the last change:** 15,518 passed, 0 failed (69 moments, 50 kinds of missing data).
-- **100 of the new checks fail on today's code:** Phase 1 21, Phase 2 20, Phase 3 8, Phase 4 2, Keepers 6, models 2, builders 9, audit page 32. So do 31 of 650 season-moment checks in the five moments run on it.
-- **Deliberate breaks:** 46 lines of the fixes put back the old way, one at a time, in a scratch copy. A check noticed every one.
-- **After each commit,** the engine and page suites pass, so the branch can stop at any of them. Fixes 2, 4 and 8 were also taken out one at a time, and all three: the rest passes every suite. The season moments were run on the finished branch only.
+- **Every suite passes on the branch.** Phase 1 178, Phase 2 181, Phase 3 63, Phase 4 74, Keepers 67, moments engine 104, Pre-Season engine 123; shell 244, Stats 30, Draft 63, Pre-Season page 212, the new audit page 71; models 39, stamps 8, styles 6, syntax; all the Python suites (Weekly Report 31, Pre-Season 92, the weekly copy 6).
+- **Season moments, both halves, after the last change:** 15,653 passed, 0 failed (69 moments, 51 kinds of missing data).
+- **100 of the checks written with fixes 1 to 18 fail on today's code:** Phase 1 21, Phase 2 20, Phase 3 8, Phase 4 2, Keepers 6, models 2, builders 9, audit page 32. So do 31 of 650 season-moment checks in the five moments run on it. **15 of those added after Gemini's pass fail on the version it read:** Phase 1 2, Phase 2 1, Keepers 5, audit page 5, season moments 2.
+- **Deliberate breaks:** 57 lines of the fixes (11 of them commit 10's) put back the old way, one at a time, in a scratch copy. A check noticed every one.
+- **After each commit,** the engine and page suites pass, so the branch can stop at any of the first nine. Fixes 2, 4 and 8 were also taken out one at a time, and all three: the rest passes every suite. The season moments were run on the finished branch only.
 - **Two real leagues** (the owner's keeper and redraft leagues, read from Sleeper), every tab before and after: what moved is what's listed above. Keepers, Draft, Pre-Season and Weekly are the same to the letter in the keeper league.
 - **Phone width (390 px):** Waivers, Buy & Sell, Trade Calc and Cheat Sheet looked at. No sideways scroll, no page errors.
+
+## Gemini's pass, Dec 23
+
+Each of its five findings, checked against the code before anything was changed:
+
+| | Finding | Checked | Now |
+| --- | --- | --- | --- |
+| **1** (medium) | A keeper round with no open pick is priced at 0, in the Trade Calc and for what a keeper costs | **Not in the case it gives.** A round's price is what the best player left is worth there, whoever holds its picks. With every 9th in the owner's league taken by a keeper it's 1,991, between 2,166 for an 8th and 1,865 for a 10th. That does happen: 18 of 98 real keeper drafts had such a round. **It was 0 for a round the draft doesn't have:** a waiver add costs a 9th, also in a draft of 8 rounds (2 of 149 real snake keeper drafts have fewer than 9) | The price of the last round, on both tabs: that's the pick he'd take. Not the flat shift again, as suggested: that would be two prices for one pick |
+| **2** | A renewed league's own draft was still discounted by 20% as if it were a year away, and an auction league's dollars were priced on the season after | Yes. It came with fix 7, which made those picks this season's | No discount before a renewed league's own draft, and none to set. Auction leagues take the Keepers tab's prices too; in season that's the same number as before |
+| **3** | The sentence about this week's first downs goes away when `usage.json` doesn't load | Yes | It stays: it's about Sleeper's number, not about the file |
+| **4** | Stats takes a short answer from Sleeper that the other tabs turn down | Yes. In the test league, with 15 players in the answer, one quarterback was 22.1 on the Cheat Sheet and 20.8 on Stats | Under 200 players counts as no answer there too |
+| **5** | "Forget this league" leaves the league on the full pages | Yes, and so did syncing another one in its place | Both clear it |
+
+What it couldn't check: `scoreLine` reads all four catch bonuses; Stats reads the RB, WR and TE ones and names a QB's as not counted. `max_keepers` is read in one place, for how many a team keeps; nothing takes the league's type from it.
+
+These five change no number in the owner's two leagues today: every tab says the same as before them.
 
 ## Left as it is
 
@@ -153,6 +170,7 @@ After 1 to 3 games the forecast misses by 3.2 (RB), 2.7 (WR) and 1.9 (TE) points
 - **This week's first downs are Sleeper's own, and those aren't a projection.** Found while checking fix 2; neither audit had it. Sleeper sends a tenth of the projected yards for every player, every season since 2018 (`rush_fd` = `rush_yd` / 10, the same for receiving and passing). Really it's about half: a back's rushes 2.6 a game against 5.0, 2021-2026; its other stats are all close. At a point a first down that is 3.3 points too many for a back, 2.7 for a receiver and 1.9 for a tight end. In the owner's redraft league this week's best lineups average 221 points; its teams have scored 181 a week this season, and with real rates it would be 193. Nobody's lineup changes, and it doesn't cost start / sit accuracy (56.05% of close pairs right as it is, 56.02% with real rates, 202,431 pairs). The number is the Stats page's on both sites, so it's a model change for both, held with the others. Until then the League and Cheat Sheet pages say it in a sentence, in leagues that pay for first downs (`firstDownNote`).
 - **Dark mode** never turns on: the styles are there, nothing sets the class. Whether it should follow the phone or be a switch is the owner's pick, and every tab needs a look first.
 - **ESPN:** a pick traded there shows its old owner until it's made, and the trade deadline isn't read. Neither can be checked from here.
+- **Found while checking Gemini's second finding: the Trade Calc between a league's renewal and its draft.** It counts a player's whole season on top of what keeping him saves, though he's only his team's if he's kept. Jahmyr Gibbs, who can't be kept in the owner's league, would show 10,374 then and is worth nothing to anybody. The live site does the same. Nobody can see it before the league is renewed for 2027, and it needs a rule for leagues that draft somewhere else, so it's on the January list.
 - **A league saved in the browser before this goes up** keeps its old type until it's read again: with Sync, or by itself once the last read is 6 hours old.
 - **Up to 10 minutes between two tabs.** A tab keeps Sleeper's projections for 10 minutes and the Stats page keeps them until it's opened again, so after Sleeper changes a number two tabs can differ for that long.
 - **Half a step on ESPN's "every N yards".** ESPN pays whole steps only, so a projection reads up to half a step high for each kind of yardage, much the same for everybody who gets that yardage.

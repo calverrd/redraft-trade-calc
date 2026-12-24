@@ -1,7 +1,7 @@
 // What the Dec 23 audits found on the pages, each in a browser on made-up data: node tests/site/check_audit_page.mjs [site folder]
 // (the folder is this repo unless one is given, so the same checks can be run on an older copy to see them fail). Every check opens its own page and
 // stands alone: one that breaks doesn't stop the rest. Outside requests are stubbed. Report: docs/reports/audit-fixes-dec23.md
-import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import * as F from '../state/fixtures.mjs';
 import { rosJson, valuesJson, usageJson, kdstJson } from '../engines/fixtures2.mjs';
@@ -42,6 +42,7 @@ async function open({ files = {}, sleeper = F.sleeperBodies(), lines = null, syn
 async function check(name, opts, fn) {
   let s; try { s = await open(opts); await fn(s); ok(!s.errors.length, `${name}: no page errors`, s.errors.join(' | ')); } catch (e) { ok(false, `${name}: finished`, e.message.split('\n')[0]); } finally { await s?.end().catch(() => {}); }
 }
+const at = f => import(pathToFileURL(path.join(ROOT, 'assets/js/engines', f)));   // the engines of the copy under test
 const bodies = (settings = {}, league = {}, o) => { const b = F.sleeperBodies(o), k = `/league/${L}`; b[k] = { ...b[k], ...league, settings: { ...b[k].settings, ...settings } }; return b; };
 
 // ---------- what kind of league it is ----------
@@ -124,6 +125,23 @@ await check('one price for a pick', {}, async s => {   // the Trade Calc and the
   await s.go('calc', 'section[aria-label="Side A"] select[aria-label="Next year\'s picks"]'); const A = 'section[aria-label="Side A"]', sel = s.page.locator(`${A} select[aria-label="Next year's picks"]`); await sel.selectOption(await sel.locator('option').nth(1).getAttribute('value'));
   ok(/as on the Keepers tab/.test(await s.text()), 'the Trade Calc prices next year\'s picks as the Keepers tab does');
 });
+{ // (Dec 23, Gemini) a league renewed for 2027 and not drafted yet: its 1st is this season's, at the Keepers tab's full price
+  const b = bodies({}, { season: '2027', status: 'pre_draft' }), d = Object.keys(b).find(k => /^\/draft\/[^/]+$/.test(k)); b['/state/nfl'] = { season: '2027', season_type: 'off', week: 0 };
+  b[d] = { ...b[d], season: '2027', status: 'pre_draft', draft_order: Object.fromEntries(b[`/league/${L}/users`].map((u, i) => [u.user_id, i + 1])) }; b[`/league/${L}/drafts`] = [{ ...b[`/league/${L}/drafts`][0], status: 'pre_draft' }]; b[`${d}/picks`] = [];
+  await check('Trade Calc, renewed league', { sleeper: b }, async s => {
+    await s.go('calc', 'section[aria-label="Side A"] select[aria-label="Next year\'s picks"]'); const A = 'section[aria-label="Side A"]', sel = s.page.locator(`${A} select[aria-label="Next year's picks"]`); await sel.selectOption(await sel.locator('option').nth(1).getAttribute('value'));
+    const [KE, T] = await Promise.all([at('keeper.js'), at('trade.js')]), st = await s.page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state'))), ctx = KE.buildKeeperCtx({ state: st, values: valuesJson(), format: T.marketFormat(st.settings), names: id => { const p = named().p[id]; return p && { name: p[0], pos: p[1], nflTeam: p[2] }; } }), want = Math.round(KE.solve(ctx).curve.roundAvg[1]);
+    const row = await s.page.locator(`${A} ul li`).first().textContent(), got = Number((row.match(/([\d,]+)×?$/) || [])[1]?.replace(/,/g, ''));
+    ok(/^2027 1st/.test(row) && got === want, 'a renewed league\'s 1st: the Keepers tab\'s price for this season\'s draft, nothing off', `${row} vs ${want}`);
+    await s.page.locator('summary:text-is("Settings")').click(); ok(await s.page.locator('input[aria-label="Future discount"]').count() === 0 && /No future discount/.test(await s.text()), 'and no future discount to set');
+  });
+  const a = { ...b, [d]: { ...b[d], type: 'auction', settings: { ...b[d].settings, budget: 200 } }, [`/league/${L}/drafts`]: [{ ...b[`/league/${L}/drafts`][0], type: 'auction' }] };
+  await check('Trade Calc, renewed auction league', { sleeper: a }, async s => {
+    await s.go('calc', 'section[aria-label="Side A"] input[aria-label="Auction dollars"]'); const A = 'section[aria-label="Side A"]'; await s.page.locator(`${A} button:text-is("Add")`).click();
+    const [KE, T] = await Promise.all([at('keeper.js'), at('trade.js')]), st = await s.page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state'))), ctx = KE.buildKeeperCtx({ state: st, values: valuesJson(), format: T.marketFormat(st.settings), names: id => { const p = named().p[id]; return p && { name: p[0], pos: p[1], nflTeam: p[2] }; } }), want = Math.round(10 * ctx.vpd);
+    const row = await s.page.locator(`${A} ul li`).first().textContent(), got = Number((row.match(/([\d,]+)×?$/) || [])[1]?.replace(/,/g, '')); ok(/^\$10 of the 2027 auction budget/.test(row) && got === want && want > 0, 'a renewed auction league\'s dollars: this season\'s values, as on the Keepers tab, nothing off', `${row} vs ${want}`);
+  });
+}
 
 // ---------- small things ----------
 await check('a starter at 0, on a phone', { width: 390, files: { '/data/depth.json': { updatedAt: '2026-12-24T12:00:00Z', inj: Object.fromEntries(Object.entries(F.playersJson().p).filter(([, x]) => x[1] === 'TE').map(([k]) => [k, ['IR', 'Knee', '']])), out: {} } } }, async s => {
@@ -143,6 +161,12 @@ for (const [name, tab, file, wait, has] of [['Stats', 'stats', 'stats.html', '#s
   await s.page.goto(`${BASE}#${tab}`); await s.page.waitForSelector('iframe'); await s.page.waitForFunction(() => !!(localStorage.getItem('rtc_stats_page') || localStorage.getItem('rtc_report_page')), null, { timeout: 8000 });
   const full = await s.page.context().newPage(); await full.goto(`${BASE}${file}`); await full.waitForTimeout(700); const got = await full.evaluate(f => ({ ...(f === 'stats.html' ? { id: activeLeague.id, n: owners.length } : { n: Object.keys((typeof LEAGUE !== 'undefined' && LEAGUE && LEAGUE.teams) || {}).length }), asof: document.querySelector('[data-league-asof]')?.textContent || '' }), file);
   ok(got.n === 10 && (file !== 'stats.html' || got.id === L) && /^Your league as of \w{3}, \w{3} \d+, \d+:\d\d [AP]M\./.test(got.asof), `${name}, "Open full page": the synced league is there, and since when`, JSON.stringify(got)); await full.close();
+});
+
+await check('forget this league', {}, async s => {   // (Dec 23, Gemini) the league was gone from the site and still on a bookmarked full page
+  for (const [tab, key] of [['stats', 'rtc_stats_page'], ['weekly', 'rtc_report_page']]) { await s.page.goto(`${BASE}#${tab}`); await s.page.waitForSelector('iframe'); await s.page.waitForFunction(k => !!localStorage.getItem(k), key, { timeout: 8000 }).catch(() => {}); }
+  await s.page.goto(`${BASE}#league`); await s.page.click('button:text-is("Forget this league")'); const left = await s.page.evaluate(() => Object.keys(localStorage).filter(k => /^rtc_(stats|report)_page$|^rtc_league_state$/.test(k))); ok(!left.length, '"Forget this league" leaves nothing for the full pages', left.join());
+  const full = await s.page.context().newPage(); await full.goto(`${BASE}stats.html`); await full.waitForTimeout(500); ok(await full.evaluate(() => !activeLeague.id && !document.querySelector('[data-league-asof]')), 'and a bookmarked Stats page shows no league'); await full.close();
 });
 
 // ---------- Draft ----------

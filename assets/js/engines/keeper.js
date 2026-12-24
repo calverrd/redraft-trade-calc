@@ -59,6 +59,7 @@ export function dollarSeq(clock, kept, rules, minBid, pos = '') {
   return seq;
 }
 
+const MAX_ROUND = 30;   // the latest round the league's rules can name (cleanRules)
 export const overallOf = (r, slot, N) => (r - 1) * N + (r % 2 === 1 ? slot : N + 1 - slot);
 
 /** Value of every overall slot in next year's draft from the players left after keepers (each slot = the average of
@@ -86,6 +87,9 @@ export function pickCurve(ctx, keptSet, effRound, keeperTeam) {
   }
   const roundAvg = [0];
   for (let r = 1; r <= T; r++) { let s = 0; for (let i = (r - 1) * N + 1; i <= r * N; i++) s += val[i]; roundAvg[r] = s / N; }
+  // (Dec 23, Gemini) a round the draft doesn't have (a waiver add costs a 9th, in a draft of 8): he takes the team's last pick (selectKeepers), so that's the
+  // price. It was 0. A round whose picks are all keepers' has its own price above: what the best player left is worth there.
+  for (let r = T + 1; r <= MAX_ROUND; r++) roundAvg[r] = roundAvg[T];
   return { pool, val, roundAvg, occ };
 }
 
@@ -168,7 +172,7 @@ export function cleanRules(ruleIn = {}) {
   // every number within its range, whatever was typed (Gemini, Dec 19): a bad value falls back to the default
   const clamp = (k, lo, hi) => { const v = Math.round(Number(rules[k])); rules[k] = Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : DEFAULT_RULES[k]; };
   rules.maxKeepYears = Math.min(2, Math.max(1, Number(rules.maxKeepYears) || 2));   // values only reach two years out
-  clamp('waiverRound', 1, 30); clamp('minRoundCost', 1, 30); clamp('dollarIncrease', 0, 50); clamp('waiverDollars', 1, 200); clamp('waiverDollarsRB', 1, 200);
+  clamp('waiverRound', 1, MAX_ROUND); clamp('minRoundCost', 1, MAX_ROUND); clamp('dollarIncrease', 0, 50); clamp('waiverDollars', 1, 200); clamp('waiverDollarsRB', 1, 200);
   if (rules.K != null) { const k = Math.round(Number(rules.K)); rules.K = Number.isFinite(k) && k >= 1 ? Math.min(10, k) : null; }
   if (!['A', 'B'].includes(rules.firstRoundRule)) rules.firstRoundRule = DEFAULT_RULES.firstRoundRule;
   rules.dropReset = rules.dropReset !== false;

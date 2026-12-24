@@ -4,9 +4,9 @@
 // the league's own scoring and slots). VORP is put on FantasyCalc's scale first: it's multiplied so the players above
 // replacement add up to the same total as the same number of FantasyCalc's top players.
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
-import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=623694f6';
+import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=d2cebff9';
 import { rosLineupPoints } from './lineup.js?v=c75f527b';
-import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND, planSeason } from './keeper.js?v=c400e575';
+import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND, planSeason, planningOwnDraft } from './keeper.js?v=aff17af0';
 
 // Blend weight on the market value (the rest goes to scaled VORP). Chosen as an even split, then backtested Dec 21, 2026
 // (2021-2025, FantasyPros' rest-of-season rank standing in for the market; docs/reports/accuracy.md): how well the blend
@@ -23,6 +23,8 @@ export const pointsWeight = (weeksLeft, lastWeek) => (1 - W_MARKET) * Math.max(0
 // Future uncertainty discount on next-year picks, auction dollars and keeper surplus: the spec's 15-25% range, with
 // the middle (20%) as the default.
 export const FUTURE_DISCOUNT = { min: 0.15, max: 0.25, default: 0.2 };
+/** The discount to start from: none for the draft of a league that has just been renewed. That one is this season's, so there's no year to wait (Dec 23, Gemini). */
+export const futureDiscount = state => (planningOwnDraft(state) ? 0 : FUTURE_DISCOUNT.default);
 
 // Fairness meter bands on the gap between the two sides as a share of the bigger side. 5% = fair, the dynasty site's
 // default "Fair" range; 15% (slight edge vs lopsided) is a display band chosen by judgement, not fitted.
@@ -184,13 +186,13 @@ export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction, rul
 
 /** Keeper surplus: next year's market value minus what keeping him costs, discounted for the year's wait; never below
  *  zero (a player who costs more than he's worth just isn't kept). plan: the Keepers tab's {ctx, curve} for this league (see pickRank), if there is one:
- *  then his value and his round's price are that tab's. */
+ *  then his value and the price of his round, or of a dollar, are that tab's. */
 export function keeperSurplus({ id, table, state, settings, vals, vpd, rule, rules, discount = FUTURE_DISCOUNT.default, slot, plan = null }) {
   const m = plan?.ctx.byId.get(id)?.vy1 ?? table.nextYear?.get(id) ?? table.market.get(id)?.value ?? 0;   // next season's value (the Keepers tab's blend)
   const auction = (state?.draftType || 'snake') === 'auction';
   const c = keeperCost({ id, state, rule, auction, ...(rules ? { rules } : {}) });
   const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
-  const costValue = auction ? c.cost * vpd : plan ? plan.curve.roundAvg[c.cost] ?? 0 : at(vals, pickRank(c.cost, slot ?? (n + 1) / 2, n, k));
+  const costValue = auction ? c.cost * (plan?.ctx.vpd ?? vpd) : plan ? plan.curve.roundAvg[c.cost] ?? 0 : at(vals, pickRank(c.cost, slot ?? (n + 1) / 2, n, k));
   return { ...c, value: c.keepable === false ? 0 : Math.max(0, m - costValue) * (1 - discount), costValue };
 }
 
@@ -208,7 +210,7 @@ export function itemValue(item, ctx) {
   const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
   if (item.kind === 'pick' && plan) return (plan.curve.roundAvg[item.round] ?? 0) * (1 - (discount ?? FUTURE_DISCOUNT.default));   // his round's average: which slot it will be isn't known
   if (item.kind === 'pick') return pickValue({ round: item.round, slot: item.slot ?? (n + 1) / 2, numTeams: n, keepersPerTeam: k, vals, discount });
-  if (item.kind === 'dollars') return dollarValue({ dollars: item.amount, vpd, discount });
+  if (item.kind === 'dollars') return dollarValue({ dollars: item.amount, vpd: plan?.ctx.vpd ?? vpd, discount });
   const r = table.byId.get(item.id);
   const base = r ? r.value : 0;
   return keeper ? base + keeperSurplus({ id: item.id, table, state, settings, vals, vpd, rule, rules: ctx.rules, discount, plan }).value : base;

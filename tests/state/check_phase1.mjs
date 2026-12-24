@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import Ajv from 'ajv';
-import { validate, unresolvedIds, save, load, assertNoCredentials, STORAGE_KEY, SCHEMA_VERSION } from '../../assets/js/state/leagueState.js';
+import { validate, unresolvedIds, save, load, clear, assertNoCredentials, STORAGE_KEY, SCHEMA_VERSION } from '../../assets/js/state/leagueState.js';
 import { makeIndex, espnDstToSleeper } from '../../assets/js/adapters/players.js';
 import { syncSleeper, pollSleeperDraft, sleeperDraftNow, playoffByes } from '../../assets/js/adapters/sleeper.js';
 import { espnToState, syncEspn, pollEspnDraft, hashMemberId } from '../../assets/js/adapters/espn.js';
@@ -291,6 +291,12 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   ok(fresh && !fresh.stale && old && old.stale, 'load: fresh state not stale, 7-hour-old state stale');
   st.setItem(STORAGE_KEY, JSON.stringify({ ...state, schemaVersion: SCHEMA_VERSION + 1 }));
   ok(load(st, NOW.getTime()) === null, 'load: another schema version is discarded');
+  { // (Dec 23, Gemini) what the Stats and Weekly tabs keep for their full pages goes with the league, and when another takes its place
+    const s2 = F.memoryStorage(), copies = ['rtc_stats_page', 'rtc_report_page'], fill = () => copies.forEach(k => s2.setItem(k, '{}')), left = () => copies.filter(k => s2.getItem(k) != null).length;
+    save(state, s2); fill(); save({ ...state, syncedAt: '2026-12-18T13:00:00.000Z' }, s2); ok(left() === 2, 'the same league read again: the full pages keep it');
+    save({ ...state, leagueId: '42' }, s2); ok(left() === 0, 'another league synced: the full pages drop the old one', left());
+    fill(); clear(s2); ok(left() === 0 && s2.getItem(STORAGE_KEY) === null, '"Forget this league" clears the full pages too', left());
+  }
   st.setItem(STORAGE_KEY, '{not json'); ok(load(st) === null, 'load: unparseable storage is discarded');
 }
 

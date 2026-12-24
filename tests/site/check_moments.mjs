@@ -79,6 +79,7 @@ const FAILS = {
   'lineups-unread': { at: AT, down: re(/\/v1\/(league|state)\//), strip: true, file: 'lineups', blind: true }, 'lineups-unread-wk17': { at: 'wk17-sun-mid', down: re(/\/v1\/(league|state)\//), strip: true, file: 'lineups', blind: true },
   // this week's rows never come (first: from the first sync on): the lineups are known from the rosters, what the starters have scored isn't
   'scores-unread': { at: AT, down: re(/\/matchups\/16(\?|$)/), first: true, noScores: true }, 'scores-unread-mon': { at: 'wk16-mon-noon', down: re(/\/matchups\/16(\?|$)/), first: true, noScores: true }, 'proj-feed-down': { at: AT, down: re(/api\.sleeper\.com/), whole: true }, 'no-sleeper-lines': { at: AT, down: re(/api\.sleeper\.com|data\/sleeper_week\.json/), file: 'sleeper_week' },
+  'proj-feed-short': { at: AT, short: true, whole: true },   // Sleeper answers with its first 15 players: no tab goes by it (Dec 23, Gemini)
   ...Object.fromEntries(OPT.map(f => [`no-${f}`, { at: atOf(f), down: re(new RegExp(`${F}${f}\\.json`)), file: f, ...LIVE(f) }])),
   'no-stats': { at: AT, down: re(/data\/stats\//), file: 'stats' }, 'no-stats-own-scoring': { at: 'kicker-dst-odd', down: re(/data\/stats\//), file: 'own-scoring' }, 'no-lines-own-scoring': { at: 'kicker-dst-odd', down: re(/data\/lines\.json/), file: 'own-scoring' }, 'no-reports': { at: AT, down: re(/data\/reports\//), file: 'reports' }, 'no-preseason': { at: AT, down: re(/data\/preseason/), file: 'preseason' },
   ...Object.fromEntries(OPT.map(f => [`empty-${f}`, { at: atOf(f), hollow: re(new RegExp(`${F}${f}\\.json`)), file: f, ...LIVE(f) }])),
@@ -101,9 +102,9 @@ const ok = (m, c, x) => { c = !!c; if (c) pass++; else fails.push([m, x]); resul
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 
 /** A page with the league synced at S.now (or at an earlier moment, S0). D: what the network does, changed as a test goes on. */
-async function open(M, { width = 1280, down, hollow, first, strip, S0 = null, start = 'league' } = {}) {
+async function open(M, { width = 1280, down, hollow, short = false, first, strip, S0 = null, start = 'league' } = {}) {
   const S = buildSeason(ROOT, FIX, M), ctx = await browser.newContext({ viewport: { width, height: 900 }, timezoneId: 'America/Chicago', locale: 'en-US' }), page = await ctx.newPage(), errs = [];
-  const D = { S: S0 || S, t: (S0 || S).now, down: () => false, hollow: () => false, n: {}, bodies: new Map() };
+  const D = { S: S0 || S, t: (S0 || S).now, down: () => false, hollow: () => false, short, n: {}, bodies: new Map() };
   await page.clock.setFixedTime(new Date(D.t));
   page.on('pageerror', e => errs.push(String(e.message || e).slice(0, 220)));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load|net::ERR|status of|CORS|access control/i.test(m.text())) errs.push('console: ' + m.text().slice(0, 200)); });
@@ -114,7 +115,7 @@ async function open(M, { width = 1280, down, hollow, first, strip, S0 = null, st
     if (D.down(url)) return own ? route.fulfill({ status: 404, body: '' }) : route.abort('internetdisconnected');
     if (D.hollow(url)) return js(route, {});
     if (own) { const f = u.pathname.slice(1); if (!/^data\//.test(f)) return route.continue(); const o = s.file(f, D.t); return o === undefined ? route.continue() : o === null ? route.fulfill({ status: 404, body: '' }) : js(route, o); }
-    if (u.hostname === 'api.sleeper.com') return js(route, s.projections(url, D.t));
+    if (u.hostname === 'api.sleeper.com') return js(route, D.short ? s.projections(url, D.t).slice(0, 15) : s.projections(url, D.t));
     if (u.hostname === 'api.sleeper.app') {
       // Sleeper's servers hand out saved copies: the schedule up to 20 minutes old, scores up to 6 (their cache-control, Dec 22), unless the address is new to them (?t=)
       const saved = !u.searchParams.has('t'); if (/^\/schedule\//.test(u.pathname)) return js(route, s.schedule(+u.pathname.split('/').pop(), D.t - (saved ? 20 : 0) * MIN));
@@ -172,6 +173,8 @@ function bestTotal(slots, players) {
 }
 const SLOTS = { QB: ['QB'], RB: ['RB'], WR: ['WR'], TE: ['TE'], K: ['K'], DEF: ['DST'], FLEX: ['RB', 'WR', 'TE'], WRRB_FLEX: ['RB', 'WR'], REC_FLEX: ['WR', 'TE'], SUPER_FLEX: ['QB', 'RB', 'WR', 'TE'] };
 const QB6 = { pass_yd: 0.04, pass_td: 6, pass_int: -4, rush_yd: 0.1, rush_td: 6, fum_lost: -2 };
+/** Does Sleeper's projection feed answer, and in full? Without it Stats, like the other tabs, has the morning's file, but no kickers to list. */
+const feedUp = D => !D.short && !D.down('https://api.sleeper.com/projections/nfl/');
 /** What the injury file on the site says about him. LONG: out for a while, whatever last week's report was. */
 const tagIn = (S, D, id) => { const d = S.file('data/depth.json', D.t); return d?.inj?.[id]?.[0] || d?.out?.[id] || ''; }, LONG = /^(IR|PUP|NFI|Sus)/i;
 /** The injury file's day as the pages write it (Central time here): "Wed, Dec 23". */
@@ -198,7 +201,7 @@ function oracle({ S, D, M, KD = {} }, id, w) {
   const sc = M.espn ? { ...S.LG.scoring, fum: 0, fum_lost: -2 } : S.LG.scoring, kd = S.file('data/kdst.json', D.t), pos = S.posOf(id), num = x => (Number.isFinite(x) ? x : null);
   if ((pos === 'K' || pos === 'DST') && kdOdd(S)) return num(KD[`${w}|${id}`]);
   if (pos === 'DST') return num(kd?.teams?.[id]?.dst?.[w]); if (pos === 'K') { const t = Object.values(kd?.teams || {}).find(x => String(x.kicker) === id); return t ? num(t.k?.[w]) : null; }
-  const live = w === rightWeek(S, D.t) && !D.down('https://api.sleeper.com/projections/nfl/'), sw = live ? S.linesNow(w, D.t) : S.file('data/sleeper_week.json', D.t)?.weeks?.[w], pj = S.file('data/proj.json', D.t); const mix = pj?.week === w ? pj.m?.[id] : pj?.week === w - 1 ? 0 : null; if (!sw?.p?.[id] || mix == null) return null;   // the week after the model's: Sleeper alone
+  const live = w === rightWeek(S, D.t) && feedUp(D), sw = live ? S.linesNow(w, D.t) : S.file('data/sleeper_week.json', D.t)?.weeks?.[w], pj = S.file('data/proj.json', D.t); const mix = pj?.week === w ? pj.m?.[id] : pj?.week === w - 1 ? 0 : null; if (!sw?.p?.[id] || mix == null) return null;   // the week after the model's: Sleeper alone
   if (/^(Out|Doubt)/i.test(tagIn(S, D, id))) return null;   // on IR with a line from Sleeper: his projection decides (accuracy.md), so it's checked like anyone's
   const at = m => sw.cols.reduce((a, c, i) => a + (m[c] || 0) * sw.p[id][i], 0), ppr = at(PPR); if (ppr < 1) return null;
   const k = pos === 'QB' && sc.pass_td >= 5 ? Math.max(0.8, Math.min(1.6, at(QB6) / ppr)) : 1;
@@ -388,8 +391,6 @@ async function cheat(at, X, x) {
   let n = 0; const off = C.rows.filter(r => !S.startedAt(r[0], W, D.t)).map(r => { const o = oracle(X, r[0], W); if (o != null) n++; return [r, o]; }).filter(([r, o]) => o != null && Math.abs(o - r[2]) > 0.06); ok(`${at}: every number is the files' in the league's scoring (${n} checked)`, (n > 0 || S.games(W).every(g => S.st(g, D.t) !== 'pre_game')) && !off.length, off.slice(0, 5).map(([r, o]) => `${S.nameOf(r[0])} ${r[2]}, file ${o.toFixed(2)}`).join('; '));
   if (kdOdd(S)) { ok(`${at}: says its kicker and D/ST ranks are in this league's scoring`, /K and DST in season: [^.]*in your league's scoring/i.test(x) && NOT4TH.test(x), x.slice(-420)); const kd = C.rows.filter(r => /^(K|DST)$/.test(r[3]) && oracle(X, r[0], W) != null); ok(`${at}: kickers and defenses were compared with the Stats page (${kd.length})`, kd.length >= 20, kd.length); }
 }
-/** Does Sleeper's projection feed answer? Without it Stats, like the other tabs, has the morning's file, but no kickers to list. */
-const feedUp = D => !D.down('https://api.sleeper.com/projections/nfl/');
 /** Stats → Projections as shown, by name: {w, v: {name: points}} (Dec 23, audit: it and the Cheat Sheet had two numbers for one player). */
 const projShown = async X => { const R = await frameOf(X.page, 'stats').evaluate(() => ({ w: +(document.body.innerText.match(/Week (\d+) projections/) || [])[1], rows: [...document.querySelectorAll('table tbody tr')].map(r => [...r.cells].map(c => c.textContent.trim().replace(/\s+/g, ' '))) })), v = {}; for (const r of R.rows) { const n = (r[1] || '').match(/^(.+?) (?:QB|RB|WR|TE)\d+ ·/), x = r.slice(2).map(parseFloat).find(Number.isFinite); if (n && x != null) v[n[1]] = x; } return { w: R.w, v }; };
 async function stats(at, X, sub, pos, x) {
@@ -443,7 +444,7 @@ const run = async (name, M, o, f) => { let X; try { X = await open(M, o); X.name
 try {
   if (!skip('refresh-times')) refreshTimes();
   for (const [name, M] of Object.entries(MOMENTS)) if (!skip(name)) await run(name, M, {}, X => read(name, X));
-  for (const [name, C] of Object.entries(FAILS)) if (!skip(name)) await run(name, { ...MOMENTS[C.at], ...(C.M || {}) }, { down: C.down, hollow: C.hollow, first: C.first, strip: C.strip, F: C.whole ? null : C }, X => read(name, X));
+  for (const [name, C] of Object.entries(FAILS)) if (!skip(name)) await run(name, { ...MOMENTS[C.at], ...(C.M || {}) }, { down: C.down, hollow: C.hollow, short: C.short, first: C.first, strip: C.strip, F: C.whole ? null : C }, X => read(name, X));
   for (const name of PHONE) if (!skip(`${name}-phone`)) { const C = FAILS[name]; await run(name, C ? { ...MOMENTS[C.at], ...(C.M || {}) } : MOMENTS[name], { width: 390, ...(C ? { down: C.down, hollow: C.hollow, first: C.first, strip: C.strip, F: C } : {}) }, X => read(name, X)); }
   // a league saved days ago, opened straight on another tab: the rosters are read again, or the page says how old they are
   if (!skip('saved-days-ago')) for (const espn of [false, true]) { const nm = `saved-days-ago${espn ? ' (ESPN)' : ''}`, M = { now: '2026-12-26T18:00Z', espn, moves: true }; await run(nm, M, { S0: buildSeason(ROOT, FIX, { now: '2026-12-22T22:00Z', espn }), start: 'waivers' }, async X => {

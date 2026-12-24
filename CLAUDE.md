@@ -8,8 +8,8 @@
 * **No personal info in the repo.** Keep the owner's real name and personal email out of tracked files and commit history; commits land under the GitHub noreply address.
 * **Document every hand-set number.** Every constant (e.g. `alpha = 1.20`, the 15–25% future discount, FAAB scaling) gets a comment or doc entry saying where it came from. Otherwise we are guessing.
 * **Stamp before committing.** Run `node scripts/stamp_versions.mjs` after any change under `assets/` or to a page: it puts `?v=<hash>` on every local .js / .css / .html reference so browsers fetch new code at once (Pages caches files 10 minutes). `checks.yml` fails on a stale stamp.
-* **Season moments (Dec 22, owner).** `node tests/site/check_moments.mjs` loads every tab at 69 moments of a season (games on, playoff weeks, ties, odd leagues, players on IR) and with 50 kinds of missing or old data. Run it after any change to a page, an engine or an adapter; a new kind of bug gets a moment of its own. What it holds and why: `docs/reports/season-moments.md`.
-* **No credentials in state.** ESPN `espn_s2` / `SWID` cookies are never written to `LeagueState`, `localStorage`, logs, or the repo. They are held in memory for the single Worker request only.
+* **Season moments (Dec 22, owner).** `node tests/site/check_moments.mjs` loads every tab at 69 moments of a season (games on, playoff weeks, ties, odd leagues, players on IR) and with 51 kinds of missing or old data. Run it after any change to a page, an engine or an adapter; a new kind of bug gets a moment of its own. What it holds and why: `docs/reports/season-moments.md`.
+* **No credentials in state.** ESPN `espn_s2` / `SWID` cookies are never written to `LeagueState`, `localStorage`, logs, or the repo. They are held in memory for the single Worker request only. (Dec 23) What the Stats and Weekly tabs keep in `localStorage` for their full pages goes when the league is forgotten or another is synced (`save` / `clear` in `leagueState.js`).
 
 ---
 
@@ -249,8 +249,8 @@ Canonical example lives in `assets/js/state/leagueState.example.json`; `schema.j
 * **Single Player Value Table:** Blend FantasyCalc redraft value (`isDynasty=false`) with custom ROS VORP. Document the blend weights.
 * **Redraft Mode:** Players only; future picks hidden.
 * **Keeper Mode:** Same base player values + optional **Keeper Surplus** (`ProjectedValue - KeeperCost`) toggle, and unlocks:
-  * **Snake Keeper:** Next-year redraft picks (Rounds 1–15), owned per `tradedPicks`, priced by the Keepers tab's pick curve (the players left after the keepers it expects, averaged over the round) with a configurable **15–25% future uncertainty discount**; what a keeper costs is priced the same way. (Dec 23, two audits: this was a flat shift down by `numTeams × keepersPerTeam`, as if the players kept were always the best ones. In 83 real 2026 keeper drafts a 1st bought the 10th player by ADP; the shift said the 30th. It's still used with no league synced.)
-  * **Auction Keeper:** Next-year auction dollars (`$1`–`$100`), discounted by the same future uncertainty factor.
+  * **Snake Keeper:** Next-year redraft picks (Rounds 1–15), owned per `tradedPicks`, priced by the Keepers tab's pick curve (the players left after the keepers it expects, averaged over the round) with a configurable **15–25% future uncertainty discount** (none for a renewed league's own draft, which is this season's: `futureDiscount`); what a keeper costs is priced the same way. (Dec 23, two audits: this was a flat shift down by `numTeams × keepersPerTeam`, as if the players kept were always the best ones. In 83 real 2026 keeper drafts a 1st bought the 10th player by ADP; the shift said the 30th. It's still used with no league synced.)
+  * **Auction Keeper:** Next-year auction dollars (`$1`–`$100`), at the Keepers tab's value per dollar, discounted by the same future uncertainty factor.
 
 ### D. Buy & Sell Engine (`engines/mispricing.js`)
 

@@ -1,6 +1,6 @@
 // Keepers tab engine (ported from legacy/keeper.html), offline: node tests/engines/check_keepers.mjs
 import { DEFAULT_RULES, planSeason, planningOwnDraft, legalRound, baseClock, costSeq, dollarSeq, overallOf, pickCurve, selectKeepers, solve, buildKeeperCtx, boardLists, VALUE_BLEND } from '../../assets/js/engines/keeper.js';
-import { marketFormat } from '../../assets/js/engines/trade.js';
+import { marketFormat, keeperSurplus, itemValue, nextYearValues, valuePerDollar, futureDiscount, buildValueTable, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
 import * as F from '../state/fixtures.mjs';
@@ -94,6 +94,16 @@ ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 
   ok(perTeam.every(n => n <= ctx.K), 'no team keeps more than K', perTeam.join());
   ok([...res.values.values()].every(v => Number.isFinite(v.score) && Number.isFinite(v.S1) && Number.isFinite(v.S2)), 'every keeper score is a number');
   ok(ctx.curveCheck === undefined && res.curve.roundAvg.slice(1).every(Number.isFinite), 'pick values are numbers');
+  { // (Dec 23, Gemini) every pick of a round can be a keeper's (18 of 98 real keeper drafts): that round still has a price, between its neighbours', on both tabs
+    const kept = new Set(), eff = new Map(), of = new Map(); for (const t of ctx.teams) { const id = t.players[3]; kept.add(id); eff.set(id, 9); of.set(id, t.teamId); }
+    const c = pickCurve(ctx, kept, eff, of), v = c.roundAvg, open = Array.from({ length: ctx.N }, (_, i) => 8 * ctx.N + i + 1).filter(i => !c.occ.has(i)).length;
+    ok(open === 0 && v[9] > 0 && v[8] >= v[9] && v[9] >= v[10], 'a round with no open pick still has a price, between the rounds beside it', `${open} open; ${v.slice(8, 11).map(x => x.toFixed(0)).join()}`);
+    // a draft shorter than the round he costs (never later than a 9th, in a draft of 8): he takes the team's last pick, so that's his price; it was 0
+    const s8 = { ...state, draft: { ...state.draft, rounds: 8 } }, k8 = buildKeeperCtx({ state: s8, values, format, names: id => index.player(id) }), r8 = solve(k8);
+    ok(r8.curve.roundAvg[9] === r8.curve.roundAvg[8] && r8.curve.roundAvg[8] > 0 && r8.curve.roundAvg[30] === r8.curve.roundAvg[8], 'a round the draft doesn\'t have costs what its last round does', `${r8.curve.roundAvg[9]} vs ${r8.curve.roundAvg[8]}`);
+    const table = buildValueTable({ ros: null, values, names: id => index.player(id), settings: state.settings, state: s8 }), wv = s8.teams.flatMap(t => t.roster).find(id => k8.seqOf(id)[0] === 9), ks = keeperSurplus({ id: wv, table, state: s8, settings: s8.settings, vals: nextYearValues(table), vpd: 1, rule: KEEPER_RULE_DEFAULT, discount: 0, plan: { ctx: k8, curve: r8.curve } });
+    ok(wv && ks.cost === 9 && ks.costValue === r8.curve.roundAvg[8], 'and the Trade Calc charges it too', JSON.stringify(ks));
+  }
   const first = state.draft.picks.find(x => x.round === 1).playerId;
   ok(ctx.seqOf(first).length === 0, 'a Round 1 pick (kept this season) can\'t be kept again at a Rd 0 cost');
   const bl = boardLists(ctx, res);
@@ -104,6 +114,14 @@ ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 
   const ares = solve(actx);
   ok(actx.auction && actx.vpd > 0 && actx.seqOf(first).join() === '45,50', 'auction league: costs in dollars (price + $5), value per dollar from the pool');
   ok([...ares.values.values()].every(v => Number.isFinite(v.score)) && actx.teams.every(t => t.players.filter(id => ares.kept.has(id)).length <= actx.K), 'auction league: scores are numbers, no team over K');
+  { // (Dec 23, Gemini) an auction league's Trade Calc has the Keepers tab's prices too: the same as before in season, this season's values once the league is renewed
+    const table = buildValueTable({ ros: null, values, names: id => index.player(id), settings: state.settings, state: auc }), vals = nextYearValues(table), vpd = valuePerDollar({ vals, settings: auc.settings, state: auc }), near = (a, b) => Math.abs(a - b) < 1e-6 * Math.max(1, Math.abs(b));
+    const cx = (st, k, v) => ({ table, settings: st.settings, state: st, discount: futureDiscount(st), keeper: true, vals, vpd: v, rule: KEEPER_RULE_DEFAULT, plan: { ctx: k, curve: null } });
+    ok(near(actx.vpd, vpd) && near(itemValue({ kind: 'dollars', amount: 10 }, cx(auc, actx, 0)), 10 * vpd * (1 - FUTURE_DISCOUNT.default)), 'auction dollars: one price on both tabs, less the future discount', `${actx.vpd} vs ${vpd}`);
+    const own = { ...auc, season: 2027, currentWeek: 0, draft: { ...auc.draft, status: 'pre_draft', picks: [] } }, k = buildKeeperCtx({ state: own, values, format, names: id => index.player(id) }), ks = keeperSurplus({ id: first, table, state: own, settings: own.settings, vals, vpd, rule: KEEPER_RULE_DEFAULT, discount: futureDiscount(own), plan: { ctx: k, curve: null } });
+    ok(k.own && k.vpd !== actx.vpd && near(itemValue({ kind: 'dollars', amount: 10 }, cx(own, k, vpd)), 10 * k.vpd) && near(ks.costValue, 45 * k.vpd), 'renewed auction league: this season\'s values and no discount, as on the Keepers tab', JSON.stringify([k.vpd, vpd, ks.costValue]));
+    ok(futureDiscount(own) === 0 && futureDiscount(auc) === FUTURE_DISCOUNT.default && futureDiscount(null) === FUTURE_DISCOUNT.default && futureDiscount({ ...own, currentWeek: 5 }) === FUTURE_DISCOUNT.default, 'the future discount is for a draft a year away, not for a renewed league\'s own');
+  }
   const odd = buildKeeperCtx({ state, values, format, names: id => index.player(id), rules: { K: 0, dollarIncrease: -50, waiverRound: 99, minRoundCost: 'x', firstRoundRule: 'Z' } });
   ok(odd.K === 1 && odd.rules.dollarIncrease === 0 && odd.rules.waiverRound === 30 && odd.rules.minRoundCost === DEFAULT_RULES.minRoundCost && odd.rules.firstRoundRule === 'B', 'typed rules are clamped (K 0 -> the league\'s 1, $-50 -> $0, Rd 99 -> 30, junk -> default)', JSON.stringify([odd.K, odd.rules]));
   const oddA = buildKeeperCtx({ state: auc, values, format, names: id => index.player(id), rules: { dollarIncrease: -50 } });

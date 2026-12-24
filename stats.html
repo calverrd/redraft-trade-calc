@@ -1689,9 +1689,11 @@
         const m = {};
         (Array.isArray(sl) ? sl : []).forEach(x => { if (x && x.player_id && x.stats) m[String(x.player_id)] = x; });
         // (redraft-trade-calc, Dec 23, audit) Sleeper didn't answer: the stat lines this site saved, which its other tabs fall back on too. The page used to
-        // show our own number here, in full PPR, as the league's scoring. pts_ppr is counted Sleeper's way (an interception is -1)
+        // show our own number here, in full PPR, as the league's scoring. pts_ppr is counted Sleeper's way (an interception is -1). A short answer (under 200
+        // players: vorp.js LINES_MIN) counts as none, there and here (Gemini)
         PROJ.saved = null;
-        if (!Object.keys(m).length) {
+        if (Object.values(m).filter(x => x.stats.pts_ppr).length < 200) {
+          Object.keys(m).forEach(k => delete m[k]);
           const f = await fetch(`./data/sleeper_week.json?t=${Date.now()}`, { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)).catch(() => null), W = f && Number(f.season) === Number(season) && f.weeks ? f.weeks[week] : null;
           if (W && W.p) { Object.entries(W.p).forEach(([id, v]) => { const s = {}; W.cols.forEach((c, i) => { if (v[i]) s[c] = v[i]; }); s.pts_ppr = projPts(s, { ...STATS_STD_SC, pass_int: -1 }); m[id] = { player_id: id, stats: s }; }); PROJ.saved = f.built || ''; }
         }

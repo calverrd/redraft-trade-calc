@@ -392,6 +392,10 @@ const table = buildValueTable({ ros, values, names, settings, state });
     ok([...(F1.extras || [])].sort().join() === 'fum,rec_fd,rush_fd' && !F1.unprojected.some(k => /_fd|^fum$/.test(k)) && F0.extras.length === 0, 'and they\'re no longer listed as left out', JSON.stringify([F1.extras, F1.unprojected]));
     ok(buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { usage: { ...use, season: 2025 } } }).extras?.length === 0 && buildProjections({ ros, settings: { ...settings, scoring: sc }, state }).unprojected.join() === 'fum,rec_fd,rush_fd', 'without this season\'s box scores: as before, and said so');
     ok(/week \d+ are Sleeper's/.test(firstDownNote(F1)) && firstDownNote(F0) === '' && firstDownNote({ ...F1, sleeperWeek: false }) === '', 'the coming week\'s first downs are Sleeper\'s, and a league that pays for them is told what they are', firstDownNote(F1));
+    { // (Dec 23, Gemini) without this season's box scores the later weeks have no first downs, but the coming week's are still Sleeper's: the sentence stays
+      const noBox = buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { week: wkb, sleeper } });
+      ok(noBox.sleeperWeek && !noBox.extras.length && firstDownNote(noBox) === firstDownNote(F1), 'without the box scores the first-downs sentence is still there', firstDownNote(noBox));
+    }
     ok(needsExtras({ scoring: { rush_fd: 1 } }) && !needsExtras({ scoring: PPR }) && Object.keys(extraRates(use, 2026, { pass_cmp: 0.1 })).join() === 'pass_cmp', 'only a league that pays for them reads the file');
   }
   // (Dec 23, audit) Sleeper's live answer read the way build_sleeper_week.py reads it

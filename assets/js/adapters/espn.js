@@ -4,11 +4,11 @@
 // or in a log (CLAUDE.md section 0). Field names are ESPN's v3 API as read by the open-source espn-api client
 // (cwendt94/espn-api); ESPN publishes no docs for it.
 
-import { SCHEMA_VERSION } from '../state/leagueState.js?v=f081ea1d';
+import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
 import { mapEspnScoring } from './scoringMap.js?v=f1234849';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=8f781dae';
-import { playoffRounds } from '../engines/vorp.js?v=623694f6';
+import { playoffByes } from './sleeper.js?v=274b3853';
+import { playoffRounds } from '../engines/vorp.js?v=d2cebff9';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];
