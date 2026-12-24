@@ -195,6 +195,36 @@ await check('forget this league', {}, async s => {   // (Dec 23, Gemini) the lea
   });
 }
 
+// ---------- the Dec 24 tab audit (docs/reports/tab-audit-dec24.md): real leagues, every tab, phone and desktop ----------
+await check('the label by the site name', {}, async s => {
+  const pill = () => s.page.textContent('#league-pill'), want = await pill(); ok(/Sleeper/.test(want), 'the league is named once it is synced', want);
+  for (const t of ['calc', 'waivers', 'stats', 'draft']) { await s.page.goto(`${BASE}?t=${t}#${t}`); await s.page.waitForSelector('#view h2'); ok(await pill() === want, `and on a page opened on ${t}`, await pill()); }
+  await s.page.goto(`${BASE}#league`); await s.page.click('button:text-is("Forget this league")'); await s.page.goto(`${BASE}#calc`); await s.page.waitForSelector('#view h2'); ok(/No league synced/.test(await pill()), 'gone when the league is', await pill());
+});
+{
+  const b = bodies(), l = b[`/league/${L}`]; b[`/league/${L}`] = { ...l, scoring_settings: { ...l.scoring_settings, rush_fd: 1, bonus_rec_yd_100: 2, rush_td_50p: 3, rec_40p: 2, pass_int_td: -4 } };
+  await check('scoring in words', { sleeper: b }, async s => {
+    await s.page.waitForSelector('#league-dash table'); const t = await s.text(); ok(/100-yard receiving games/.test(t) && /50\+ yard rushing touchdowns/.test(t) && !/bonus_rec_yd_100|rush_td_50p/.test(t), 'My League names what a bonus is for, not its code', (t.match(/Points for [^.]*/) || [''])[0]);
+    await s.page.goto(`${BASE}#stats`); const f = s.page.frameLocator('#stats-frame').locator('#statsScoring'); await f.filter({ hasText: 'your league' }).waitFor(); const x = await f.textContent(); ok(/not counted: /.test(x) && !/_/.test(x), 'and so does the Stats page', x);
+  });
+}
+await check('a zero on the Stats page', {}, async s => {
+  await s.page.goto(`${BASE}stats.html`); await s.page.waitForFunction(() => typeof statsFmt === 'function'); const x = await s.page.evaluate(() => [-0.02, 0.02, 0, -0.06, 1.24].map(v => statsFmt('dxp', v)));
+  ok(JSON.stringify(x) === '["0.0","0.0","0.0","−0.1","+1.2"]', 'no sign on a zero, one on everything else', x.join());
+});
+await check('records on one line', { sleeper: (() => { const b = bodies(), l = b[`/league/${L}`]; b[`/league/${L}`] = { ...l, metadata: { division_1: 'A very long division name that goes on and on and then some more, as real ones do', division_2: 'Another very long one, with a joke in it that nobody else in the league understands' } }; return b; })() }, async s => {
+  await s.page.waitForSelector('#league-dash table tbody tr'); const h = await s.page.evaluate(() => [...document.querySelectorAll('#league-dash table tbody tr')].slice(0, 10).map(r => [...r.children].filter(c => /^\d+-\d+(-\d+)?$/.test(c.textContent) && c.offsetWidth).map(c => getComputedStyle(c).whiteSpace)).flat());
+  ok(h.length >= 10 && h.every(x => x === 'nowrap'), 'a W-L or all-play record never breaks in two', h.join());
+});
+{ // the quarterback of team 1 hasn't played this season: not in the rest-of-season file, projected by Sleeper
+  const ros = rosJson(), week = ros.asofWeek + 1, id = '1001'; delete ros.players[id]; const lines = Object.entries(F.playersJson().p).filter(([, x]) => ['QB', 'RB', 'WR', 'TE'].includes(x[1])).map(([k, x]) => ({ player_id: k, season: '2026', week, player: { position: x[1] }, stats: k === id ? { pass_yd: 300, pass_td: 2, pts_ppr: 20, gp: 1 } : { rush_yd: 40, rec: 1, rec_yd: 10, pts_ppr: 6, gp: 1 } }));
+  await check("hasn't played this season", { files: { '/data/projections_ros.json': ros }, lines }, async s => {
+    await s.page.evaluate(l => localStorage.setItem('rtc_my_team', JSON.stringify({ [l]: '1' })), L); await s.page.reload(); await s.page.waitForSelector('#league-dash table'); const row = s.page.locator('#league-dash tr', { hasText: F.playersJson().p[id][0] }).first();
+    ok(await row.count() === 1 && /20\.0/.test(await row.textContent()), "My League: his first game counts in the lineup", await row.count() ? await row.textContent() : 'not in it');
+    await s.go('cheatsheet', '[data-col="QB"] [data-player]'); await s.page.click('[data-mode="week"]'); await s.page.waitForSelector('select[data-week]'); ok(/20\.0/.test(await s.page.locator(`[data-player="${id}"]`).textContent().catch(() => '')), "and he's on the week's Cheat Sheet");
+  });
+}
+
 await browser.close(); server.close();
 console.log(`\n${pass} passed, ${fails.length} failed`); for (const f of fails) console.log('FAIL:', f);
 process.exit(fails.length ? 1 : 0);

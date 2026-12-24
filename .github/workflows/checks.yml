@@ -24,6 +24,7 @@ jobs:
       - run: node tests/engines/check_availability.mjs
       - run: node tests/engines/check_keepers.mjs
       - run: node tests/engines/check_moments_engine.mjs
+      - run: node tests/engines/check_tab_audit.mjs
       - run: node tests/site/check_shell.mjs
       - run: node tests/site/check_stats_page.mjs
       - run: node tests/site/check_draft_page.mjs

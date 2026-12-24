@@ -98,7 +98,8 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   const warnings = [];
   const id = String(leagueId).trim();
   if (!/^\d+$/.test(id)) throw new Error('A Sleeper league ID is all digits.');
-  const league = await fetchJson(`/league/${id}`);
+  // (Dec 24, tab audit) Sleeper answers a wrong ID with a 404, so the sentence below was never read: "Sleeper /league/123: HTTP 404"
+  const league = await fetchJson(`/league/${id}`).catch(e => { if (/HTTP 404$/.test(e?.message)) return null; throw e; });
   if (!league || !league.league_id) throw new Error('Sleeper found no league with that ID.');
   const st = league.settings || {};
   if (st.type === 2) throw new Error('This is a dynasty league. This site is for redraft and keeper leagues; use the dynasty site instead.');

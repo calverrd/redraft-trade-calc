@@ -4,8 +4,8 @@
 //   Keeper board: every team's players with next year's keeper cost, years left and keeper score; tick to lock a
 //   keeper in, untick to lock him out, and every team's keepers and pick values recalculate.
 //   Pick ownership: next season's picks by round (extra = green, traded away = red).
-import { h, warnings } from './dom.js?v=3fb192dc';
-import { getModel, fmt, myTeam } from '../model.js?v=2361b668';
+import { h, warnings } from './dom.js?v=f1d33c6b';
+import { getModel, fmt, myTeam } from '../model.js?v=9b91dee7';
 import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=aff17af0';
 import { marketFormat } from '../engines/trade.js?v=39877cf8';
 

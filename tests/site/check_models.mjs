@@ -27,7 +27,7 @@ const sb = { document: doc, location: { origin: 'http://x', search: '' }, localS
   fetch: u => { const f = path.join(ROOT, String(u).split('?')[0].replace(/^\.\//, '')); return Promise.resolve(/^https?:/.test(String(u)) || !fs.existsSync(f) ? { ok: false, status: 404, json: () => Promise.reject(new Error('404')) } : { ok: true, json: async () => JSON.parse(fs.readFileSync(f, 'utf8')) }); } };
 sb.window = Object.assign(sb, { innerWidth: 1280, addEventListener() {}, postMessage() {} }); sb.window.parent = sb.window;
 const ctx = vm.createContext(sb); vm.runInContext(js, ctx, { timeout: 10000 });
-sb.__x = EXTRAS; ok(/import \{ extraPoints, EXTRA_KEYS \} from '\.\/assets\/js\/engines\/extras\.js/.test(html), 'the Stats page takes its first downs and bonuses from engines/extras.js');
+sb.__x = EXTRAS; ok(/import \{ extraPoints, EXTRA_KEYS(, scoringName)? \} from '\.\/assets\/js\/engines\/extras\.js/.test(html), 'the Stats page takes its first downs and bonuses from engines/extras.js');
 vm.runInContext('setExtras(__x)', ctx);
 const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(${s})`)), give = (k, v) => { sb[k] = JSON.parse(JSON.stringify(v)); };
 

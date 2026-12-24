@@ -15,6 +15,13 @@ export function h(tag, attrs = {}, ...kids) {
  *  found nobody. */
 export const searchKey = s => String(s || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+/** A name tapped in the Weekly Report, as the Trade Chart can find it. (Dec 24, tab audit) The report has the league's own spelling ("Oronde Gadsden II", "Josh Palmer") and the chart
+ *  Sleeper's ("Oronde Gadsden", "Joshua Palmer"), so seven players opened an empty chart. Nobody by the full name: without its Jr. or II, then the last name alone. */
+export function nearestName(name, names) {
+  const keys = names.map(searchKey), bare = String(name || '').trim().replace(/[\s,]+(jr|sr|ii|iii|iv|v)\.?$/i, '');
+  return [name, bare, bare.split(/\s+/).at(-1)].find(s => searchKey(s) && keys.some(k => k.includes(searchKey(s)))) || name;
+}
+
 // Selected / main-action style: Claude orange (glass.css .acc: #B85636, white text 4.75:1). The Tailwind classes are the
 // same colour, so the look holds if glass.css is off (?glass=0).
 export const ACC = 'acc bg-[#B85636] text-white hover:bg-[#A04628]';

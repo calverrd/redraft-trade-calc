@@ -1,7 +1,7 @@
 // Trade Chart: every player's blended redraft value for the synced league (or default 12-team PPR settings), tiered,
 // with overall and position rank, 30-day market trend and rest-of-season points per game.
-import { h, ACC, warnings, searchKey } from './dom.js?v=3fb192dc';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=2361b668';
+import { h, ACC, warnings, searchKey, nearestName } from './dom.js?v=f1d33c6b';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=9b91dee7';
 import { kdstScoringText, kdstStarted } from '../engines/kdst.js?v=8740fb5e';
 import { tiers } from '../engines/trade.js?v=39877cf8';
 import { scoringName } from '../engines/extras.js?v=4c0430c8';
@@ -29,6 +29,7 @@ export async function render(el) {
   let pos = 'All', q = '', owner = 'all', shown = PAGE;
   // a name tapped in the Weekly Report (views/weekly.js) opens the chart searched for him, once
   try { q = sessionStorage.getItem('rtc_chart_q') || ''; sessionStorage.removeItem('rtc_chart_q'); } catch (e) { q = ''; }
+  if (q) q = nearestName(q, table.rows.map(r => r.name));
   const search = h('input', { type: 'search', placeholder: 'Search players', class: 'border rounded px-2 py-1 w-full sm:w-56 bg-white dark:bg-slate-900', 'aria-label': 'Search players' });
   const posBtns = h('div', { class: 'flex flex-wrap gap-1', role: 'group', 'aria-label': 'Position' });
   const ownSel = state ? h('select', { class: 'border rounded px-2 py-1 bg-white dark:bg-slate-900', 'aria-label': 'Whose players' },

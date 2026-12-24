@@ -1,11 +1,11 @@
 // League tab: sync a league (Sleeper or ESPN) into LeagueState and show what came through; below it, the standings,
 // playoff odds and the Weekly / ROS views (leagueDash.js).
-import { h, ACC } from './dom.js?v=3fb192dc';
+import { h, ACC } from './dom.js?v=f1d33c6b';
 import { load, clear } from '../state/leagueState.js?v=23d65e3d';
-import { readLeague, isOld } from '../sync.js?v=3749099c';
-import { playersIndex as loadPlayers, schedule } from '../model.js?v=2361b668';
+import { readLeague, isOld } from '../sync.js?v=3136295d';
+import { playersIndex as loadPlayers, schedule } from '../model.js?v=9b91dee7';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
-import { renderDash } from './leagueDash.js?v=6a6fd08f';
+import { renderDash } from './leagueDash.js?v=999673b3';
 
 // a failed load isn't kept, so the next Sync tries again
 const playersIndex = () => loadPlayers().catch(e => { throw new Error(`Couldn't load the player list (${e.message}). Try again in a moment.`); });

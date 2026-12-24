@@ -2,9 +2,9 @@
 // leaders, running hot / cold, role risers and fallers, carries inside the 10, end-zone targets, team trends. The page
 // sends its height and "ready"; this tab answers with the synced league's owners (the report's "dtc-league" message),
 // so it can show YOU / FA / team names and filter to your roster or free agents.
-import { h } from './dom.js?v=3fb192dc';
-import { keepForFullPage } from './stats.js?v=10df7742';
-import { currentState, myTeam } from '../model.js?v=2361b668';
+import { h } from './dom.js?v=f1d33c6b';
+import { keepForFullPage } from './stats.js?v=c5c906b5';
+import { currentState, myTeam } from '../model.js?v=9b91dee7';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z]/g, '');
 

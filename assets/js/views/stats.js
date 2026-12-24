@@ -2,10 +2,10 @@
 // into stats.html and embedded here. This tab answers the page's "ready" with the synced league (scoring, starting
 // slots, playoff start, teams, and every valued or rostered player with the Trade Chart's blended value and owner), sizes
 // the frame from its height messages, and opens the Trade Chart searched for a tapped player (as the Weekly tab does).
-import { h, warnings } from './dom.js?v=3fb192dc';
+import { h, warnings } from './dom.js?v=f1d33c6b';
 import { playoffRounds } from '../engines/vorp.js?v=a71e6d89';
 import { uncounted } from '../engines/kdst.js?v=8740fb5e';
-import { getModel, myTeam } from '../model.js?v=2361b668';
+import { getModel, myTeam } from '../model.js?v=9b91dee7';
 
 // Sleeper's roster_positions names, which the copied page reads (Gemini, Dec 19: one entry per starter, as Sleeper lists them)
 const SLOT = { DST: 'DEF', SF: 'SUPER_FLEX', RB_WR_FLEX: 'WRRB_FLEX', WR_TE_FLEX: 'REC_FLEX' };
