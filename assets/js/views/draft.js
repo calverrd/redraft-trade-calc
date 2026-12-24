@@ -7,18 +7,18 @@
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings, segGroup, segBtn } from './dom.js?v=3fb192dc';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=f5099232';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=36b84c1a';
 import { save, load } from '../state/leagueState.js?v=23d65e3d';
-import { marketFormat } from '../engines/trade.js?v=2dade810';
+import { marketFormat } from '../engines/trade.js?v=c84b294c';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=aff17af0';
 import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=62e4e697';
 import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=2eb227ab';
 import { boardOdds, waitCost, SLID } from '../engines/availability.js?v=8b82a018';
 import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=b4fd6c2c';
 import { pollEspnDraft } from '../adapters/espn.js?v=846d6794';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=8c86ab6b';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=2f9618cd';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=30373a0a';
+import { LIST_BADGE } from './preseason.js?v=6388f8d7';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
