@@ -317,6 +317,21 @@ def build_k(wk):
     return [[int(r.w), r.tm, r.opp] + [int(getattr(r, c)) for c in K_COLS[3:]] for r in d.itertuples(index=False)]
 
 
+def offense_pos(y):
+    """gsis id -> QB / RB / WR / TE for players nflverse lists at some other position (players.csv) whom the season's snap
+    counts list at one of the four: the position the snap-count step in build() adds their games at, so the two agree.
+    A player listed at more than one gets the one he has most often. {} for a season without snap counts."""
+    try:
+        sn = pd.read_csv(f"{RAW}/snap_counts_{y}.csv", low_memory=False)
+    except (FileNotFoundError, pd.errors.EmptyDataError):
+        return {}
+    sn = sn[(sn.game_type == "REG") & sn.position.isin(POS) & (pd.to_numeric(sn.offense_snaps, errors="coerce").fillna(0) > 0)]
+    sn = sn.merge(pfr2gsis, left_on="pfr_player_id", right_on="pfr_id", how="inner")
+    main = dict(zip(pl.gsis_id, pl.position))
+    sn = sn[~sn.gsis_id.map(main).isin(POS)]
+    return {g: q.value_counts().index[0] for g, q in sn.groupby("gsis_id").position}
+
+
 def build(y):
     # fetch_nflverse.py downloads the weekly files from 2015 on; an older season is built once (it's final), so its
     # files are downloaded here, only when that season's output doesn't exist yet
@@ -329,6 +344,14 @@ def build(y):
     except Exception as e:  # noqa: BLE001  (K block is optional, never blocks the players)
         print(f"  (K block skipped: {e})"); k_rows = []
     pos = wk["position"] if "position" in wk else wk.get("position_group")
+    # (Dec 23 2026, audit) a two-way player is listed by his defensive position (Travis Hunter: CB), so his catches were
+    # dropped here and the snap-count step below put his games back with zeros. Now he counts at the position that step
+    # gives him (offense_pos). Anyone it wouldn't add (fullbacks the snap counts list as FB) stays out, as before
+    alt = offense_pos(y)
+    pos = pos.where(pos.isin(POS), wk.player_id.map(alt))
+    if (n_alt := int(wk.loc[pos.isin(POS) & wk.player_id.isin(alt), "player_id"].nunique())):
+        print(f"  {y}: {n_alt} listed at another position counted where the snap counts have them: "
+              + ", ".join(sorted(f"{alt[i]} {g.iloc[0]}" for i, g in wk[wk.player_id.isin(alt)].groupby("player_id")["player_display_name" if "player_display_name" in wk else "player_name"])))
     wk = wk[pos.isin(POS)].copy()
     team = wk["team"] if "team" in wk else wk.get("recent_team")
     d = pd.DataFrame({
