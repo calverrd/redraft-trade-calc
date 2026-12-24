@@ -3,7 +3,7 @@
 // positive VORP), keeper inflation on made-up keeper rosters with uneven budgets (top-heavy and flat), live inflation
 // and per-team cash, and the board logic (snake order, keepers on the board, needs, best available, drain list).
 import fs from 'node:fs';
-import { ALPHA, poolSize, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation, flatShares } from '../../assets/js/engines/auction.js';
+import { ALPHA, TILT, PRICE, oneQb, marketDollars, poolSize, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation, flatShares } from '../../assets/js/engines/auction.js';
 import { snakeTeam, applyNewPicks, boardGrid, pickNoAt, rosterNeeds, bestAvailable, drainNominations } from '../../assets/js/engines/draft.js';
 import { buildValueTable } from '../../assets/js/engines/trade.js';
 import { DEFAULT_SETTINGS, totalRosterSpots } from '../../assets/js/engines/vorp.js';
@@ -25,6 +25,41 @@ const table = buildValueTable({ ros: rosJson(), values: valuesJson(), names: id 
 const realValues = JSON.parse(fs.readFileSync(new URL('../../data/values_redraft.json', import.meta.url), 'utf8'));
 const realIndex = makeIndex(JSON.parse(fs.readFileSync(new URL('../../data/players.json', import.meta.url), 'utf8')));
 const realTable = buildValueTable({ ros: null, values: realValues, names: id => realIndex.player(id), settings: DEFAULT_SETTINGS });
+
+// ---------- prices from real auctions (Dec 24): one-QB leagues ----------
+{
+  const S = DEFAULT_SETTINGS, rows = draftVorp(draftValues(realTable, null), S, null), N = poolSize(S), teams = Array.from({ length: S.numTeams }, () => ({ auctionBudget: 200 }));
+  const kd = Array.from({ length: 24 }, (_, i) => ({ id: `kd${i}`, pos: i % 2 ? 'K' : 'DST', value: 0, vorp: 0, name: `kd${i}` })), B = marketDollars([...rows, ...kd], { settings: S, teams }), at = id => B.base.get(id), v = [...B.base.values()];
+  ok(oneQb(S) && !oneQb({ ...S, starterSlots: [...S.starterSlots, { slot: 'SF', count: 1, eligible: ['QB', 'RB', 'WR', 'TE'] }] }) && !oneQb({ ...S, starterSlots: S.starterSlots.map(x => (x.slot === 'QB' ? { ...x, count: 2 } : x)) }), 'the real-auction prices are for one-QB leagues; superflex and two-QB leagues keep the older rule');
+  ok(Math.abs(sum(v) - 200 * S.numTeams) < 1e-6 && v.filter(x => x > 0).length === N && kd.every(k => at(k.id) === 1) && v.every(x => Number.isFinite(x) && (x === 0 || x >= 1)), "real-auction prices: add up to the league's money, N players priced, kickers and defenses at $1", `${sum(v)}, ${v.filter(x => x > 0).length} of ${N}`);
+  const top12 = sum(v.sort((a, b) => b - a).slice(0, 12)) / (200 * S.numTeams), old = baseDollars(rows, { settings: S, teams }), o12 = sum([...old.base.values()].sort((a, b) => b - a).slice(0, 12)) / (200 * S.numTeams);
+  ok(top12 > 0.26 && top12 < 0.32 && o12 > 0.34, 'the 12 dearest get 26-32% of the money, as in real rooms (28-29%); the old rule gave them over a third', `${top12.toFixed(3)} vs ${o12.toFixed(3)}`);
+  const skill = rows.filter(r => r.pos !== 'K' && r.pos !== 'DST'), last = skill.at(-1).id, adp = new Map(skill.map((r, i) => [r.id, i + 1])); adp.set(last, 0.5);
+  ok(marketDollars(rows, { settings: S, teams, adp }).base.get(last) > 45, 'draft position decides, where there is one: the first player off the board costs like it');
+  const b2 = marketDollars(rows, { settings: S, teams: teams.map(t => ({ auctionBudget: 500 })) }), b1 = marketDollars(rows, { settings: S, teams }), top = skill.sort((x, y) => b1.base.get(y.id) - b1.base.get(x.id))[0].id;
+  ok(Math.abs(b2.base.get(top) / b1.base.get(top) - 2.5) < 0.1, 'a $500 budget scales the prices', b2.base.get(top) / b1.base.get(top));
+  ok(marketDollars(rows, { settings: S, teams, tilt: TILT.max }).base.get(top) > b1.base.get(top) && marketDollars(rows, { settings: S, teams, tilt: TILT.min }).base.get(top) < b1.base.get(top) && TILT.default === 1, 'the slider moves money to and from the top');
+  const K = keeperInflation(B, [{ id: top, cost: 20 }]); ok(K.factor > 1 && Math.abs(sum([...K.inflated.values()]) + 20 - 200 * S.numTeams) < 1e-6, 'keeper inflation works on them as before: a cheap keeper raises everyone else, and the money still adds up', K.factor);
+  // (Dec 24, asked for in review) the money adds up in any league: 300 made-up ones, 8 to 14 teams, budgets of 50 to 1,000 that differ by team, minimum bids of 0 to 2, keepers cheap and dear (some from outside the
+  // pool), then a draft half done on top of them
+  {
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646, int = (a, b) => a + Math.floor(rnd() * (b - a + 1)), off = { base: 0, keepers: 0, live: 0, low: 0, tried: 0, cut: 0 };
+    const vals = Array.from({ length: 420 }, (_, i) => ({ id: `s${i}`, pos: ['QB', 'RB', 'WR', 'TE'][int(0, 3)], value: 9000 - 20 * i, vorp: Math.max(0, 5000 - 30 * i), name: `s${i}` }));
+    for (let n = 0; n < 300; n++) {
+      const T = int(8, 14), minBid = int(0, 2), set = { ...S, numTeams: T }, spots = totalRosterSpots(set), tm = Array.from({ length: T }, (_, i) => ({ teamId: String(i), auctionBudget: spots * 3 + int(50, 1000) })), cash = tm.reduce((a, t) => a + t.auctionBudget, 0);
+      const M = marketDollars([...vals, ...kd], { settings: set, teams: tm, minBid, tilt: 0.85 + 0.3 * rnd() }); if (Math.abs(sum([...M.base.values()]) - cash) > 1e-6 || M.pool.size !== M.N) off.base++;
+      const keep = [], used = new Set(); for (const t of tm) for (let k = int(0, 3); k > 0; k--) { const id = `s${int(0, 260)}`; if (!used.has(id)) { used.add(id); keep.push({ id, teamId: t.teamId, cost: int(1, Math.max(1, Math.floor(t.auctionBudget / 8))) }); } }
+      for (const mode of ['top', 'flat']) { const X = keeperInflation(M, keep, mode); if (Math.abs(sum([...X.inflated.values()]) + sum(keep.map(k => k.cost)) - cash) > 1e-6) off.keepers++; }
+      const picks = keep.map(k => ({ playerId: k.id, teamId: k.teamId, amount: k.cost })), room = Object.fromEntries(tm.map(t => [t.teamId, spots - keep.filter(k => k.teamId === t.teamId).length]));
+      for (const id of [...M.pool].filter(id => !used.has(id)).slice(0, Math.floor(M.N / 2))) { const t = tm[int(0, T - 1)]; if (room[t.teamId]-- > 0) picks.push({ playerId: id, teamId: t.teamId, amount: Math.max(minBid, Math.round(M.base.get(id) * (0.6 + 0.8 * rnd()))) }); }
+      const Lv = liveInflation(M, { picks, teams: tm, settings: set }), left = [...Lv.live.values()].filter(v => v > 0); off.tried++;
+      if (!(Lv.factor > 0)) off.cut++; else if (Math.abs(sum([...Lv.live.values()]) - Lv.cash) > 1e-6) off.live++;
+      if (left.some(v => v < minBid - 1e-9)) off.low++;
+    }
+    ok(off.tried === 300 && !off.base && !off.keepers && !off.live && !off.low, "300 made-up leagues: prices add up to the league's money, with keepers to what's left after them, and mid-draft to the cash still in the room", JSON.stringify(off));
+  }
+  ok(Object.keys(PRICE.rate).length === 4 && PRICE.shape > 1, 'the curve has a rate and a weight for each position');
+}
 
 for (const [label, tbl, settings, st] of [['made-up league', table, state.settings, state], ['real values, 12-team default', realTable, DEFAULT_SETTINGS, null]]) {
   const rows = draftVorp(draftValues(tbl, st), settings, st, id => index.player(id));

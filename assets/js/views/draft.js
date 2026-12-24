@@ -9,7 +9,7 @@ import { getModel, fmt, myTeam, teamName } from '../model.js?v=63872ed5';
 import { save, load } from '../state/leagueState.js?v=23d65e3d';
 import { marketFormat } from '../engines/trade.js?v=68a62628';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=aff17af0';
-import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=535edd1b';
+import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=5e00516c';
 import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=3b7b0d23';
 import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=799e8781';
 import { pollEspnDraft } from '../adapters/espn.js?v=29ecf762';
@@ -60,7 +60,7 @@ export async function render(el) {
   const nameOf = id => rowById.get(id)?.name || state.players[id]?.name || id;
   const posOf = id => rowById.get(id)?.pos || state.players[id]?.pos || '';
   // opens on the next-draft plan once a keeper league's draft is done; a redraft league has no plan, so it stays on the board
-  const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, spread: 'top', q: '' };
+  const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, tilt: TILT.default, spread: 'top', q: '' };
 
   // the next draft's keepers, from the Keepers tab (its rules and locks); keeper leagues only
   function plan() {
@@ -112,17 +112,17 @@ export async function render(el) {
     const anyTraded = grid.some(row => row.some(c => c.moved));
     const head = h('tr', {}, h('th', { class: 'sticky left-0 bg-white dark:bg-slate-900 px-1 text-xs' }, 'Rd'),
       ...grid[0].map(c => h('th', { class: `px-1 py-1 text-xs font-semibold min-w-[6.5rem] ${c.teamId === mine ? 'text-[#B85636]' : ''}` }, c.teamId ? teamName(state, c.teamId) : `Slot ${c.slot}`)));
-    const body = grid.map(row => h('tr', {}, h('td', { class: 'sticky left-0 bg-white dark:bg-slate-900 px-1 text-xs text-slate-500' }, String(row[0].round)),
+    const body = grid.map(row => h('tr', {}, h('td', { class: 'sticky left-0 bg-white dark:bg-slate-900 px-1 text-xs text-slate-500 dark:text-slate-400' }, String(row[0].round)),
       ...row.map(c => {
         const id = c.pick?.playerId || c.planned?.playerId, pos = id ? posOf(id) : '';
         const kept = c.keeper || !!c.planned;
         return h('td', { class: `align-top px-1 py-1 text-xs border border-slate-200 dark:border-slate-800 ${id ? CELL[pos] || '' : ''} ${c.ownerId === mine ? 'ring-1 ring-inset ring-[#D97757]' : ''} ${c.planned ? 'outline-dashed outline-1 outline-[#D97757]' : ''}`, 'data-pick': String(c.pickNo), ...(kept ? { 'data-keeper': c.planned ? 'planned' : 'placed' } : {}), ...(c.moved ? { 'data-traded': c.ownerId, title: `${teamName(state, c.ownerId)} has this pick (from ${teamName(state, c.teamId)})` } : {}) },
           id ? [h('div', { class: 'font-semibold truncate', 'data-player': id }, short(nameOf(id))), h('div', { class: 'text-[10px] text-slate-500 dark:text-slate-400' }, `${pos}${kept ? ' · keeper' : ''}`)]
-            : h('div', { class: 'text-[10px] text-slate-400' }, `${c.round}.${String(c.pickNo - (c.round - 1) * N).padStart(2, '0')}`),
+            : h('div', { class: 'text-[10px] text-slate-500 dark:text-slate-400' }, `${c.round}.${String(c.pickNo - (c.round - 1) * N).padStart(2, '0')}`),
           c.moved ? h('div', { class: 'text-[10px] font-semibold truncate' }, `→ ${teamName(state, c.ownerId)}`) : null);
       })));
     const wrap = h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2', 'aria-label': 'Draft board' },
-      h('div', { class: 'overflow-x-auto' }, h('table', { class: 'border-collapse text-left' }, h('thead', {}, head), h('tbody', {}, body))),
+      h('div', { class: 'overflow-x-auto', tabindex: '0', role: 'region', 'aria-label': 'Draft board, scrolls sideways' }, h('table', { class: 'border-collapse text-left' }, h('thead', {}, head), h('tbody', {}, body))),
       h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, `Your picks have an orange edge.${anyTraded ? ' A traded pick stays in its first team\'s column, with an arrow to the team that has it now.' : ''} Keepers say "keeper"; planned ones (Keepers tab) have a dashed orange outline in the round they cost.`));
     if (off.length) wrap.append(h('p', { class: 'mt-1 text-xs text-amber-700 dark:text-amber-300' }, `Not placed (their team has no pick there): ${off.map(k => `${nameOf(k.playerId)} (${teamName(state, k.teamId)}, ${ord(k.round)})`).join(', ')}.`));
     return wrap;
@@ -147,7 +147,7 @@ export async function render(el) {
     need.addEventListener('change', () => { S.needOnly = need.checked; draw(); });
     const td = (cls, ...c) => h('td', { class: `py-1 pr-1 sm:pr-2 ${cls}` }, ...c), num = 'tabular-nums';
     const cells = order
-      ? r => [td(num, fmt(r.price, 1)), td(`${num} ${r.spots > 0 ? 'text-emerald-700 dark:text-emerald-300' : r.spots < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-slate-400'}`, r.spots ? `${r.spots > 0 ? '▲' : '▼'}${Math.abs(r.spots)}` : '—'), td(num, odd(r.beat)), td(num, odd(r.flop))]
+      ? r => [td(num, fmt(r.price, 1)), td(`${num} ${r.spots > 0 ? 'text-emerald-700 dark:text-emerald-300' : r.spots < 0 ? 'text-rose-700 dark:text-rose-300' : 'text-slate-500 dark:text-slate-400'}`, r.spots ? `${r.spots > 0 ? '▲' : '▼'}${Math.abs(r.spots)}` : '—'), td(num, odd(r.beat)), td(num, odd(r.flop))]
       : r => [td(num, fmt(r.value)), td(num, fmt(r.vorp)), td(num, fmt(r.drop))];
     return h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': 'Best available' },
       h('h3', { class: 'font-semibold' }, 'Best available'),
@@ -157,18 +157,19 @@ export async function render(el) {
       ...(order?.age?.stale ? [h('p', { class: 'mt-1 text-sm text-rose-700 dark:text-rose-300', role: 'alert', 'data-stale': '1' }, `These prices are from ${order.age.date}. They update every morning, so something is wrong with the daily update. Check Sleeper's ADP before you pick.`)] : []),
       h('div', { class: 'mt-2 flex flex-wrap items-center gap-3' }, chips, h('label', { class: 'flex items-center gap-1 text-sm' }, need, 'Need only')),
       h('div', { class: 'overflow-x-auto' }, h('table', { class: 'mt-2 w-full text-sm', 'data-best': '1' },
-        h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, ...(order ? ['#', 'Player', 'ADP', 'Move', 'Beats price', 'Flops', ''] : ['#', 'Player', 'Value', 'Over repl.', 'Drop', '']).map(t => h('th', { class: 'py-1 pr-1 sm:pr-2' }, t)))),
+        h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, ...(order ? ['#', 'Player', 'ADP', 'Move', 'Beats price', 'Flops', ''] : ['#', 'Player', 'Value', 'Over repl.', 'Drop', '']).map(t => h('th', { class: 'py-1 pr-1 sm:pr-2' }, t)))),
         h('tbody', {}, ...list.map((r, i) => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800', 'data-best-player': r.id },
-          td('text-slate-500', String(i + 1)),
+          td('text-slate-500 dark:text-slate-400', String(i + 1)),
           td('', r.name, badge(order?.lists.get(r.id)), r.inj ? [' ', h('span', { class: `text-[10px] px-1.5 rounded ${LIST_BADGE.avoid[1]}` }, r.inj)] : null, ' ',
-            h('span', { class: 'block sm:inline text-xs text-slate-500' }, `${r.pos}${r.nflTeam || r.team ? ' · ' + (r.nflTeam || r.team) : ''}`)),
+            h('span', { class: 'block sm:inline text-xs text-slate-500 dark:text-slate-400' }, `${r.pos}${r.nflTeam || r.team ? ' · ' + (r.nflTeam || r.team) : ''}`)),
           ...cells(r),
           h('td', { class: 'py-1 text-xs text-emerald-700 dark:text-emerald-300' }, r.need ? 'need' : '')))))));
   }
 
   function auctionPanel(picks, keepers, live, order) {
     const teams = state.teams;
-    const B = baseDollars(rows, { settings: state.settings, teams, minBid, alpha: S.alpha });
+    const real = oneQb(state.settings), adp = new Map((order?.rows || []).map(r => [r.id, r.adp])), K = real ? TILT : ALPHA, key = real ? 'tilt' : 'alpha';
+    const B = real ? marketDollars(rows, { settings: state.settings, teams, minBid, tilt: S.tilt, adp }) : baseDollars(rows, { settings: state.settings, teams, minBid, alpha: S.alpha });
     // before any pick: Layer 1 (keepers known but not bought yet); once picks are in (keepers placed in the draft are
     // picks with their price): Layer 2
     // (Dec 23, audit) a finished auction has no live prices: what's left over used to push the players nobody bought to several times their price
@@ -181,21 +182,21 @@ export async function render(el) {
     const myMax = meT ? meT.maxBid : Math.max(0, myBudget - myKeep.reduce((a, k) => a + (Number(k.cost) || 0), 0) - (spots - myKeep.length - 1) * minBid);
     const taken = new Set([...picks.map(p => p.playerId), ...keepers.map(k => k.playerId)]);
     const needs = myNeeds(live ? picks : keepers.map(k => ({ playerId: k.playerId, teamId: k.teamId })));
-    const avail = rows.filter(r => !taken.has(r.id) && (B.base.get(r.id) || 0) > 0).slice(0, 60);
+    const avail = rows.filter(r => !taken.has(r.id) && (B.base.get(r.id) || 0) > 0).sort((a, b) => B.base.get(b.id) - B.base.get(a.id)).slice(0, 60);
 
-    const alpha = h('input', { type: 'range', min: ALPHA.min, max: ALPHA.max, step: 0.05, value: S.alpha, 'aria-label': 'Studs and duds' });
-    alpha.addEventListener('change', () => { S.alpha = Number(alpha.value); draw(); });
+    const alpha = h('input', { type: 'range', min: K.min, max: K.max, step: 0.05, value: S[key], 'aria-label': 'Studs and duds' });
+    alpha.addEventListener('change', () => { S[key] = Number(alpha.value); draw(); });
     const spread = h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'Keeper inflation spread' },
       ...[['top', 'Top-heavy'], ['flat', 'Flat']].map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(S.spread === k), class: `px-3 py-1 ${S.spread === k ? ACC : 'bg-white dark:bg-slate-900'}`, onclick: () => { S.spread = k; draw(); } }, t)));
     const factor = L2 ? L2.factor : L1 ? L1.factor : 1;
     const note = done ? "This auction is over: base prices, for the players nobody bought." : L2 ? `Live inflation ×${factor.toFixed(2)}: $${fmt(L2.cash)} left across the league for ${fmt(B.N - taken.size)} roster spots.`
       : L1 ? `Keeper inflation ×${factor.toFixed(2)}: keepers cost $${fmt(L1.keeperCost)} and take ${keepers.length} spots, so the rest of the money chases fewer players.` : 'No keepers or picks yet: inflated = base.';
     const priceT = h('table', { class: 'mt-2 w-full text-sm', 'data-prices': '1' },
-      h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, ...['Player', 'Base', 'Inflated', 'Max bid', ''].map(t => h('th', { class: 'py-1 pr-2' }, t)))),
+      h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, ...['Player', 'Base', 'Inflated', 'Max bid', ''].map(t => h('th', { class: 'py-1 pr-2' }, t)))),
       h('tbody', {}, ...avail.map(r => {
         const inf = price(r.id) || 0;
         return h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' },
-          h('td', { class: 'py-1 pr-2' }, `${r.name} `, h('span', { class: 'text-xs text-slate-500' }, r.pos), badge(order?.lists.get(r.id))),
+          h('td', { class: 'py-1 pr-2' }, `${r.name} `, h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, r.pos), badge(order?.lists.get(r.id))),
           h('td', { class: 'py-1 pr-2 tabular-nums' }, `$${Math.round(B.base.get(r.id))}`), h('td', { class: 'py-1 pr-2 tabular-nums font-semibold' }, `$${Math.round(inf)}`),
           h('td', { class: 'py-1 pr-2 tabular-nums' }, `$${Math.max(0, Math.round(Math.min(inf, myMax)))}`),
           h('td', { class: 'py-1 text-xs text-emerald-700 dark:text-emerald-300' }, (needs[r.pos] || 0) > 0 ? 'need' : ''));
@@ -206,23 +207,23 @@ export async function render(el) {
       return { teamId: t.teamId, name: t.name, remainingCash: cash, openSpots: open, maxBid: open > 0 ? Math.max(0, cash - (open - 1) * minBid) : 0 };
     })).sort((a, b) => b.maxBid - a.maxBid);
     const powerT = h('table', { class: 'mt-2 w-full text-sm', 'data-power': '1' },
-      h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500' }, ...['Team', 'Cash left', 'Open spots', 'Max legal bid'].map(t => h('th', { class: 'py-1 pr-2' }, t)))),
+      h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, ...['Team', 'Cash left', 'Open spots', 'Max legal bid'].map(t => h('th', { class: 'py-1 pr-2' }, t)))),
       h('tbody', {}, ...power.map(t => h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${t.teamId === mine ? 'font-semibold text-[#B85636]' : ''}` },
         h('td', { class: 'py-1 pr-2' }, t.name || teamName(state, t.teamId)), h('td', { class: 'py-1 pr-2 tabular-nums' }, `$${fmt(t.remainingCash)}`), h('td', { class: 'py-1 pr-2 tabular-nums' }, fmt(t.openSpots)), h('td', { class: 'py-1 pr-2 tabular-nums' }, `$${fmt(t.maxBid)}`)))));
     const drain = done ? [] : drainNominations(L2 ? L2.live : L1 ? L1.inflated : B.base, rows, taken, needs);
     const log = [...keepers.filter(k => !k.placed).map(k => ({ ...k, amount: k.cost, isKeeper: true, planned: true })), ...picks].map(p =>
-      h('li', { class: 'flex justify-between gap-2', ...(p.isKeeper ? { 'data-keeper': p.planned ? 'planned' : 'placed' } : {}) }, h('span', {}, `${nameOf(p.playerId)} `, h('span', { class: 'text-xs text-slate-500' }, `${posOf(p.playerId)} · ${teamName(state, p.teamId)}${p.isKeeper ? (p.planned ? ' · planned keeper' : ' · keeper') : ''}`)), h('span', { class: 'tabular-nums' }, `$${fmt(p.amount)}`)));
+      h('li', { class: 'flex justify-between gap-2', ...(p.isKeeper ? { 'data-keeper': p.planned ? 'planned' : 'placed' } : {}) }, h('span', {}, `${nameOf(p.playerId)} `, h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${posOf(p.playerId)} · ${teamName(state, p.teamId)}${p.isKeeper ? (p.planned ? ' · planned keeper' : ' · keeper') : ''}`)), h('span', { class: 'tabular-nums' }, `$${fmt(p.amount)}`)));
     const card = (t, ...c) => h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': t }, h('h3', { class: 'font-semibold' }, t), ...c);
     return h('div', { class: 'grid gap-4 lg:grid-cols-2' },
-      card('Prices', h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Base: value over replacement turned into dollars (the top ${B.N} players; the rest of a $${fmt(B.totalBudget)} league budget after $${minBid} a roster spot, by value^${S.alpha.toFixed(2)}). Inflated: after keepers or picks so far. Max bid: the inflated price, capped at what you can legally bid. `, note),
+      card('Prices', h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Base: ${real ? `what players drafted about there went for in 176 real 2026 auctions, scaled to this league's $${fmt(B.totalBudget)}. On 398 other auctions it missed by about $4 a player of a $200 budget.` : `value over replacement turned into dollars (the top ${B.N} players; the rest of a $${fmt(B.totalBudget)} league budget after $${minBid} a roster spot, by value^${S.alpha.toFixed(2)}).`} Inflated: after keepers or picks so far. Max bid: the inflated price, capped at what you can legally bid. `, note),
         // the badges were tested in snake drafts only: say they aren't about these dollars
-        ...(order ? [h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400', 'data-badge-note': '1' }, "Target, Avoid and Dart badges come from the Pre-Season tab: its calls against ADP, tested in snake drafts. They aren't part of these prices, which haven't been tested against real auctions.")] : []),
-        h('div', { class: 'mt-2 flex flex-wrap items-center gap-3 text-sm' }, h('label', { class: 'flex items-center gap-2' }, 'Studs and duds', alpha, h('span', { class: 'tabular-nums' }, S.alpha.toFixed(2))), L2 ? null : spread),
+        ...(order ? [h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400', 'data-badge-note': '1' }, `Target, Avoid and Dart badges come from the Pre-Season tab: its calls against ADP, tested in snake drafts. They aren't part of these prices${real ? '' : ", which haven't been tested against real auctions"}.`)] : []),
+        h('div', { class: 'mt-2 flex flex-wrap items-center gap-3 text-sm' }, h('label', { class: 'flex items-center gap-2' }, 'Studs and duds', alpha, h('span', { class: 'tabular-nums' }, S[key].toFixed(2))), L2 ? null : spread),
         h('div', { class: 'overflow-x-auto' }, priceT)),
       h('div', { class: 'space-y-4' },
         card("Opponents' buying power", powerT),
         card('Nominate to drain budgets', h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, "Pricey players at positions you've filled: nominate them so others spend."),
-          h('ul', { class: 'mt-2 text-sm space-y-1', 'data-drain': '1' }, ...drain.map(r => h('li', { class: 'flex justify-between' }, h('span', {}, `${r.name} `, h('span', { class: 'text-xs text-slate-500' }, r.pos)), h('span', { class: 'tabular-nums' }, `$${Math.round((L2 ? L2.live : L1 ? L1.inflated : B.base).get(r.id))}`))))),
+          h('ul', { class: 'mt-2 text-sm space-y-1', 'data-drain': '1' }, ...drain.map(r => h('li', { class: 'flex justify-between' }, h('span', {}, `${r.name} `, h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, r.pos)), h('span', { class: 'tabular-nums' }, `$${Math.round((L2 ? L2.live : L1 ? L1.inflated : B.base).get(r.id))}`))))),
         card(live ? 'Keepers and picks' : 'Planned keepers', h('ul', { class: 'mt-2 text-sm space-y-1', 'data-log': '1' }, ...log))));
   }
 

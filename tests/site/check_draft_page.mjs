@@ -32,7 +32,7 @@ const picksBody = () => { pickReads++; return allPicks.slice(0, shown); };
 
 // Tailwind is stubbed; the one class the sideways-scroll check depends on (the board's own scroll box) is added by hand
 const PLAYERS = JSON.stringify(F.playersJson());   // the made-up league's players, so every pick resolves
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 for (const width of [1280, 390]) {
   shown = 4; status = 'drafting';
   const ctx = await browser.newContext({ viewport: { width, height: 900 } });

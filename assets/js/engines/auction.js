@@ -47,6 +47,34 @@ export function draftVorp(vals, settings, state = null, names = () => null) {
   return rows.sort((a, b) => b.vorp - a.vorp || b.value - a.value || String(a.id).localeCompare(String(b.id)));
 }
 
+// (Dec 24, 2026) One-quarterback leagues: what a player really goes for, by his place in the draft market. Share of the money above the minimum bids =
+// weight x exp(-(rate x round) ^ shape), round = his overall place / teams. Fit on 176 real 2026 Sleeper auctions (redraft, one QB, no keepers) and
+// graded on others: average miss over the top 120, in $ of a 200 budget, 3.77 on 149 more 2026 auctions and 3.66 on 249 from 2025, against 6.47 and 6.60
+// for value over replacement to the power 1.20 (below), which put 39% of the money on the 12 dearest players; real rooms spend 28-29%.
+// scripts/backtests/auction_prices/. "Studs and duds" raises the shares to a power: 1 = as real rooms pay.
+export const PRICE = { rate: { QB: 0.391, RB: 0.316, WR: 0.311, TE: 0.381 }, weight: { QB: 0.828, RB: 0.918, WR: 0.903, TE: 1 }, shape: 1.054 };
+export const TILT = { min: 0.85, max: 1.15, default: 1 };
+const SKILL = ['QB', 'RB', 'WR', 'TE'];
+/** One starting quarterback a team: the curve was fit there. Superflex and two-QB leagues keep the older rule. */
+export const oneQb = settings => settings.starterSlots.filter(s => s.eligible.includes('QB')).reduce((a, s) => a + s.count, 0) <= 1;
+
+/** Base dollars from real auctions (one-QB leagues). rows: draftVorp's; adp: Map id -> average draft position, where there is one (the Pre-Season tab's
+ *  board); players without one come after, by draft value. The best N - (K and D/ST starts) players are priced, kickers and defenses at the
+ *  minimum. Same shape as baseDollars, and the same total. */
+export function marketDollars(rows, { settings, teams, minBid = 1, tilt = TILT.default, adp = null }) {
+  const N = poolSize(settings), T = settings.numTeams;
+  const totalBudget = (teams || []).reduce((a, t) => a + (Number(t.auctionBudget) || 0), 0) || T * (settings.auction?.budget || 200);
+  const at = r => { const x = adp?.get(r.id); return Number.isFinite(x) ? x : Infinity; };
+  const skill = rows.filter(r => SKILL.includes(r.pos)).sort((a, b) => at(a) - at(b) || b.value - a.value || String(a.id).localeCompare(String(b.id))), kd = rows.filter(r => !SKILL.includes(r.pos));
+  const inPool = skill.slice(0, Math.max(0, N - kd.length)), disc = totalBudget - N * minBid;
+  const share = new Map(inPool.map((r, i) => [r.id, (PRICE.weight[r.pos] * Math.exp(-((PRICE.rate[r.pos] * (i + 1) / T) ** PRICE.shape))) ** tilt])), all = [...share.values()].reduce((a, x) => a + x, 0);
+  const base = new Map(rows.map(r => [r.id, 0]));
+  for (const r of kd.slice(0, N)) base.set(r.id, minBid);
+  for (const r of inPool) base.set(r.id, minBid + (all > 0 ? share.get(r.id) / all : 0) * disc);
+  const order = [...rows].sort((a, b) => base.get(b.id) - base.get(a.id)).map(r => r.id);
+  return { base, pool: new Set([...inPool, ...kd.slice(0, N)].map(r => r.id)), N, totalBudget, minBid, order };
+}
+
 /** Base auction dollars (spec): only the top N by VORP are priced; DiscretionaryPool = sum of every team's budget -
  *  N x minBid; BaseValue = minBid + VORP^alpha / sum(positive VORP^alpha) x DiscretionaryPool for VORP > 0, minBid for
  *  pool players at VORP <= 0, $0 outside the pool. Returns {base: Map id -> $, pool: Set, N, totalBudget, minBid}. */

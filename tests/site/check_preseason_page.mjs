@@ -26,7 +26,7 @@ const RATE = { target: pc(total(1, 'target_early', 'target_mid') / total(2, 'tar
 const first = IDX.boards.find(b => b.status === 'ready' && b.players > 0).season;
 const sleeper = F.sleeperBodies();
 
-const browser = await chromium.launch();
+const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {});
 for (const width of [1280, 390]) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 } });
   const errors = [];
