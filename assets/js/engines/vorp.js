@@ -292,7 +292,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
     const { injury, lastWeekTag } = injuryStatus(news, id, ros, team, behind), tag = injury || lastWeekTag, at = w => (w != null && g.has(w) && linesFor(w)?.p[id] ? weekPts(id, { pos, team }, {}, 0, 1, tag, w === w0 ? !!lastWeekTag : staleTag(tag, news?.depth?.updatedAt, ros.lastGame?.[team]), w) : null);
     const now = at(w0), before = at(overWeek), real = x => x && x.next !== 'sleeper-out'; if (!real(now) && !real(before)) continue;
     const weekly = Object.fromEntries(weeks.map(w => [w, w === w0 && now ? now.pts : 0]));
-    players[id] = { id, pos, nflTeam: team, perGame: 0, avail: 1, ppg: 0, weekly, over: before?.pts || 0, ros: weekly[w0] || 0, range: null, source: 'week', weekOnly: true, next: now?.next || 'ros', wx: now?.wx || 0, injury, lastWeekTag };
+    players[id] = { id, pos, nflTeam: team, perGame: 0, avail: 1, ppg: 0, weekly, over: before?.pts || 0, ros: weekly[w0] || 0, range: null, source: 'week', weekOnly: true, next: now?.next || (g.has(w0) && slWeek ? 'sleeper-out' : 'ros'), wx: now?.wx || 0, injury, lastWeekTag };   // played his first game on Sunday and Sleeper has nothing for him next: "not expected to play", as for anyone
   }
   const kdstOk = kdst && kdst.teams && kdst.season === (state?.season ?? ros?.season) && inSeason;
   const kd = kdstStats(state);

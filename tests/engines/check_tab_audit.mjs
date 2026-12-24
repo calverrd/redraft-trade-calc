@@ -65,7 +65,7 @@ await group("the Rams' bye", () => {
   ok([...t.rows].filter(r => r.nflTeam === 'LA').length === 0 && [...t.rows].some(r => r.nflTeam === 'LAR' && r.pos === 'RB'), "one code beside every Ram's name");
 });
 await group("hasn't played this season", async () => {
-  // 1001 (QB, ARI, on team 1) and 1177 (a receiver nobody has a price for) aren't in the rest-of-season file; Sleeper projects them
+  // 1001 (QB, ARI, on team 1) and 1392 (a kicker) aren't in the rest-of-season file; Sleeper projects them
   const gone = ['1001', '1392'], ros = rosJson(), pos = i => P0[i][1]; for (const i of gone) delete ros.players[i];
   const lines = { cols: ['pass_yd', 'pass_td', 'rush_yd', 'rec', 'rec_yd'], p: Object.fromEntries([...Object.keys(ros.players), ...gone].map(i => [i, pos(i) === 'QB' ? [250, 1.5, 10, 0, 0] : pos(i) === 'RB' ? [0, 0, 60, 2, 15] : [0, 0, 0, 4, 45]])) };
   const { state } = await SL.syncSleeper(F.SLEEPER_LEAGUE, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index: PL.makeIndex(F.playersJson()) });
@@ -80,6 +80,9 @@ await group("hasn't played this season", async () => {
   const free = { ...state, teams: state.teams.map((t, i) => (i ? t : { ...t, roster: t.roster.filter(x => x !== '1001') })) }, C = table({}, { ros, news: news(lines), state: free }), b = W.waiverBoards({ state: free, table: C, usage: null, teamId: '2' });
   ok(C.byId.has('1001') && b.fa.some(r => r.id === '1001') && b.streamers.QB.some(x => x.r.id === '1001') === (b.streamers.QB.length < W.STREAM_SIZE || b.streamers.QB.at(-1).next <= 17), 'on Waivers, he streams like anyone');
   const out = table({}, { ros, news: news(lines, { depth: { updatedAt: '2026-12-17T12:00:00Z', inj: { 1001: ['Out', 'Knee', ''] }, out: {} } }), state }).proj.players['1001']; ok(out && out.weekly[15] === 0 && out.injury === 'Out', 'ruled out: no points, and it says why', J(out));
+  // the Tuesday after his first start, before the morning's file: Week 15 is behind, and Sleeper has nothing for him in 16
+  const tue = T.buildValueTable({ ros, values: valuesJson(), names: names(), settings, state, news: { ...news(lines), sleeper: { season: 2026, built: 'x', weeks: { 15: lines, 16: no } } }, clock: { weekOver: w => w === 15 } }).proj, t1 = tue.players['1001'];
+  ok(tue.nextWeek === 16 && t1 && t1.weekly[16] === 0 && near(t1.over, 17) && t1.next === 'sleeper-out', 'his first start is behind him and the regular one is back: "not expected to play", not "no game left this week"', J([tue.nextWeek, t1]));
   const low = table({}, { ros, news: news({ ...lines, p: { ...lines.p, 1001: [10, 0, 0, 0, 0] } }), state }); ok(!low.proj.players['1001'], 'Sleeper has him under a point: nobody, as before');
 });
 

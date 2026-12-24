@@ -2,13 +2,13 @@
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=9c9be8ad';
-import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds } from '../engines/leagueMath.js?v=93c38f04';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=1294c4b3';
+import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds } from '../engines/leagueMath.js?v=24a9a919';
 import { teamWeek, lineupMoves, lateFlex, MOVE_MIN } from '../engines/lineup.js?v=2f55d2d9';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
-import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=2532aead';
-import { notes } from './chart.js?v=cb8cca10';
+import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=fb6f62d6';
+import { notes } from './chart.js?v=f1a301f9';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
