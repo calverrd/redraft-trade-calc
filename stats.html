@@ -1981,6 +1981,9 @@
       return { q, method, scaled };
     }
     const PROJ_RNG_MINV = 0.5;   // hand-set: smallest full-PPR Proj a range is scaled from (NUMBERS N153)
+    // (Dec 24) as the dynasty site (its NUMBERS N227): the range models learn from games with a target, a carry or a pass. Counting weeks he was on the field and never got the ball, 33% / 43% / 48% of RB / WR / TE
+    // weeks shown under 5 points finished under the floor (2023-2025); at 8 or more, 15-18%
+    const RANGE_LOW_V = 5;
     function projRangeHtml(r, sc, ksc, isKP) {
       const d = PROJ.doc || {}, f1 = x => (Math.round(x * 10) / 10).toFixed(1);
       const badge = `<div class="flex flex-wrap gap-1.5 text-[10px] ${MUTED}"><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">Built ${esc(projStamp(d.built) || '—')}</span><span class="px-1.5 py-0.5 rounded border border-[#d6dbe3] dark:border-[#2e3540]">${!d.wx || !d.wx.built ? 'No forecast in this build' : Object.keys(d.wx.games || {}).length ? `Weather in Proj: forecast of ${esc(projStamp(d.wx.built))}` : `Weather goes into Proj ${WX_PROJ_H} hours before kickoff`}</span></div>`;
@@ -1990,7 +1993,7 @@
       const { q, method, scaled } = R;
       const tile = (lab, v, cap) => `<div class="rounded-md bg-white dark:bg-[#171b21] border border-[#e3e6eb] dark:border-[#2a3039] px-2 py-1 text-center"><div class="text-[10px] font-bold uppercase tracking-wider ${MUTED}">${lab}</div><div class="text-sm font-extrabold tabular-nums">${f1(v)}</div><div class="text-[10px] ${MUTED}">${cap}</div></div>`;
       return box(`<div class="grid grid-cols-3 gap-1.5">${tile('Floor · P20', q[0], '1 in 5 weeks below')}${tile('Median · P50', q[1], 'the middle week')}${tile('Ceiling · P80', q[2], '1 in 5 weeks above')}</div>
-        <div class="text-[11px] ${MUTED}">Proj ${f1(r.v)} is the average week${q[1] < r.v ? ', so it sits above the median: a few big games pull the average up' : ''}. ${isKP ? 'Standard kicker scoring' : scaled ? 'This league\'s scoring' : 'Full PPR'}; ${esc(method)}.</div>`);
+        <div class="text-[11px] ${MUTED}">Proj ${f1(r.v)} is the average week${q[1] < r.v ? ', so it sits above the median: a few big games pull the average up' : ''}. ${isKP ? 'Standard kicker scoring' : scaled ? 'This league\'s scoring' : 'Full PPR'}; ${esc(method)}.${!isKP && r.pos !== 'QB' && r.v < RANGE_LOW_V ? ' The floor counts weeks he gets the ball. A player shown this low often ends with nothing, so expect weeks under it more often than 1 in 5.' : ''}</div>`);
     }
     // (Dec 21 season-moments check on the dynasty site; here Dec 22) his game this week has kicked off: the row says so, so he isn't read as a start for later
     function projBegun(tm) {

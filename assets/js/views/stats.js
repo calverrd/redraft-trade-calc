@@ -36,7 +36,7 @@ export function leaguePack(state, table) {
 export function keepForFullPage(key, msg, at) { try { if (msg) localStorage.setItem(key, JSON.stringify({ ...msg, at })); else localStorage.removeItem(key); } catch { /* the full page opens without the league */ } }
 
 let listener = null;
-const PAGE = './stats.html?v=7ca3d2a1';
+const PAGE = './stats.html?v=4b25c599';
 export const render = el => show(el, { id: 'stats-frame', src: PAGE, title: 'Stats', text: "This season's stats in your league's scoring, the Usage Chart, Schedule Edge and weekly projections. From the dynasty calculator. " });
 /** The Weather tab: the same page showing only its weather part (Dec 23, owner: "Can that be largely directly copied over to the redraft website?"). */
 export const renderWeather = el => show(el, { id: 'weather-frame', src: PAGE + '&view=weather', title: 'Weather', text: "This week's live forecasts, what that weather has done to fantasy points, and which of your players are in it. From the dynasty calculator. " });

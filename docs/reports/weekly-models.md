@@ -79,5 +79,7 @@ Not touched: the 0-100 score, the rest-of-season model, the Buy & Sell score. Th
 - `scripts/proj/`: `build_proj.py`, `mix.py`, `team_context.py` and `mix_model_team.json` are untouched copies of the dynasty site's. Any trouble with the new inputs falls back to the Dec 22 mix by itself.
 - `build-data.yml` also saves `data/next-game.json` and `data/projlog/qbs/`. A next-game file for another week, or none, leaves the forecast as it was.
 - `stats.html` (`rfNext`, `usageNext`), `engines/mispricing.js` (`RF4_W`, `withNextGame`): one set of weights, held together by `check_models.mjs` 1b, which also checks the fitted model's own numbers.
+- `stats.html`, a player's range: shown under 5 points (RB / WR / TE), it now says weeks under the floor come more often than 1 in 5. The range models learn only from games with a touch; counting weeks he never got the ball, 33% (RB), 43% (WR) and 48% (TE) of such weeks finish
+  under it (2023-2025; the dynasty site's N227). Words only: the ranges are the same files.
 
 **Where I'd look hardest for my own error:** the 2026 gains are small and could be chance; the step toward the next game leans on Sleeper's early-week numbers, which were moved back from its closing ones by a rule learned on two weeks of 2026.
