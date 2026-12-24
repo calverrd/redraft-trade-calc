@@ -216,6 +216,11 @@ await check('records on one line', { sleeper: (() => { const b = bodies(), l = b
   await s.page.waitForSelector('#league-dash table tbody tr'); const h = await s.page.evaluate(() => [...document.querySelectorAll('#league-dash table tbody tr')].slice(0, 10).map(r => [...r.children].filter(c => /^\d+-\d+(-\d+)?$/.test(c.textContent) && c.offsetWidth).map(c => getComputedStyle(c).whiteSpace)).flat());
   ok(h.length >= 10 && h.every(x => x === 'nowrap'), 'a W-L or all-play record never breaks in two', h.join());
 });
+for (const width of [320, 360, 375]) await check(`Trade Calc settings at ${width}`, { width }, async s => {
+  await s.go('calc', 'section[aria-label="Side A"] select'); await s.page.locator('summary:text-is("Settings")').click(); await s.page.waitForTimeout(150);
+  const x = await s.page.evaluate(() => { const d = document.querySelector('details[open]'); return { page: document.scrollingElement.scrollWidth, w: document.documentElement.clientWidth, far: Math.max(...[...d.querySelectorAll('input, span, select')].map(e => e.getBoundingClientRect().right)) }; });
+  ok(x.page <= x.w && x.far <= x.w, `the sliders fit a ${width} px phone`, JSON.stringify(x));
+});
 { // the quarterback of team 1 hasn't played this season: not in the rest-of-season file, projected by Sleeper
   const ros = rosJson(), week = ros.asofWeek + 1, id = '1001'; delete ros.players[id]; const lines = Object.entries(F.playersJson().p).filter(([, x]) => ['QB', 'RB', 'WR', 'TE'].includes(x[1])).map(([k, x]) => ({ player_id: k, season: '2026', week, player: { position: x[1] }, stats: k === id ? { pass_yd: 300, pass_td: 2, pts_ppr: 20, gp: 1 } : { rush_yd: 40, rec: 1, rec_yd: 10, pts_ppr: 6, gp: 1 } }));
   await check("hasn't played this season", { files: { '/data/projections_ros.json': ros }, lines }, async s => {

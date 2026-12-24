@@ -1,6 +1,6 @@
 // Tab router. Each tab is a module in views/; a tab that isn't built yet shows which phase builds it.
 import * as league from './views/league.js?v=069b8408';
-import * as calc from './views/calc.js?v=589f22b4';
+import * as calc from './views/calc.js?v=d119a5e5';
 import * as chart from './views/chart.js?v=761b22be';
 import * as keepers from './views/keepers.js?v=a34068da';
 import * as weekly from './views/weekly.js?v=8b7deb6c';

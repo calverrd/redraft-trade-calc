@@ -95,6 +95,8 @@ views. In August, look at the first real draft on it.
 
 - **Dark mode never turns on.** The styles are there, nothing sets the class. Follow the phone, or a switch? The owner's pick, and every tab needs a look first.
 - **ESPN:** a pick traded there shows its old owner until it's made. ESPN couldn't be reached to see what it sends. (The trade deadline is read since the night work.)
+- **Kickers** (Dec 24, tab audit): the league pages take a team's kicker from its last game, Stats takes the one Sleeper projects. On Dec 24 they differed for two teams.
+- **Minimum bids** (Dec 24, tab audit): Waivers can say "$0" in a league whose lowest bid is $1; `waiver_bid_min` isn't read.
 
 ## Never seen live yet
 

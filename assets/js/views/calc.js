@@ -180,7 +180,7 @@ export async function render(el) {
   function drawOpts() {
     const slider = (labelText, min, max, step, value, onInput, show) => {
       const out = h('span', { class: 'tabular-nums w-12 text-right' }, show(value));
-      const r = h('input', { type: 'range', min, max, step, value, class: 'flex-1', 'aria-label': labelText });
+      const r = h('input', { type: 'range', min, max, step, value, class: 'flex-1 min-w-0', 'aria-label': labelText });   // min-w-0 (Dec 24, tab audit): a slider's own least width pushed the page sideways on phones under 385 px
       r.addEventListener('input', () => { out.textContent = show(Number(r.value)); onInput(Number(r.value)); drawSides(); drawResult(); });
       return h('label', { class: 'flex items-center gap-2' }, h('span', { class: 'w-44 shrink-0' }, labelText), r, out);
     };

@@ -1,0 +1,23 @@
+== A. Players whose team today is not the team they last played for (Weeks 4 on, 2021-2025 and 2026 to Week 15)
+player-weeks 633 a season 105 | players {2021: 40, 2022: 41, 2023: 26, 2024: 30, 2025: 40, 2026: 39}
+this week: schedule wrong for 54 of 633. Old team off, new team on: 52, of whom 17 played, 2.0 points each (Sleeper had them at 2.3); new team off, old team on: 2, of whom 0 played
+1 week out: schedule wrong for 80 of 558. Old team off, new team on: 40, of whom 17 played, 2.5 points each (Sleeper had them at 2.6); new team off, old team on: 40, of whom 1 played
+2 out: schedule wrong for 69 of 486. Old team off, new team on: 33, of whom 15 played, 4.3 points each (Sleeper had them at 2.9); new team off, old team on: 36, of whom 2 played
+3 out: schedule wrong for 54 of 406. Old team off, new team on: 26, of whom 15 played, 10.7 points each (Sleeper had them at 7.1); new team off, old team on: 28, of whom 1 played
+  this week, Sleeper projects 5+ and the site shows a bye: 3 player-weeks, scored 7.7 against 6.2 projected
+== B. Players with no game yet this season whom Sleeper projects this week
+projected 1-5: 141 (23 a season), played 97%, projected 2.4, scored 3.1; miss with his number 3.02, with nothing (0) 3.19; next two team games 2.8
+projected 5-10: 24 (4 a season), played 96%, projected 7.4, scored 5.2; miss with his number 4.16, with nothing (0) 5.21; next two team games 5.5
+projected 10-40: 48 (8 a season), played 100%, projected 15.0, scored 12.8; miss with his number 5.26, with nothing (0) 12.81; next two team games 8.2
+by position, 5+: {'QB': {'n': 38, 'proj': 15.2, 'act': 11.8}, 'RB': {'n': 14, 'proj': 9.4, 'act': 9.0}, 'TE': {'n': 3, 'proj': 6.7, 'act': 3.2}, 'WR': {'n': 17, 'proj': 9.8, 'act': 9.1}}
+by season, 5+: better with his number in [(2021, 74.6), (2022, 95.8), (2023, 176.4), (2024, 163.0), (2025, 87.3), (2026, 91.0)] (squared error saved)
+2026:  w            name pos  proj   act
+ 6   Audric Estime  RB  8.24  7.90
+ 6    Tanner McKee  QB 11.97 12.60
+ 7     Josh Jacobs  RB 11.92 20.10
+ 8 Zach Charbonnet  RB  8.10  5.90
+ 9      Joe Milton  QB 12.28 13.16
+10     Kyle McCord  QB 11.93 12.76
+10     Carson Beck  QB 11.02  2.42
+11    Josh Johnson  QB  9.08 10.70
+14   Isiah Pacheco  RB 10.62  8.70
