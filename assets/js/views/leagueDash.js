@@ -2,13 +2,13 @@
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=3fb192dc';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=df132339';
-import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=5c6ed008';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=d2f2aa76';
+import { standings, allPlay, playoffOdds, remainingSos, powerRankings, splitLeague } from '../engines/leagueMath.js?v=93ee08f0';
 import { teamWeek } from '../engines/lineup.js?v=c75f527b';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
-import { fantasyWeeks, weekSource, firstDownNote, weatherText } from '../engines/vorp.js?v=a622b769';
-import { notes } from './chart.js?v=666a96fd';
+import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=d78797d2';
+import { notes } from './chart.js?v=2d3c6990';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
@@ -110,7 +110,7 @@ export async function renderDash(el) {
       h('h4', { class: 'mt-3 font-semibold text-sm' }, 'Bench'),
       h('ul', { class: 'text-sm' }, [...bench, ...(L.late || []).map(id => ({ id, late: gone(id) }))].map(b => h('li', { class: 'flex justify-between border-t border-slate-100 dark:border-slate-800 py-0.5' },
         h('span', {}, `${nm(b.id)} (${posOf(b.id)})`, ...(b.late || !(b.v > 0) ? [] : mark(b.id))), h('span', { class: 'tabular-nums text-slate-500' }, b.late ? b.late : b.v == null ? 'no projection' : `${fmt(b.v, 1)}${proj.players[b.id] && !proj.players[b.id].weekly[w] ? ` · ${why(b.id)}` : ''}`)))),
-      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, `${weekSource(proj)}${firstDownNote(proj)}${proj.sleeperWeek ? ` Sleeper's numbers are from ${timeText(m.sleeper.built)}.` : ''}${kd.length ? ` ${kd.map(p => (p === 'DST' ? 'D/ST' : p)).join(' and ')}: the Schedule Edge projection, in ${kdstScoringText(proj, kd)}.` : ''}${live && !blind ? ` A player whose game has started can't be moved, so he keeps his spot and his points (your lineup as of ${timeText(state.syncedAt)}).` : ''}${dnp ? ' DNP = missed his last game, no word yet on this one.' : ''} Players in your IR spots are left out.`));
+      h('p', { class: 'mt-2 text-xs text-slate-500 dark:text-slate-400' }, `${weekSource(proj)}${proj.sleeperWeek ? ` Sleeper's numbers are from ${timeText(m.sleeper.built)}.` : ''}${kd.length ? ` ${kd.map(p => (p === 'DST' ? 'D/ST' : p)).join(' and ')}: the Schedule Edge projection, in ${kdstScoringText(proj, kd)}.` : ''}${live && !blind ? ` A player whose game has started can't be moved, so he keeps his spot and his points (your lineup as of ${timeText(state.syncedAt)}).` : ''}${dnp ? ' DNP = missed his last game, no word yet on this one.' : ''} Players in your IR spots are left out.`));
   }
 
   // ---------- ROS: power rankings + playoff weeks ----------

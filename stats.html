@@ -151,6 +151,11 @@
     <div id="wxRoot" class="space-y-4"></div>
   </section>
 </main>
+<script type="module">
+  // first downs, long plays and yardage bonuses in a projection: the same rates as the rest of the site (engines/extras.js). Runs after the page's own script
+  import { extraPoints, EXTRA_KEYS } from './assets/js/engines/extras.js?v=8f69f8f7';
+  setExtras({ extraPoints, EXTRA_KEYS });
+</script>
 <script>
     // ==== (redraft-trade-calc) shim: what the dynasty hub page supplies to its Stats tab, filled from this site ====
     // The Stats tab (views/stats.js) answers this page's "dtc-ready" with an "rtc-stats-league" message: the synced
@@ -264,8 +269,12 @@
       rush_att: 'car', rush_yd: 'ry', rush_td: 'rtd', rush_2pt: 'r2', rush_fd: 'rfd',
       rec: 'rec', rec_yd: 'cy', rec_td: 'ctd', rec_2pt: 'c2', rec_fd: 'cfd', fum: 'fum', fum_lost: 'fl', st_td: 'sttd',
       pass_td_40p: 'ptd40', pass_td_50p: 'ptd50', rush_td_40p: 'rtd40', rush_td_50p: 'rtd50', rec_td_40p: 'ctd40', rec_td_50p: 'ctd50' };
-    // Per-game yardage bonuses. Sleeper lists them as ranges (100–199, 200+), so by default a 200-yard game earns only the
-    // 200+ bonus; STATS_BONUS_STACK = true pays both. To be confirmed against Sleeper's own weekly points.
+    // (Dec 24) nflverse counts a touchdown as a first down and Sleeper doesn't: 2026 Weeks 1-15, first downs minus touchdowns = Sleeper's count in all but 10 of 4,023 player-games (before: 1,311 off).
+    const STATS_FD_TD = { pass_fd: 'ptd', rush_fd: 'rtd', rec_fd: 'ctd' };
+    // Sleeper's extra points for a first down by position (a quarterback's count his passing ones), a 20-carry game, a 25-completion game and a quarterback's rushing touchdown
+    const STATS_POS_FD = { bonus_fd_qb: 'QB', bonus_fd_rb: 'RB', bonus_fd_wr: 'WR', bonus_fd_te: 'TE' }, STATS_COUNT = { bonus_rush_att_20: ['car', 20], bonus_pass_cmp_25: ['cmp', 25] };
+    // Per-game yardage bonuses. Sleeper lists them as ranges (100–199, 200+), so a 200-yard game earns only the 200+ bonus, and nothing in a league that has only the
+    // 100-199 one (Dec 24: checked against Sleeper's own weekly points in 1,003 leagues); STATS_BONUS_STACK = true pays both.
     let STATS_BONUS_STACK = false;
     const STATS_BONUS = [['bonus_pass_yd_300', 'py', 300, 'bonus_pass_yd_400'], ['bonus_pass_yd_400', 'py', 400, null],
       ['bonus_rush_yd_100', 'ry', 100, 'bonus_rush_yd_200'], ['bonus_rush_yd_200', 'ry', 200, null],
@@ -281,7 +290,7 @@
     }
     // Offensive keys a league scores that the stats rows can't count (shown on the tab so a total is never silently off)
     function statsScoringGaps(sc) {
-      const known = new Set([...Object.keys(STATS_LINEAR), 'pass_inc', ...STATS_BONUS.map(b => b[0]), ...Object.keys(STATS_POS_REC)]);
+      const known = new Set([...Object.keys(STATS_LINEAR), 'pass_inc', ...STATS_BONUS.map(b => b[0]), ...Object.keys(STATS_POS_REC), ...Object.keys(STATS_POS_FD), ...Object.keys(STATS_COUNT), 'bonus_rush_td_qb']);
       return Object.keys(sc || {}).filter(k => !known.has(k));
     }
     function statsRowObj(cols, row) { const o = {}; cols.forEach((c, i) => { o[c] = row[i]; }); return o; }
@@ -289,6 +298,11 @@
       sc = sc && Object.keys(sc).length ? sc : STATS_STD_SC;
       let pts = 0;
       for (const k in STATS_LINEAR) if (sc[k]) pts += sc[k] * (Number(r[STATS_LINEAR[k]]) || 0);
+      for (const k in STATS_FD_TD) if (sc[k]) pts -= sc[k] * (Number(r[STATS_FD_TD[k]]) || 0);
+      const n = c => Number(r[c]) || 0;
+      for (const k in STATS_POS_FD) if (sc[k] && pos === STATS_POS_FD[k]) pts += sc[k] * (n('pfd') - n('ptd') + n('rfd') - n('rtd') + n('cfd') - n('ctd'));
+      for (const k in STATS_COUNT) if (sc[k] && n(STATS_COUNT[k][0]) >= STATS_COUNT[k][1]) pts += sc[k];
+      if (sc.bonus_rush_td_qb && pos === 'QB') pts += sc.bonus_rush_td_qb * n('rtd');
       if (sc.pass_inc) pts += sc.pass_inc * Math.max(0, (Number(r.att) || 0) - (Number(r.cmp) || 0));
       for (const k in STATS_POS_REC) if (sc[k] && pos === STATS_POS_REC[k]) pts += sc[k] * (Number(r.rec) || 0);
       const rry = (Number(r.ry) || 0) + (Number(r.cy) || 0);
@@ -296,7 +310,7 @@
         if (!sc[k]) return;
         const v = stat === 'rry' ? rry : (Number(r[stat]) || 0);
         if (v < cut) return;
-        if (!STATS_BONUS_STACK && next && sc[next] && v >= STATS_NEXT_CUT[next]) return;   // the higher range pays instead
+        if (!STATS_BONUS_STACK && next && v >= STATS_NEXT_CUT[next]) return;   // the higher range pays instead, if the league has it
         pts += sc[k];
       });
       return Math.round(pts * 100) / 100;
@@ -1729,6 +1743,17 @@
       if (typeof sc.fgmiss === 'number' && stats.fgmiss == null) t += sc.fgmiss * Object.keys(stats).filter(k => /^fgmiss_/.test(k)).reduce((a, k) => a + (Number(stats[k]) || 0), 0);
       return t;
     }
+    // (Dec 24) a QB / RB / WR / TE line: Sleeper's own first downs run 2.2-2.6 times too high, its 40-yard catches 4-5 times, and it has no yardage bonuses, so those come from his yards,
+    // catches, carries and touchdowns instead (engines/extras.js; scripts/backtests/scoring_extras/)
+    let EXTRAS = null;
+    // the engine's script runs before DOMContentLoaded or not at all, so until then the table waits instead of showing numbers that would change
+    const extrasPending = () => !EXTRAS && document.readyState === 'loading';
+    document.addEventListener('DOMContentLoaded', () => { if (!EXTRAS) try { if (st.tab === 'stats' && STV.sub === 'proj') renderProj(); } catch (e) { /* not drawn yet */ } });
+    function setExtras(x) { EXTRAS = x; try { if (st.tab === 'stats' && STV.sub === 'proj') renderProj(); } catch (e) { /* not drawn yet */ } }
+    function projOff(stats, sc, pos) {
+      if (!EXTRAS) return projPts(stats, sc);
+      return projPts(stats, Object.fromEntries(Object.entries(sc).filter(([k]) => !EXTRAS.EXTRA_KEYS.has(k)))) + EXTRAS.extraPoints(stats, pos, sc);
+    }
     const PROJ_QB6 = { pass_yd: 0.04, pass_td: 6, pass_int: -4, rush_yd: 0.1, rush_td: 6, fum_lost: -2 };
     // (Dec 23 2026, owner: "If it effects our projections, i want it implemented immediately") Weather in Proj: what the forecast at the last projections run does to a position in that
     // team's game, in percent (scripts/proj/wx.py, proj.json "wx"; tested in scripts/backtests/weather_proj; NUMBERS N205, N206). Every scoring format moves by the same percent.
@@ -1759,7 +1784,7 @@
       const six = pos === 'QB' && (Number(sc.pass_td) || 0) >= 5 && o && o[1] != null;
       let v, slv = null, oSc = null;
       if (s && s.stats) {
-        slv = projPts(s.stats, sc);
+        slv = projOff(s.stats, sc, pos);
         // (Dec 8) ours in this league's scoring: our PPR number plus the same scoring adjustment Sleeper's own line gets
         // (TE premium, 4-pt TDs, bonuses come from Sleeper's stat projection), so Proj sits between Sleeper and Ours.
         // (Dec 11, Fable R30-02) Our PPR number counts an interception -2 (nflverse); Sleeper's stored pts_ppr counts it
@@ -1965,6 +1990,7 @@
       const pane = document.getElementById('projPane');
       if (!pane) return;
       if (!PROJ.doc) { projLoad(); pane.innerHTML = `<div class="p-4 text-xs ${MUTED}">${PROJ.err || 'Loading this week\'s projections…'}</div>`; return; }
+      if (extrasPending()) return;
       if (PROJ.pos !== 'DST' && SCHED.season !== Number(PROJ.doc.season)) loadSched(Number(PROJ.doc.season));   // which games have kicked off (D/ST loads its own season's)
       const { sc, league } = statsScoringNow();
       const sid2p = new Map(); P.forEach(p => { if (p && p.sleeperId) sid2p.set(String(p.sleeperId), p); });

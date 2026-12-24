@@ -212,7 +212,10 @@ function oracle({ S, D, M, KD = {} }, id, w) {
   if (/^(Out|Doubt)/i.test(tagIn(S, D, id))) return null;   // on IR with a line from Sleeper: his projection decides (accuracy.md), so it's checked like anyone's
   const at = m => sw.cols.reduce((a, c, i) => a + (m[c] || 0) * sw.p[id][i], 0), ppr = at(PPR); if (ppr < 1) return null;
   const k = pos === 'QB' && sc.pass_td >= 5 ? Math.max(0.8, Math.min(1.6, at(QB6) / ppr)) : 1;
-  return Math.max(0, at(sc) + k * mix) * wet(S.tmOf(id), S.file('data/projections_ros.json', D.t)?.players?.[id]?.pos || pos);   // a back Sleeper lists as a receiver: the site has him as the projections do
+  // (Dec 24) first downs aren't Sleeper's column (a tenth of the yards for everyone) but what players at his position get from their carries, catches and yards (engines/extras.js; the rates written out again here)
+  const col = c => { const i = sw.cols.indexOf(c); return i < 0 ? 0 : sw.p[id][i]; }, F = { QB: [0.2672, 0.0089, 0, 0], RB: [0.082, 0.0251, 0.0119, 0.1974], WR: [0, 0.0401, 0.0236, 0.2079], TE: [0, 0.0921, 0.0382, 0.046] }[S.file('data/projections_ros.json', D.t)?.players?.[id]?.pos || pos] || [0, 0, 0, 0];
+  const fd = (sc.rush_fd || 0) * (F[0] * col('rush_att') + F[1] * col('rush_yd')) + (sc.rec_fd || 0) * (F[2] * col('rec_yd') + F[3] * col('rec')) + (sc.pass_fd || 0) * (pos === 'QB' ? 0.04 * col('pass_yd') : 0);
+  return Math.max(0, at({ ...sc, rush_fd: 0, rec_fd: 0, pass_fd: 0 }) + fd + k * mix) * wet(S.tmOf(id), S.file('data/projections_ros.json', D.t)?.players?.[id]?.pos || pos);   // a back Sleeper lists as a receiver: the site has him as the projections do
 }
 /** The week the site should be on: the first one whose games weren't all final at the last morning build, or the next once under half its teams were left
  *  (docs/reports/accuracy.md, the owner's rule), never past the league's last week. null: the league's season is over. */

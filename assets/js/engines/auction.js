@@ -7,7 +7,7 @@
 // FLEX / SF split by `eligible`). Kickers and defenses have no market value: the league's starting K / DST slots are
 // filled with the best ones (this season's points per start in the league, else none) at VORP 0, so they go for the
 // minimum bid and take their roster spots.
-import { replacementBaselines, totalRosterSpots, kdstRates } from './vorp.js?v=a622b769';
+import { replacementBaselines, totalRosterSpots, kdstRates } from './vorp.js?v=d78797d2';
 
 // "Studs-and-Duds" exponent on VORP: 1.0 = dollars proportional to VORP, higher = more of the money on the top players.
 // Default 1.20 and the 1.0-1.35 range are the spec's (CLAUDE.md §3B), a common auction-value setting; not fitted here.

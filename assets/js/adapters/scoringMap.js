@@ -52,5 +52,8 @@ export function mapEspnScoring(items = []) {
     if (it.statId === 53) for (const [slot, x] of own) scoring[REC_BONUS[slot]] = Math.round((Number(x) - v) * 1000) / 1000;
     else if (own.length) byPosition.push(it.statId);
   }
+  // (Dec 24) ESPN pays a first down on a touchdown too, as the NFL's own count does; Sleeper, whose keys these are, doesn't, and the site counts them Sleeper's way. So an ESPN league's first-down points go on its
+  // touchdowns as well. From a scoring guide (fantasyfootballhelper.com, "points per first down"), not checked against a real ESPN box score.
+  for (const [fd, td] of [['pass_fd', 'pass_td'], ['rush_fd', 'rush_td'], ['rec_fd', 'rec_td']]) if (scoring[fd]) scoring[td] = (scoring[td] || 0) + scoring[fd];
   return { scoring, unmapped, byPosition };
 }

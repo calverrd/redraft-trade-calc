@@ -40,7 +40,7 @@ const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
 {
   const box = USAGE_BOX.map(k => ({ rec: 50, cy: 600, ctd: 4, fl: 1, cfd: 30 }[k] || 0));
   ok(near(boxPoints(box, USAGE_BOX, 'TE', { rec: 1, bonus_rec_te: 0.5, rec_yd: 0.1, rec_td: 6, fum_lost: -2 }), 50 + 25 + 60 + 24 - 2), '1.5 TEP: a TE\'s catches score rec + bonus_rec_te');
-  ok(near(boxPoints(box, USAGE_BOX, 'WR', { rec: 1, bonus_rec_te: 0.5, rec_yd: 0.1, rec_td: 6, rec_fd: 0.5 }), 50 + 60 + 24 + 15), 'a WR gets no TE bonus; first downs score when the league scores them');
+  ok(near(boxPoints(box, USAGE_BOX, 'WR', { rec: 1, bonus_rec_te: 0.5, rec_yd: 0.1, rec_td: 6, rec_fd: 0.5 }), 50 + 60 + 24 + 13), 'a WR gets no TE bonus; first downs score when the league scores them, touchdowns not among them (as on Sleeper)');
   const usage = { x: ['xfp', 'rec_x', 'ptd_x', 'int_x', 'td_x'], box: USAGE_BOX };
   const u = { s: { g: 10, xg: 10, box, x: [150, 40, 0, 0, 5], td: 4 } };
   const full = expectedPpg(u, usage, 'WR', { rec: 1 }), half = expectedPpg(u, usage, 'WR', { rec: 0.5 });

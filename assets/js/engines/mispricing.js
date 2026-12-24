@@ -91,6 +91,7 @@ export function roleForecast(pos, u) {
 const LINEAR = { pass_cmp: 'cmp', pass_att: 'att', pass_yd: 'py', pass_td: 'ptd', pass_int: 'int', pass_2pt: 'p2', pass_fd: 'pfd',
   rush_att: 'car', rush_yd: 'ry', rush_td: 'rtd', rush_2pt: 'r2', rush_fd: 'rfd', rec: 'rec', rec_yd: 'cy', rec_td: 'ctd', rec_2pt: 'c2',
   rec_fd: 'cfd', fum: 'fum', fum_lost: 'fl', st_td: 'sttd' };
+const FD_TD = { pass_fd: 'ptd', rush_fd: 'rtd', rec_fd: 'ctd' };   // (Dec 24) nflverse counts a touchdown as a first down, Sleeper doesn't
 const BONUS_REC = { QB: 'bonus_rec_qb', RB: 'bonus_rec_rb', WR: 'bonus_rec_wr', TE: 'bonus_rec_te' };
 
 /** Points from box-score totals under a scoring map. cols = usage.json "box" names, box = their totals. */
@@ -98,6 +99,7 @@ export function boxPoints(box, cols, pos, scoring) {
   const v = Object.fromEntries(cols.map((c, i) => [c, box[i] || 0]));
   let pts = 0;
   for (const [k, c] of Object.entries(LINEAR)) if (scoring[k]) pts += scoring[k] * (v[c] || 0);
+  for (const [k, c] of Object.entries(FD_TD)) if (scoring[k]) pts -= scoring[k] * (v[c] || 0);
   if (scoring[BONUS_REC[pos]]) pts += scoring[BONUS_REC[pos]] * (v.rec || 0);
   return pts;
 }

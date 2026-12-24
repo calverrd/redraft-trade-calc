@@ -12,6 +12,8 @@
 import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import { execFileSync } from 'node:child_process';
 import { RF3_W, RF3_THIN, ROLE_W, ROLE_W2, roleForecast } from '../../assets/js/engines/mispricing.js';
 import { buildProjections, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
+import * as EXTRAS from '../../assets/js/engines/extras.js';
+import { boxPoints } from '../../assets/js/engines/mispricing.js';
 import { uncounted, kdstProjector, leagueKdst, kdstKeys, needsOwnScoring, kdstScoringText, K_STD, DEF_STD } from '../../assets/js/engines/kdst.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..'), rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, f), 'utf8'));
@@ -25,7 +27,20 @@ const sb = { document: doc, location: { origin: 'http://x', search: '' }, localS
   fetch: u => { const f = path.join(ROOT, String(u).split('?')[0].replace(/^\.\//, '')); return Promise.resolve(/^https?:/.test(String(u)) || !fs.existsSync(f) ? { ok: false, status: 404, json: () => Promise.reject(new Error('404')) } : { ok: true, json: async () => JSON.parse(fs.readFileSync(f, 'utf8')) }); } };
 sb.window = Object.assign(sb, { innerWidth: 1280, addEventListener() {}, postMessage() {} }); sb.window.parent = sb.window;
 const ctx = vm.createContext(sb); vm.runInContext(js, ctx, { timeout: 10000 });
+sb.__x = EXTRAS; ok(/import \{ extraPoints, EXTRA_KEYS \} from '\.\/assets\/js\/engines\/extras\.js/.test(html), 'the Stats page takes its first downs and bonuses from engines/extras.js');
+vm.runInContext('setExtras(__x)', ctx);
 const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(${s})`)), give = (k, v) => { sb[k] = JSON.parse(JSON.stringify(v)); };
+
+// ---------- 0. real games: first downs and bonuses as Sleeper counts them (Dec 24, checked against its points in 1,003 leagues) ----------
+{
+  const P = (r, pos, sc) => { give('__r', r); give('__s', sc); return J(`statsPoints(__r, '${pos}', __s)`); };
+  ok(P({ rec: 7, cy: 90, ctd: 2, cfd: 6 }, 'WR', { rec_fd: 1 }) === 4 && P({ car: 18, ry: 70, rtd: 1, rfd: 5, rec: 2, cy: 12, cfd: 1 }, 'RB', { rush_fd: 0.5, rec_fd: 1 }) === 3 && P({ py: 250, ptd: 3, pfd: 14 }, 'QB', { pass_fd: 0.5 }) === 5.5, 'a touchdown is not a first down on Sleeper (nflverse counts it as one)');
+  ok(boxPoints([7, 90, 2, 6, 14, 3, 5, 1], ['rec', 'cy', 'ctd', 'cfd', 'pfd', 'ptd', 'rfd', 'rtd'], 'WR', { rec_fd: 1, pass_fd: 0.5, rush_fd: 2 }) === 4 + 5.5 + 8, "the same on Buy & Sell's side (engines/mispricing.js)");
+  ok(P({ pfd: 14, ptd: 3, rfd: 2, rtd: 1 }, 'QB', { bonus_fd_qb: 1 }) === 12 && P({ cfd: 6, ctd: 2, rfd: 1 }, 'WR', { bonus_fd_wr: 1, bonus_fd_te: 5 }) === 5, 'extra points a first down by position: his own position only, a passer\'s count his passes');
+  ok(P({ cy: 205 }, 'WR', { bonus_rec_yd_100: 3 }) === 0 && P({ cy: 205 }, 'WR', { bonus_rec_yd_100: 3, bonus_rec_yd_200: 5 }) === 5 && P({ cy: 199 }, 'WR', { bonus_rec_yd_100: 3, bonus_rec_yd_200: 5 }) === 3, 'the 100-yard bonus is for 100-199 yards');
+  ok(P({ car: 20 }, 'RB', { bonus_rush_att_20: 2 }) === 2 && P({ car: 19 }, 'RB', { bonus_rush_att_20: 2 }) === 0 && P({ cmp: 25 }, 'QB', { bonus_pass_cmp_25: 1 }) === 1 && P({ rtd: 2 }, 'QB', { bonus_rush_td_qb: 1 }) === 2 && P({ rtd: 2 }, 'RB', { bonus_rush_td_qb: 1 }) === 0, '20-carry and 25-completion games, and a quarterback\'s rushing touchdowns');
+  ok(J("statsScoringGaps({ rec: 1, bonus_fd_te: 1, bonus_rush_att_20: 1, rec_40p: 1 })").join() === 'rec_40p', 'what still cannot be counted is said');
+}
 
 // ---------- 1. Role Forecast and the score ----------
 {
@@ -70,11 +85,12 @@ const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(
   const STATS_ = ['pass_att', 'pass_yd', 'pass_td', 'pass_int', 'carries', 'rush_yd', 'rush_td', 'targets', 'rec', 'rec_yd', 'rec_td', 'fum_lost', 'two_pt'];
   const ros = { season: 2026, asofWeek: 15, stats: STATS_, byes: {}, lastGame: {}, players: Object.fromEntries(Object.entries(S).map(([id, [pos]]) => [id, { pos, team: 'KC', avail: 0.9, pg: STATS_.map(() => 1), games: [16, 17, 18] }])) };
   const PPR = { pass_yd: 0.04, pass_td: 4, pass_int: -2, rush_yd: 0.1, rush_td: 6, rec: 1, rec_yd: 0.1, rec_td: 6, fum_lost: -2 };
-  const LG = { 'full PPR': PPR, 'half PPR': { ...PPR, rec: 0.5 }, '1.5 TEP': { ...PPR, bonus_rec_te: 0.5 }, '6-point passing TDs': { ...PPR, pass_td: 6, pass_int: -4 }, '5-point passing TDs': { ...PPR, pass_td: 5 } };
-  const raw = Object.fromEntries(Object.entries(S).map(([id, [pos, v]]) => { const st = Object.fromEntries(COLS.map((c, i) => [c, v[i]])); st.pts_ppr = COLS.reduce((a, c, i) => a + (c === 'pass_int' ? -1 : PPR[c]) * v[i], 0); if (pos === 'TE') st.bonus_rec_te = st.rec; return [id, { stats: st, player: { position: pos }, team: 'KC', opponent: 'DEN' }]; }));
+  const LG = { 'full PPR': PPR, 'half PPR': { ...PPR, rec: 0.5 }, '1.5 TEP': { ...PPR, bonus_rec_te: 0.5 }, '6-point passing TDs': { ...PPR, pass_td: 6, pass_int: -4 }, '5-point passing TDs': { ...PPR, pass_td: 5 }, 'first downs, long plays and yardage bonuses': { ...PPR, rush_fd: 1, rec_fd: 1, pass_fd: 0.5, bonus_fd_te: 0.5, rec_40p: 2, rush_40p: 2, rec_td_40p: 2, bonus_rec_yd_100: 3, bonus_rush_yd_100: 3, bonus_pass_yd_300: 3 } };
+  const FD = { rec_fd: 30, rush_fd: 20, rec_40p: 9 };   // Sleeper's own first downs, made absurd: neither side may use them
+  const raw = Object.fromEntries(Object.entries(S).map(([id, [pos, v]]) => { const st = { ...Object.fromEntries(COLS.map((c, i) => [c, v[i]])), ...FD }; st.pts_ppr = COLS.reduce((a, c, i) => a + (c === 'pass_int' ? -1 : PPR[c]) * v[i], 0); if (pos === 'TE') st.bonus_rec_te = st.rec; return [id, { stats: st, player: { position: pos }, team: 'KC', opponent: 'DEN' }]; }));
   const run = (doc, sc) => { give('__doc', doc); give('__sl', raw); give('__sc', sc);
     const a = J('(() => { PROJ.doc = __doc; PROJ.sl = __sl; return Object.keys(__sl).map(i => [i, projOf(i, __sc).v]); })()');
-    const cols = [...COLS, 'bonus_rec_te'], slp = Object.fromEntries(Object.entries(S).map(([id, [pos, v]]) => [id, [...v, pos === 'TE' ? v[5] : 0]]));
+    const cols = [...COLS, 'bonus_rec_te', ...Object.keys(FD)], slp = Object.fromEntries(Object.entries(S).map(([id, [pos, v]]) => [id, [...v, pos === 'TE' ? v[5] : 0, ...Object.values(FD)]]));
     const b = buildProjections({ ros, settings: { ...DEFAULT_SETTINGS, scoring: sc }, news: { week: doc, sleeper: { season: 2026, weeks: { 16: { cols, p: slp } } }, depth: { inj: {} } } });
     return a.map(([i, v]) => [i, v, b.players[i].weekly[16], b.players[i].next]); };
   const doc = { season: 2026, week: 16, blend, p: P, m, mix: { form: 'test' }, teams: ['KC', 'DEN'] };

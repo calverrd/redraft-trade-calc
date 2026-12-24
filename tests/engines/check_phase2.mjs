@@ -1,7 +1,8 @@
 // Phase 2 gate, offline, on made-up data: node tests/engines/check_phase2.mjs
 // Keeper pick-shift math, VORP replacement baselines (FLEX / SF eligibility splits, 1.5 TE premium), the value
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
-import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, needsExtras, extraRates, firstDownNote, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
+import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
+import { extras, extraPoints, RATES, ODDS, EXTRA_KEYS } from '../../assets/js/engines/extras.js';
 import { optimalLineup, weekLineup, exactStarts, nestedSlots, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, buildKeeperCtx, solve } from '../../assets/js/engines/keeper.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
@@ -26,8 +27,19 @@ const S = (slot, count, eligible) => ({ slot, count, eligible });
   ok(near(scoreLine({ two_pt: 1 }, 'QB', { pass_2pt: 2, rush_2pt: 3, rec_2pt: 4 }), 2) && near(scoreLine({ two_pt: 1 }, 'RB', { pass_2pt: 2, rush_2pt: 3, rec_2pt: 4 }), 3) && near(scoreLine({ two_pt: 1 }, 'TE', { pass_2pt: 2, rush_2pt: 3, rec_2pt: 4 }), 4), 'two-point conversions scored as passing / rushing / receiving by position');
   ok(near(scoreLine({ carries: 10, pass_att: 30 }, 'QB', { rush_att: 0.1, pass_att: 0.05 }), 2.5), 'carries score as rush_att; pass_att scores');
   ok(near(scoreLine({ targets: 9 }, 'WR', { rec: 1 }), 0), 'targets alone score nothing');
-  const u = unprojectedKeys({ rec: 1, pass_fd: 0.5, bonus_rec_yd_100: 3, fum_rec: 2, def_td: 6, fgm: 3, pass_yd: 0.04 }, rosJson().stats);
-  ok(u.join() === 'bonus_rec_yd_100,pass_fd', 'scoring rules the model has no column for are listed (offense only)', u.join());
+  const u = unprojectedKeys({ rec: 1, pass_fd: 0.5, bonus_rec_yd_100: 3, rush_something_new: 1, fum_rec: 2, def_td: 6, fgm: 3, pass_yd: 0.04 }, rosJson().stats);
+  ok(u.join() === 'rush_something_new', 'scoring rules nothing here covers are listed (offense only)', u.join());
+  {
+    // first downs, long plays and yardage bonuses (extras.js, Dec 24)
+    const wr1 = { rec: 6, rec_yd: 80, rec_td: 0.5 }, x = extras(wr1, 'WR'), bands = ['rec_0_4', 'rec_5_9', 'rec_10_19', 'rec_20_29', 'rec_30_39', 'rec_40p'].reduce((a, k) => a + x[k], 0);
+    ok(near(x.rec_fd, 80 * RATES.rec_fd[1].WR[0] + 6 * RATES.rec_fd[1].WR[1]) && x.rec_fd > 2.5 && x.rec_fd < 4 && x.bonus_fd_wr === x.rec_fd, "80 yards on 6 catches is about 3 first downs, and a receiver's first-down bonus counts the same ones", x.rec_fd);
+    ok(Math.abs(bands / 6 - 1) < 0.06, "catches by length add up to his catches", bands);
+    ok(x.bonus_rec_yd_100 > 0.2 && x.bonus_rec_yd_100 < 0.35 && x.bonus_rec_yd_200 < 0.02 && extras({ ...wr1, rec_yd: 10 }, 'WR').bonus_rec_yd_100 === 0, 'the chance of 100 yards from 80 projected is about a quarter', x.bonus_rec_yd_100);
+    ok(Object.values(ODDS).every(([k, least, by]) => Object.keys(by).every(pos => { const f = v => extras({ [k === 'rush_rec_yd' ? 'rush_yd' : k]: v }, pos); return [least, least * 2, least * 3].map(v => f(v)).every((o, i, a) => Object.values(o).every(n => Number.isFinite(n) && n >= 0) && (!i || Object.keys(ODDS).every(b => o[b] >= a[i - 1][b]))); })), 'more yards never means a smaller chance of a bonus');
+    const qb1 = extras({ pass_yd: 250, pass_att: 34, pass_td: 1.6, pass_int: 0.8, rush_att: 4, rush_yd: 20 }, 'QB'); ok(near(qb1.bonus_fd_qb, qb1.pass_fd + qb1.rush_fd) && qb1.pass_fd > 9 && qb1.pass_fd < 11, "a quarterback's first-down bonus counts his passing ones", qb1.pass_fd);
+    ok(extraPoints(wr1, 'WR', { rec: 1, rec_yd: 0.1 }) === 0 && Object.keys(extras(wr1, 'K')).length === 0 && near(scoreLine(wr1, 'WR', { rec: 1, rec_yd: 0.1 }), 14), 'a league without them scores as before');
+    ok(near(scoreLine({ pass_att: 30, fum_lost: 0.5 }, 'QB', { pass_inc: -1, pass_sack: -1, fum: -1 }), -(30 * 0.352 + 30 * 0.072 + 0.5 * 2.46)) && near(scoreLine({ rush_td: 0.5 }, 'QB', { rush_td: 6, bonus_rush_td_qb: 2 }), 4) && near(scoreLine({ rush_td: 0.5 }, 'RB', { rush_td: 6, bonus_rush_td_qb: 2 }), 3), 'incompletions, sacks and fumbles from a rest-of-season line; the QB rushing TD bonus is only his');
+  }
 }
 
 // ---------- replacement baselines ----------
@@ -362,7 +374,8 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const pts = (id, sc) => cols.reduce((t, c, i) => t + (sc[c] || 0) * slp[id][i], 0);
   ok(B.sleeperWeek && Math.abs(B.players[wr].weekly[w0] - (pts(wr, settings.scoring) + 0.3 * (20 - pts(wr, PPR)))) < 1e-9 && B.players[wr].next === 'blend', "next week = Sleeper in this league's scoring, moved our share of the way");
   const fd = buildProjections({ ros, settings: { ...settings, scoring: { ...settings.scoring, rec_fd: 1 } }, state, news: { week: wkb, sleeper } });
-  ok(Math.abs(fd.players[wr].weekly[w0] - B.players[wr].weekly[w0] - 4) < 1e-9, 'scoring the rest-of-season model has no column for (first downs) counts next week');
+  const fdw = extras(Object.fromEntries(cols.map((c, i) => [c, slp[wr][i]])), 'WR').rec_fd;
+  ok(Math.abs(fd.players[wr].weekly[w0] - B.players[wr].weekly[w0] - fdw) < 1e-9 && fdw > 0, 'first downs count next week, at the rate his yards and catches bring');
   const six6 = { pass_yd: 0.04, pass_td: 6, pass_int: -4 }, q6 = buildProjections({ ros, settings: { ...settings, scoring: { ...PPR, pass_td: 6 } }, state, news: { week: wkb, sleeper } });
   ok(Math.abs(q6.players[qb].weekly[w0] - (pts(qb, { ...PPR, pass_td: 6 }) + 0.6 * (21 - pts(qb, six6)))) < 1e-9, '6-point passing TD leagues use the 6-point QB number, in its own scoring');
   ok(B.players[te].weekly[w0] < 1 && B.players[te].next === 'sleeper-out', 'Sleeper has him under a point: our 9 does not count');
@@ -370,7 +383,7 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const mixed = { ...wkb, m: { [wr]: -1.4, [qb]: 2, [te]: 3 }, mix: { form: 'test' } }, X = (sc, wk2 = mixed) => buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { week: wk2, sleeper } }).players;
   const M1 = X(settings.scoring), M2 = X({ ...settings.scoring, rec_fd: 1 }), M6 = X({ ...PPR, pass_td: 6 }), qk = Math.max(0.8, Math.min(1.6, pts(qb, six6) / pts(qb, PPR)));
   ok(Math.abs(M1[wr].weekly[w0] - (pts(wr, settings.scoring) - 1.4)) < 1e-9 && M1[wr].next === 'mix', "next week with the mix = Sleeper in this league's scoring + m");
-  ok(Math.abs(M2[wr].weekly[w0] - M1[wr].weekly[w0] - 4) < 1e-9, 'the same points in other scoring, on top of what Sleeper projects there');
+  ok(Math.abs(M2[wr].weekly[w0] - M1[wr].weekly[w0] - fdw) < 1e-9, 'the same points in other scoring, on top of what Sleeper projects there');
   ok(Math.abs(M6[qb].weekly[w0] - (pts(qb, { ...PPR, pass_td: 6 }) + 2 * qk)) < 1e-9 && qk > 1, "6-point passing TDs: a QB's points scaled by Sleeper's 6-point number over its 4-point one", qk);
   ok(M1[te].next === 'sleeper-out' && M1[te].weekly[w0] < 1, 'Sleeper has him under a point: the mix does not count either');
   ok(X(settings.scoring, { ...mixed, p: {} })[wr].next === 'mix', 'a player with a mix and no number of ours still gets it');
@@ -381,22 +394,13 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const old = buildProjections({ ros, settings, state, news: { sleeper: { ...sleeper, season: ros.season - 1 } } });
   ok(!old.sleeperWeek && old.players[wr].weekly[w0] === base.players[wr].weekly[w0], "last season's Sleeper file is not used");
 
-  // (Dec 23, audit) first downs, completions and fumbles in the weeks after next: his projected yards (attempts, lost fumbles) x his position's rate this season
+  // (Dec 24) first downs, completions and fumbles: extras.js for the coming week and the ones after it, from his projected yards, catches and carries. It took over from the audit's season rates (which counted a
+  // touchdown as a first down, and left the coming week to Sleeper)
   {
-    const use = usageJson(), box = use.box, tot = (pos, c) => Object.values(use.players).filter(p => p.pos === pos).reduce((a, p) => a + p.s.box[box.indexOf(c)], 0);
-    for (const p of Object.values(use.players)) { const at = c => box.indexOf(c), b = p.s.box; b[at('cfd')] = +(b[at('cy')] / 20).toFixed(2); b[at('rfd')] = +(b[at('ry')] / 18).toFixed(2); b[at('fl')] = 1; b[at('fum')] = 2; }
-    const sc = { ...PPR, rec_fd: 1, rush_fd: 0.5, fum: -1 }, F1 = buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { week: wkb, sleeper, usage: use } }), F0 = buildProjections({ ros, settings: { ...settings, scoring: PPR }, state, news: { week: wkb, sleeper, usage: use } });
-    const w2 = F1.weeks.slice(1).find(w => F1.players[wr].weekly[w] > 0), l = line(wr), add = l.rec_yd * tot('WR', 'cfd') / tot('WR', 'cy') + 0.5 * l.rush_yd * (tot('WR', 'ry') ? tot('WR', 'rfd') / tot('WR', 'ry') : 0) - 2 * l.fum_lost;
-    ok(w2 && near(F1.players[wr].perGame - F0.players[wr].perGame, add, 1e-9) && add > 1, 'later weeks: a receiver\'s first downs from his projected yards, and fumbles from the ones he loses', `${F1.players[wr].perGame - F0.players[wr].perGame} vs ${add}`);
-    ok(near(F1.players[wr].weekly[w0] - F0.players[wr].weekly[w0], 4, 1e-9), 'the coming week still counts what Sleeper projects, no more');
-    ok([...(F1.extras || [])].sort().join() === 'fum,rec_fd,rush_fd' && !F1.unprojected.some(k => /_fd|^fum$/.test(k)) && F0.extras.length === 0, 'and they\'re no longer listed as left out', JSON.stringify([F1.extras, F1.unprojected]));
-    ok(buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { usage: { ...use, season: 2025 } } }).extras?.length === 0 && buildProjections({ ros, settings: { ...settings, scoring: sc }, state }).unprojected.join() === 'fum,rec_fd,rush_fd', 'without this season\'s box scores: as before, and said so');
-    ok(/week \d+ are Sleeper's/.test(firstDownNote(F1)) && firstDownNote(F0) === '' && firstDownNote({ ...F1, sleeperWeek: false }) === '', 'the coming week\'s first downs are Sleeper\'s, and a league that pays for them is told what they are', firstDownNote(F1));
-    { // (Dec 23, Gemini) without this season's box scores the later weeks have no first downs, but the coming week's are still Sleeper's: the sentence stays
-      const noBox = buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { week: wkb, sleeper } });
-      ok(noBox.sleeperWeek && !noBox.extras.length && firstDownNote(noBox) === firstDownNote(F1), 'without the box scores the first-downs sentence is still there', firstDownNote(noBox));
-    }
-    ok(needsExtras({ scoring: { rush_fd: 1 } }) && !needsExtras({ scoring: PPR }) && Object.keys(extraRates(use, 2026, { pass_cmp: 0.1 })).join() === 'pass_cmp', 'only a league that pays for them reads the file');
+    const sc = { ...PPR, rec_fd: 1, rush_fd: 0.5, fum: -1 }, F = scoring => buildProjections({ ros, settings: { ...settings, scoring }, state, news: { week: wkb, sleeper } }), F1 = F(sc), F0 = F(PPR), l = line(wr), x = extras({ ...l, rush_att: l.carries ?? l.rush_att ?? 0 }, 'WR');
+    ok(near(F1.players[wr].perGame - F0.players[wr].perGame, x.rec_fd + 0.5 * x.rush_fd - 1.92 * l.fum_lost, 1e-9) && x.rec_fd > 1, 'later weeks: a receiver\'s first downs from his projected yards and catches, and fumbles from the ones he loses', `${F1.players[wr].perGame - F0.players[wr].perGame} vs ${x.rec_fd}`);
+    ok([...F1.extras].sort().join() === 'fum,rec_fd,rush_fd' && !F1.unprojected.some(k => /_fd|^fum$/.test(k)) && F0.extras.length === 0, 'and they\'re listed as worked out, not as left out', JSON.stringify([F1.extras, F1.unprojected]));
+    ok(buildProjections({ ros: null, settings: { ...settings, scoring: sc }, state }).extras.length === 0, 'no projections: nothing listed');
   }
   // (Dec 23, audit) Sleeper's live answer read the way build_sleeper_week.py reads it
   {

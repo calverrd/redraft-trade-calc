@@ -5,10 +5,10 @@
 // (cwendt94/espn-api); ESPN publishes no docs for it.
 
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
-import { mapEspnScoring } from './scoringMap.js?v=f1234849';
+import { mapEspnScoring } from './scoringMap.js?v=a370b127';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=98db039c';
-import { playoffRounds } from '../engines/vorp.js?v=a622b769';
+import { playoffByes } from './sleeper.js?v=baf95144';
+import { playoffRounds } from '../engines/vorp.js?v=d78797d2';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];

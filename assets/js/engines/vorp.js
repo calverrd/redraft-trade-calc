@@ -12,6 +12,8 @@
 
 import { nestedSlots, exactStarts } from './lineup.js?v=c75f527b';
 
+import { extraPoints, EXTRA_KEYS, LINE_KEYS } from './extras.js?v=8f69f8f7';
+
 // nflverse team codes (ROS model, kdst.json) vs this site's (Sleeper DST ids): only the Rams differ
 const SITE_TEAM = { LA: 'LAR' };
 const NFLVERSE_TEAM = { LAR: 'LA' };
@@ -41,45 +43,24 @@ export function statKeys(stat, pos) {
     case 'targets': return [];
     case 'rec': return ['rec', POS_BONUS_REC[pos]];   // bonus_rec_te etc. are extra points per catch on top of rec
     case 'two_pt': return [TWO_PT[pos]];
+    case 'rush_td': return pos === 'QB' ? ['rush_td', 'bonus_rush_td_qb'] : ['rush_td'];
     default: return [stat];
   }
 }
 
-/** Points per game from one per-game stat line ({stat: value}) under `scoring`. */
+/** Points per game from one per-game stat line ({stat: value}) under `scoring`; what the line has no column for (first downs, long plays, yardage bonuses...) is
+ *  worked out from what it has (extras.js). */
 export function scoreLine(line, pos, scoring) {
   let pts = 0;
   for (const [stat, v] of Object.entries(line)) for (const k of statKeys(stat, pos)) if (k && scoring[k]) pts += v * scoring[k];
-  return pts;
+  return pts + extraPoints({ ...line, rush_att: line.carries ?? line.rush_att ?? 0 }, pos, scoring, LINE_KEYS);
 }
 
-// (Dec 23, audit) Scoring the model has no column for but the season's box scores do (data/usage.json): first downs, completions, incompletions, fumbles.
-// Sleeper's line for the coming week has them, the rest-of-season model doesn't, so in a league that pays a point a first down the best 24 backs averaged 26.7
-// one week and 15.1 the next. Later weeks: his projected yards (attempts, fumbles lost) x what players at his position have averaged on them this season. Tested on
-// 2021-2025 (cutoffs 4-14, season-to-date yards standing in for the projection): average miss on an RB's rushing first downs 0.84 a game against 2.48
-// with none, a WR's receiving ones 0.80 against 2.49, a TE's 0.61 against 2.00, a QB's passing ones 1.86 against 10.97. His own rate did no better (QB
-// rushing aside, 0.56 against 0.63), so there is nothing here to set by hand. docs/reports/audit-fixes-dec23.md has the table.
-// The coming week still has Sleeper's own first downs, and those are a tenth of the projected yards for every player: about twice what happens (a back's
-// rushes, 2021-2026: 5.0 a game projected, 2.6 real). Putting these rates there too moves the number both sites' Stats pages show, so it waits for both;
-// until then firstDownNote says so.
-const EXTRA = {   // Sleeper's key: [the model's stat it goes with, the season's rate per unit of it from position totals]
-  pass_fd: ['pass_yd', t => t.pfd / t.py], rush_fd: ['rush_yd', t => t.rfd / t.ry], rec_fd: ['rec_yd', t => t.cfd / t.cy],
-  pass_cmp: ['pass_att', t => t.cmp / t.att], pass_inc: ['pass_att', t => 1 - t.cmp / t.att], fum: ['fum_lost', t => t.fum / t.fl]
-};
-/** Does this league pay for any of them (so the season's box scores are needed)? */
-export const needsExtras = settings => Object.keys(EXTRA).some(k => settings?.scoring?.[k]);
-/** {key: {pos: rate}} for the ones the league pays for; {} without the season's file. */
-export function extraRates(usage, season, scoring) {
-  if (!usage?.players || !usage.box || Number(usage.season) !== Number(season)) return {};
-  const keys = Object.keys(EXTRA).filter(k => scoring?.[k]); if (!keys.length) return {};
-  const tot = {}; for (const p of Object.values(usage.players)) { const t = (tot[p.pos] ||= {}); usage.box.forEach((c, i) => { t[c] = (t[c] || 0) + (p.s?.box?.[i] || 0); }); }
-  return Object.fromEntries(keys.map(k => [k, Object.fromEntries(Object.entries(tot).map(([pos, t]) => { const r = EXTRA[k][1](t); return [pos, Number.isFinite(r) ? r : 0]; }))]));
-}
-
-// Offensive scoring keys the model has no column for (first downs, yardage bonuses, completions...): listed so the
-// page can say their points aren't in the projection. Defense, kicker and IDP keys don't apply to the stat model.
+// Offensive scoring keys the projections can't cover (a kick returner's yards, a fumble recovered...): listed so the
+// page can say their points aren't in them. Defense, kicker and IDP keys don't apply to the stat model.
 const OFFENSE_KEY = /^(pass_|rush_|rec|bonus_(pass|rush|rec|fd)|fum$|fum_lost)/;
 export function unprojectedKeys(scoring, stats) {
-  const used = new Set();
+  const used = new Set(LINE_KEYS);
   for (const s of stats) for (const pos of ['QB', 'RB', 'WR', 'TE']) for (const k of statKeys(s, pos)) used.add(k);
   return Object.entries(scoring).filter(([k, v]) => v && OFFENSE_KEY.test(k) && !used.has(k) && !/^fum_re[ct]/.test(k)).map(([k]) => k).sort();
 }
@@ -224,7 +205,8 @@ export function sleeperLines(rows, season, week) {
   const cols = [...new Set(Object.values(st).flatMap(l => Object.keys(l)))].sort();
   return { cols, p: Object.fromEntries(Object.entries(st).map(([id, l]) => [id, cols.map(c => l[c] || 0)])) };
 }
-const statPts = (cols, vals, sc) => cols.reduce((a, c, i) => a + (sc[c] ? sc[c] * vals[i] : 0), 0);
+// (Sleeper's first downs, long plays and catches by length are replaced: extras.js)
+const statPts = (cols, vals, sc, pos) => cols.reduce((a, c, i) => a + (sc[c] && !EXTRA_KEYS.has(c) ? sc[c] * vals[i] : 0), 0) + extraPoints(Object.fromEntries(cols.map((c, i) => [c, vals[i]])), pos, sc);
 // clock (engines/gameClock.js, optional; Dec 22): a week whose last game is over by Sleeper's schedule is behind us, whatever the file says (an
 // old file, or the hours between Monday night and the morning's build).
 export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null, news = null, clock = null }) {
@@ -237,20 +219,20 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
   const qb6 = (settings.scoring?.pass_td ?? 4) >= 5;   // (Dec 22) was 6: the Stats page's rule, so both read a 5-point league the same way
   // one player's points in the week being set (w0), or in the one the site has just moved on from (overWeek: Monday's players, for the
   // power rankings): {pts, next: where they come from, out}
-  const weekPts = (id, p, line, perGame, avail, tag, stale, w) => {
+  const weekPts = (id, p, line, perGame, avail, tag, stale, w, scoring = settings.scoring) => {
     const model = modelFor(w), sW = linesFor(w);
     let pts = perGame * avail, next = 'ros';
     const six = p.pos === 'QB' && qb6, v = model ? wk.p[id] : null, ours = v ? (six && v[1] != null ? v[1] : v[0]) : null;
     const same = six && v?.[1] != null ? QB6_SCORING : PPR_SCORING;   // the scoring our number is in
-    const s = sW ? sW.p[id] : null, sLeague = s ? Math.max(0, statPts(sW.cols, s, settings.scoring)) : 0;
-    const sPpr = s ? statPts(sW.cols, s, PPR_SCORING) : 0;
+    const s = sW ? sW.p[id] : null, sLeague = s ? Math.max(0, statPts(sW.cols, s, scoring, p.pos)) : 0;
+    const sPpr = s ? statPts(sW.cols, s, PPR_SCORING, p.pos) : 0;
     const m = model && Number.isFinite(wk.m?.[id]) ? wk.m[id] : null;   // the learned mix: points to add to Sleeper's number
     if (sW && sPpr < SLEEPER_MIN) { pts = sLeague; next = 'sleeper-out'; }
     else if (sW && m != null) {
-      const k = p.pos === 'QB' && qb6 && sPpr > 0 ? Math.max(0.8, Math.min(1.6, statPts(sW.cols, s, QB6_SCORING) / sPpr)) : 1;
-      pts = Math.max(0, statPts(sW.cols, s, settings.scoring) + k * m); next = 'mix';
+      const k = p.pos === 'QB' && qb6 && sPpr > 0 ? Math.max(0.8, Math.min(1.6, statPts(sW.cols, s, QB6_SCORING, p.pos) / sPpr)) : 1;
+      pts = Math.max(0, statPts(sW.cols, s, scoring, p.pos) + k * m); next = 'mix';
     }
-    else if (sW && ours != null) { pts = Math.max(0, sLeague + (wk.blend?.[p.pos] ?? 0) * (ours - statPts(sW.cols, s, same))); next = 'blend'; }
+    else if (sW && ours != null) { pts = Math.max(0, sLeague + (wk.blend?.[p.pos] ?? 0) * (ours - statPts(sW.cols, s, same, p.pos))); next = 'blend'; }
     else if (sW) { pts = sLeague; next = 'sleeper'; }
     else if (ours != null) {
       const den = scoreLine(line, p.pos, same);
@@ -263,11 +245,9 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
     const out = (model && (wk.late_out || []).includes(id)) || !!(tag && !stale && !back && (LONG_OUT.test(tag) || WEEK_OUT.test(tag)));
     return out ? { pts: 0, next: 'out', out, wx: 0 } : { pts, next, out, wx };
   };
-  const extra = inSeason ? extraRates(news?.usage, ros.season, settings.scoring) : {};
   if (inSeason) {
     for (const [id, p] of Object.entries(ros.players)) {
       const line = Object.fromEntries(ros.stats.map((s, i) => [s, p.pg[i] || 0]));
-      for (const k in extra) line[k] = (extra[k][p.pos] || 0) * (line[EXTRA[k][0]] || 0);
       const perGame = scoreLine(line, p.pos, settings.scoring);
       const g = teamGames[p.team];
       const { injury, lastWeekTag } = injuryStatus(news, id, ros, p.team, behind), tag = injury || lastWeekTag, stale = !!lastWeekTag;
@@ -315,7 +295,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
   // who've been started have data, so the usual "best player left over" would sit far below the waiver wire). With
   // every team projected, the usual replacement level works and no override is needed.
   const kdstReplacement = kdstOk ? {} : Object.fromEntries(Object.entries(kd.posAvg).map(([pos, a]) => [pos, a * weeks.length]));
-  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, byes: inSeason ? ros.byes || null : null, overWeek, behind, weekModel: !!weekModel, sleeperWeek: !!slWeek, inSeason: !!inSeason, weatherGames: weekModel ? wxGames(wk) : 0, kdstReplacement, kdst: !!kdstOk, kdstInLeague: kdstOk ? kdst.inLeague || { K: false, DST: false } : null, kdstUncounted: kdstOk ? kdst.uncounted || null : null, unprojected: ros ? unprojectedKeys(settings.scoring, [...ros.stats, ...Object.keys(extra)]) : [], extras: Object.keys(extra) };
+  return { players, weeks, asofWeek: asof, nextWeek: weeks[0] ?? null, byes: inSeason ? ros.byes || null : null, overWeek, behind, weekModel: !!weekModel, sleeperWeek: !!slWeek, inSeason: !!inSeason, weatherGames: weekModel ? wxGames(wk) : 0, kdstReplacement, kdst: !!kdstOk, kdstInLeague: kdstOk ? kdst.inLeague || { K: false, DST: false } : null, kdstUncounted: kdstOk ? kdst.uncounted || null : null, unprojected: ros ? unprojectedKeys(settings.scoring, ros.stats) : [], extras: inSeason ? Object.keys(settings.scoring || {}).filter(k => settings.scoring[k] && LINE_KEYS.has(k)) : [] };
 }
 
 /** "weather −12%" for a player whose number this week the forecast moves enough to show, else ''. */
@@ -327,9 +307,6 @@ const madeFrom = proj => proj.sleeperWeek && proj.weekModel ? `Week ${proj.nextW
   : proj.sleeperWeek ? `Week ${proj.nextWeek} is Sleeper's projection in this league's scoring; our matchup model is added once the week before is over.`
   : proj.weekModel ? `Week ${proj.nextWeek} comes from our matchup model (usage, betting line, opponent, teammates out).`
   : `Week ${proj.nextWeek} is each player's rest-of-season rate times his chance of playing.`;
-/** (Dec 23, audit) What to know about the coming week in a league that pays for first downs (see EXTRA), whether or not the later weeks have them; '' in any
- *  other. */
-export const firstDownNote = proj => (proj.sleeperWeek && [...(proj.extras || []), ...(proj.unprojected || [])].some(k => /_fd$/.test(k)) ? ` First downs in week ${proj.nextWeek} are Sleeper's, one for every ten projected yards. Really it's about half that, so everyone's points for that week read high.` : '');
 
 /**
  * Replacement baselines. `players` is a list of {id, pos, pts}. Each slot's starts (numTeams x count) go, one at a
