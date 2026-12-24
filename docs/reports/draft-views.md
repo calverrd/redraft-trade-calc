@@ -1,6 +1,9 @@
 # Draft Board: Players, Odds, and what waiting costs (Dec 24, 2026)
 
-Status: built locally (branch `draft-views`). Not pushed. Held until after Week 18, like every model change; needs Gemini's audit, a confirmation pass on its fixes, and the owner's push.
+Status: live Dec 24, 2026. It was held for after Week 18 at first; after Gemini's review the owner typed "Push when ready". It changes the snake Draft tab only: no value, projection or other tab.
+
+**Gemini's pass (Dec 24):** six questions confirmed, no blockers, nothing to fix here. Its one unmeasured answer was checked: treating the players' odds as independent moves the waiting cost by 2% at most
+(60,000 runs of the race itself, on two dynasty boards; the code is the same). Its review also led to a fix on the dynasty site, in a part this site doesn't have.
 
 **Owner's ask (Dec 24):** refine the dynasty draft board until noon; "Your work will also influence our redraft draft board too." He liked boards that grey players out as they're drafted, and a heat map of how likely
 a player is to be there.
