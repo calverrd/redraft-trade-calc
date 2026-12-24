@@ -135,7 +135,7 @@ After 1 to 3 games the forecast misses by 3.2 (RB), 2.7 (WR) and 1.9 (TE) points
 | 150 and 200 players a list | `snapshot_values.py` `MIN_ROWS` | The floors `build_redraft_data.py` has for the same lists |
 | Half of the games left | `mispricing.js` `MOSTLY_OUT` | Judgement, a display cut: said on a Sell High card, and off the stash list |
 | 5 named under the stash list | `waivers.js` `AWAY_SIZE` | Display |
-| Under 4 games, or not seen for 2 weeks | `views/waivers.js` | When a stash line says how thin or old his season is. Display |
+| Under 4 games, or not seen for 2 finished weeks | `views/waivers.js` | When a stash line says how thin or old his season is. Display |
 | Week 1 | `keeper.js` `planningOwnDraft` | Judgement: a draft that hasn't run on the platform by the end of Week 1 was held somewhere else |
 
 ## Checks
@@ -147,6 +147,8 @@ After 1 to 3 games the forecast misses by 3.2 (RB), 2.7 (WR) and 1.9 (TE) points
 - **After each commit,** the engine and page suites pass, so the branch can stop at any of the first nine. Fixes 2, 4 and 8 were also taken out one at a time, and all three: the rest passes every suite. The season moments were run on the finished branch only.
 - **Two real leagues** (the owner's keeper and redraft leagues, read from Sleeper), every tab before and after: what moved is what's listed above. Keepers, Draft, Pre-Season and Weekly are the same to the letter in the keeper league.
 - **On GitHub, Dec 24:** the first run after the push failed one page check, "the rules box stays open when a number in it changes" (fix 18, K3); the same code passed everything on the second. The box learned that it's open from a browser event that comes a moment after the click, so a change in that very instant closed it. Nobody is that fast by hand. It now looks at itself when the tab redraws, with a check for that instant (audit page 72).
+- **The first data build with the new builder, Dec 24, 7:05 am:** Travis Hunter counts (13 games: 16 targets, 12 catches, 123 yards, a touchdown and 45 rushing yards, 32.8 points in full PPR; the file from the day before had him at −2.0), and all 32 defenses have their fourth-down stops (0.66 a game). So the D/ST numbers of a league that pays for them count them, and the pages have stopped saying they don't. The checks that still expected the file from before failed on the new one; they go by the file's own columns now.
+- **Found by that run:** the small print on the stash list, "last played week 14" (fix 8), counted the week being played. From Friday to Monday one missed game, or a bye, was enough for it, not two. It counts finished weeks now, and the season moments work the line out from the stats file for every stash (that check fails on the old rule). One rule in the test was short as well: in the league's last week, once a player's team has played, "DNP" is the right mark for a Doubtful tag, not "D". On the new data the season moments pass (15,858 checks, two of them after that correction), and so does every other suite.
 - **Phone width (390 px):** Waivers, Buy & Sell, Trade Calc and Cheat Sheet looked at. No sideways scroll, no page errors.
 
 ## Gemini's pass, Dec 23

@@ -48,7 +48,7 @@ export const HALF = { pass_yd: 0.04, pass_td: 4, pass_int: -1, pass_2pt: 2, rush
 export const PPR = { pass_yd: 0.04, pass_td: 4, pass_int: -2, pass_2pt: 2, rush_yd: 0.1, rush_td: 6, rush_2pt: 2, rec: 1, rec_yd: 0.1, rec_td: 6, rec_2pt: 2, fum_lost: -2 };
 // Sleeper's default kicker and D/ST scoring, and one that isn't (points for long kicks and yards allowed count more)
 export const KD_STD = { fgm_0_19: 3, fgm_20_29: 3, fgm_30_39: 3, fgm_40_49: 4, fgm_50p: 5, xpm: 1, fgmiss: -1, xpmiss: -1, sack: 1, int: 2, fum_rec: 2, def_td: 6, st_td: 6, def_st_td: 6, safe: 2, ff: 1, def_st_ff: 1, def_st_fum_rec: 1, blk_kick: 2, pts_allow_0: 10, pts_allow_1_6: 7, pts_allow_7_13: 4, pts_allow_14_20: 1, pts_allow_28_34: -1, pts_allow_35p: -4 };
-export const KD_ODD = { ...KD_STD, fgm_30_39: 4, fgm_40_49: 6, fgm_50p: 8, xpm: 2, sack: 2, int: 4, fum_rec: 4, pts_allow_0: 20, pts_allow_1_6: 14, pts_allow_7_13: 8, pts_allow_14_20: 4, def_4_and_stop: 2 };   // the last: a key real leagues use and no data file here has
+export const KD_ODD = { ...KD_STD, fgm_30_39: 4, fgm_40_49: 6, fgm_50p: 8, xpm: 2, sack: 2, int: 4, fum_rec: 4, pts_allow_0: 20, pts_allow_1_6: 14, pts_allow_7_13: 8, pts_allow_14_20: 4, def_4_and_stop: 2 };   // the last: fourth-down stops, which the stats file has a column for from Dec 24, 2026
 const STD9 = ['QB', 'RB', 'RB', 'WR', 'WR', 'TE', 'FLEX', 'FLEX', 'FLEX'];
 
 /**

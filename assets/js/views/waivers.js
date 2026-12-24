@@ -30,8 +30,10 @@ export async function render(el) {
   const sel = teamSelect(state.teams, team);
   sel.addEventListener('change', () => { team = sel.value; setMyTeam(state, team); draw(); });
 
-  // (Dec 23, audit) under a stash's name: how thin his season is (under 4 games), and the week he was last seen when that's more than a bye ago
-  const seen = x => [x.games < 4 ? `${x.games} game${x.games === 1 ? '' : 's'}` : null, usage && x.last != null && usage.throughWeek - x.last >= 2 ? `last played week ${x.last}` : null].filter(Boolean).join(' · ');
+  // (Dec 23, audit) under a stash's name: how thin his season is (under 4 games), and the week he was last seen when that's more than a bye ago.
+  // (Dec 24) Counted in finished weeks: from Friday the stats file has the week being played too, which made one missed game, or a bye, look like two.
+  const done = usage ? Math.min(usage.throughWeek, proj.nextWeek == null ? 18 : proj.nextWeek - 1) : 0;
+  const seen = x => [x.games < 4 ? `${x.games} game${x.games === 1 ? '' : 's'}` : null, usage && x.last != null && done - x.last >= 2 ? `last played week ${x.last}` : null].filter(Boolean).join(' · ');
   function draw() {
     const b = waiverBoards({ state, table, usage, teamId: team, progress: m.progress });
     const kids = [h('p', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-fa-count': b.fa.length }, `${b.fa.length} free agents with a value or projection (not on any roster or IR).`)];

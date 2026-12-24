@@ -180,10 +180,11 @@ const tagIn = (S, D, id) => { const d = S.file('data/depth.json', D.t); return d
 /** The injury file's day as the pages write it (Central time here): "Wed, Dec 23". */
 const tagDate = (S, D) => new Date(S.file('data/depth.json', D.t).updatedAt).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric' });
 /** Is an Out or Doubtful tag of his about week W's game? Not while his team still has an earlier one to play (Monday night's teams, once the site is on
- *  the next week), and not before the first Thursday at least two days after its last one (accuracy.md: practice reports start on Wednesday). */
+ *  the next week), and not before the first Thursday at least two days after its last one (accuracy.md: practice reports start on Wednesday).
+ *  (Dec 24) Nor once his team has played week W: in the league's last week there is no next one to move on to, so on its Monday a tag is about the game he missed. */
 function aboutWeek(S, D, id, W) {
   const B = Date.parse(S.file('data/depth.json', D.t).updatedAt), tm = S.file('data/projections_ros.json', D.t)?.players?.[id]?.team || S.tmOf(id), G = Array.from({ length: W - 1 }, (_, i) => S.gameOf(i + 1, tm)).filter(Boolean);
-  if (G.some(g => !S.games_done(g, B))) return false;
+  if (G.some(g => !S.games_done(g, B))) return false; const own = S.gameOf(W, tm); if (own && S.games_done(own, B)) return false;
   let d = G.length ? Math.floor(Date.parse(G.at(-1).date) / DAY) + 2 : 0; while (new Date(d * DAY).getUTCDay() !== 4) d++; return Math.floor(B / DAY) >= d;
 }
 /** Whoever is on IR is marked in every list that says whom to start or add, and nobody else is. rows: [[id, the text beside him that a phone shows too]].
@@ -214,8 +215,8 @@ function rightWeek(S, t = S.now) {
   const G = S.games(w), left = G.filter(g => !S.games_done(g, B)).length; if (left < G.length / 2 && w < S.lastWeek) w++; return w;
 }
 
-/** That league scores fourth-down stops, which no file here has: the pages have to say they're not in the D/ST numbers. */
-const NOT4TH = /not counting fourth-down stops/i;
+/** That league scores fourth-down stops. The stats file has a column for them from Dec 24 on, and then the D/ST numbers count them; with a file from before, the pages have to say they don't. */
+const NOT4TH = /not counting fourth-down stops/i, right4th = ({ S, D }, x) => NOT4TH.test(x) === !S.file(`data/stats/${S.season}.json`, D.t)?.def?.cols?.includes('stop4');
 /** Does the league start a kicker or a D/ST, in scoring of its own? */
 const kdOdd = S => !!S.LG.kd && S.LG.kd !== KD_STD;
 /** This week's kickers and defenses as Stats → Projections has them, in the league's scoring: {"16|HOU": 12.3, "16|<kicker's id>": 9.1}. */
@@ -249,7 +250,7 @@ async function league(at, X) {
     const mis = shown.filter(x => x.id && locked.includes(x.id) && Math.abs(x.v - S.pts(x.id, W, D.t)) > 0.06); ok(`${at}: players who have started show their points so far`, !mis.length, mis.map(x => `${x.raw} ${x.v}, really ${S.pts(x.id, W, D.t)}`).join('; '));
     let seen = 0; const off = []; shown.concat(lu.bench.map(b => ({ id: byName[bare(b[0] || '')], v: parseFloat(b[1]), raw: b[0] }))).forEach(x => { if (!x.id || started(x.id)) return; const o = oracle(X, x.id, W); if (o == null) return; seen++; if (Math.abs(o - x.v) > 0.06) off.push(`${x.raw} ${x.v}, file ${o.toFixed(2)}`); });
     ok(`${at}: numbers are the files' in the league's scoring (${seen} players)`, seen >= Math.min(3, my.filter(id => !started(id) && S.gameOf(W, S.tmOf(id))).length / 2) && !off.length, off.join('; ') || `only ${seen} could be checked`);
-    if (kdOdd(S)) ok(`${at}: says its kicker and D/ST numbers are in this league's scoring`, /K and D\/ST: [^.]*in your league's scoring/i.test(lu.text) && NOT4TH.test(lu.text), lu.text.slice(-300));
+    if (kdOdd(S)) ok(`${at}: says its kicker and D/ST numbers are in this league's scoring`, /K and D\/ST: [^.]*in your league's scoring/i.test(lu.text) && right4th(X, lu.text), lu.text.slice(-300));
     ok(`${at}: the total is the sum of the rows`, Math.abs(shown.reduce((a, x) => a + (x.v || 0), 0) - lu.total) <= 0.05 * shown.length + 0.06, `${lu.total} vs ${shown.reduce((a, x) => a + (x.v || 0), 0).toFixed(1)}`);
     // no better legal lineup from players who can still go in: every value as shown on the page
     const val = Object.fromEntries([...shown.filter(x => x.id).map(x => [x.id, x.v]), ...lu.bench.map(b => [byName[bare(b[0] || '')], parseFloat(b[1]) || 0])]), open = my.filter(id => !started(id) && id in val).map(id => ({ pos: S.posOf(id), v: val[id] }));
@@ -328,7 +329,7 @@ async function waivers(at, X, x) {
   const { S, page, M, D } = X, W = rightWeek(S, D.t); if (M.fresh === 'pre_draft') return;
   const B = await page.evaluate(() => { const secs = [...document.querySelectorAll('#view section[aria-label$="streamers"]')].map(s => [s.getAttribute('aria-label').split(' ')[0], [...s.querySelectorAll('li')].map(li => [li.querySelector('.font-medium').textContent.trim(), li.querySelector('.text-xs').textContent.trim(), parseFloat(li.lastElementChild.textContent), li.firstElementChild.textContent])]);
     const t = [...document.querySelectorAll('#view table')].find(z => /Lineup gain/.test(z.textContent)), st = [...document.querySelectorAll('#view table')].find(z => /Role Forecast/.test(z.textContent)), nm = r => r.querySelector('.font-medium')?.textContent.trim();
-    return { h: [...document.querySelectorAll('#view h3')].map(z => z.textContent), stream: Object.fromEntries(secs), bids: t ? [...t.tBodies[0].rows].map(r => [nm(r), r.cells[1].querySelector('.text-xs').textContent.trim(), parseFloat(r.cells[2].textContent), r.cells[1].textContent, r.querySelector('[data-drop]')?.dataset.drop || null, !!r.querySelector('[data-later]')]) : [], stash: st ? [...st.tBodies[0].rows].map(r => [nm(r), r.cells[0].querySelector('.text-xs').textContent.trim(), r.cells[0].textContent, parseFloat(r.cells[1].textContent)]) : [] }; });
+    return { h: [...document.querySelectorAll('#view h3')].map(z => z.textContent), stream: Object.fromEntries(secs), bids: t ? [...t.tBodies[0].rows].map(r => [nm(r), r.cells[1].querySelector('.text-xs').textContent.trim(), parseFloat(r.cells[2].textContent), r.cells[1].textContent, r.querySelector('[data-drop]')?.dataset.drop || null, !!r.querySelector('[data-later]')]) : [], stash: st ? [...st.tBodies[0].rows].map(r => [nm(r), r.cells[0].querySelector('.text-xs').textContent.trim(), [...r.cells[0].childNodes].filter(z => !z.dataset?.seen).map(z => z.textContent).join(''), parseFloat(r.cells[1].textContent), r.cells[0].querySelector('[data-seen]')?.textContent || '']) : [] }; });
   const all = [...new Set([...S.rosters.flat(), S.story.ir].filter(Boolean))], rosT = S.file('data/projections_ros.json', D.t)?.players || {},   // the page shows the projection's team: "LA" for the Rams, and his last one for a man who has moved
     ids = Object.fromEntries(Object.keys(S.file('data/players.json', D.t).p).flatMap(id => [rosT[id]?.team, S.tmOf(id)].filter(t => t != null).map(t => [`${S.nameOf(id)}|${S.posOf(id)}|${t}`, id]))), idOf = (n, s) => ids[`${n}|${s.split(' · ')[0]}|${s.split(' · ')[1]}`];
   if (S.nfl.type !== 'regular' || W == null) { if (!M.fresh) ok(`${at}: the season is over, so nothing to bid on or stream`, !B.bids.length && Object.values(B.stream).every(z => !z.length) && /season is over|No fantasy weeks left/i.test(x), x.slice(0, 500)); return; }
@@ -339,10 +340,14 @@ async function waivers(at, X, x) {
   const mk = (r, cell) => [idOf(r[0], r[1]), cell.replace(r[0], '').replace(r[1], '')]; marked(at, X, [...Object.values(B.stream).flat().map(r => mk(r, r[3])), ...B.bids.map(r => mk(r, r[3])), ...B.stash.map(r => mk(r, r[2]))], W); if ([...Object.values(B.stream).flat().map(r => r[3]), ...B.bids.map(r => r[3]), ...B.stash.map(r => r[2])].some(c => / (IR|PUP|NFI|SUS|O|D|DNP) /.test(c))) ok(`${at}: the marks are explained, with their date`, x.includes(`as of ${tagDate(S, D)}`), x.slice(-500));
   ok(`${at}: no streamer whose game has started`, !str.some(z => started(z[4])), str.filter(z => started(z[4])).map(z => `${z[0]} ${z[1]} ${z[3]}`).join(', '));
   const owned = [...str.map(z => z[4]), ...B.bids.map(z => idOf(z[0], z[1]))].filter(id => all.includes(id)); ok(`${at}: nobody on a roster is offered`, !owned.length, owned.map(S.nameOf).join(', '));
+  // (Dec 24) the small print under a stash, counted here from the stats file's rows: how few games he has, and the week he last played once he has missed two finished ones
+  const sf = S.file(`data/stats/${S.season}.json`, D.t), wks = {}; for (const p of Object.values(sf?.players || {})) if (p.sl && /^(QB|RB|WR|TE)$/.test(p.pos)) (wks[p.sl] ||= []).push(...p.rows.map(r => r[sf.cols.indexOf('w')]));
+  const small = id => { const w = wks[id] || [], l = Math.max(...w); return !w.length ? '' : [w.length < 4 ? `${w.length} game${w.length === 1 ? '' : 's'}` : null, Math.min(sf.weeks, W - 1) - l >= 2 ? `last played week ${l}` : null].filter(Boolean).join(' · '); };
+  const odd = B.stash.map(r => [r[0], r[4], small(idOf(r[0], r[1]))]).filter(([, a, b]) => a !== b); ok(`${at}: a stash says how few games he has and when he last played (${B.stash.filter(r => r[4]).length} of ${B.stash.length})`, !odd.length, odd.slice(0, 5).map(([n, a, b]) => `${n} "${a}", not "${b}"`).join('; '));
   const fc = B.stash.map(r => r[3]); ok(`${at}: stashes are in order of their forecast (${fc.length})`, fc.every((z, i) => !i || fc[i - 1] >= z), fc.join(', '));
   const starts = new Set(S.LG.slots.flatMap(s => SLOTS[s])), un = Object.keys(B.stream).filter(p => !starts.has(p) && B.stream[p].length); ok(`${at}: no streamers at a position the league doesn't start`, !un.length, un.join(', '));
   const off = str.filter(z => !started(z[4])).map(z => [z, oracle(X, z[4], W)]).filter(([z, o]) => o != null && Math.abs(o - z[3]) > 0.06); ok(`${at}: streamer numbers are the files'`, !off.length, off.map(([z, o]) => `${z[1]} ${z[3]}, file ${o.toFixed(2)}`).join('; '));
-  if (kdOdd(S)) ok(`${at}: says its kicker and D/ST streamers are in this league's scoring`, /K and DST: [^.]*in your league's scoring/i.test(x) && NOT4TH.test(x), (x.match(/K and DST: .{0,200}/) || [])[0]);
+  if (kdOdd(S)) ok(`${at}: says its kicker and D/ST streamers are in this league's scoring`, /K and DST: [^.]*in your league's scoring/i.test(x) && right4th(X, x), (x.match(/K and DST: .{0,200}/) || [])[0]);
   // a bid's gain: what he adds to your best lineup, this week only if his game hasn't started, around the starters already locked
   const mod = await modelIn(page), my = S.rosters[+S.me - 1]; if (X.F?.blind) mod.weeks = mod.weeks.filter(w => w !== W);   // lineups unread: from next week on
   const mineNow = W === S.W ? S.lineups[+S.me] : [], best = (list, w) => { const lk = w === W ? mineNow.map(id => id !== '0' && started(id)) : [], sl = S.LG.slots.filter((_, i) => !lk[i]).map(s => SLOTS[s]); return bestTotal(sl, list.filter(id => mod.p[id] && !(w === W && started(id))).map(id => ({ pos: mod.p[id].pos, v: mod.p[id].w[w] || 0 }))); };
@@ -389,7 +394,7 @@ async function cheat(at, X, x) {
   if (X.projShown?.w === W) { const V = X.projShown.v, both = C.rows.filter(r => S.nameOf(r[0]) in V && !S.startedAt(r[0], W, D.t) && !/^(Out|Doubt|IR|PUP|NFI|Sus)/i.test(tagIn(S, D, r[0]))), two = both.filter(r => Math.abs(V[S.nameOf(r[0])] - r[2]) > 0.11);
     ok(`${at}: the same number as on Stats → Projections (${both.length} players on both)`, !two.length && (both.length > 0 || !C.rows.some(r => !S.startedAt(r[0], W, D.t))), two.slice(0, 5).map(r => `${S.nameOf(r[0])} ${r[2]}, Stats ${V[S.nameOf(r[0])]}`).join('; ')); }
   let n = 0; const off = C.rows.filter(r => !S.startedAt(r[0], W, D.t)).map(r => { const o = oracle(X, r[0], W); if (o != null) n++; return [r, o]; }).filter(([r, o]) => o != null && Math.abs(o - r[2]) > 0.06); ok(`${at}: every number is the files' in the league's scoring (${n} checked)`, (n > 0 || S.games(W).every(g => S.st(g, D.t) !== 'pre_game')) && !off.length, off.slice(0, 5).map(([r, o]) => `${S.nameOf(r[0])} ${r[2]}, file ${o.toFixed(2)}`).join('; '));
-  if (kdOdd(S)) { ok(`${at}: says its kicker and D/ST ranks are in this league's scoring`, /K and DST in season: [^.]*in your league's scoring/i.test(x) && NOT4TH.test(x), x.slice(-420)); const kd = C.rows.filter(r => /^(K|DST)$/.test(r[3]) && oracle(X, r[0], W) != null); ok(`${at}: kickers and defenses were compared with the Stats page (${kd.length})`, kd.length >= 20, kd.length); }
+  if (kdOdd(S)) { ok(`${at}: says its kicker and D/ST ranks are in this league's scoring`, /K and DST in season: [^.]*in your league's scoring/i.test(x) && right4th(X, x), x.slice(-420)); const kd = C.rows.filter(r => /^(K|DST)$/.test(r[3]) && oracle(X, r[0], W) != null); ok(`${at}: kickers and defenses were compared with the Stats page (${kd.length})`, kd.length >= 20, kd.length); }
 }
 /** Stats → Projections as shown, by name: {w, v: {name: points}} (Dec 23, audit: it and the Cheat Sheet had two numbers for one player). */
 const projShown = async X => { const R = await frameOf(X.page, 'stats').evaluate(() => ({ w: +(document.body.innerText.match(/Week (\d+) projections/) || [])[1], rows: [...document.querySelectorAll('table tbody tr')].map(r => [...r.cells].map(c => c.textContent.trim().replace(/\s+/g, ' '))) })), v = {}; for (const r of R.rows) { const n = (r[1] || '').match(/^(.+?) (?:QB|RB|WR|TE)\d+ ·/), x = r.slice(2).map(parseFloat).find(Number.isFinite); if (n && x != null) v[n[1]] = x; } return { w: R.w, v }; };
@@ -398,7 +403,7 @@ async function stats(at, X, sub, pos, x) {
   if (sub === 'proj' && !pos && !X.F) X.projShown = await projShown(X);
   if (sub === 'proj' && !pos && !X.F) ok(`${at}: ${feedUp(D) ? 'no word of a feed that is down' : "says that Sleeper's projections didn't load, and how old its numbers are"}`, /Sleeper's projections didn't load just now, so its numbers here are the ones saved/.test(x) === !feedUp(D), x.slice(0, 700));
   if (sub === 'proj') { const pj = S.file('data/proj.json', D.t), wk = +(x.match(/Week (\d+) projections/) || [])[1] || null; if (X.F) return;
-    if (pos === 'DST' && kdOdd(S)) ok(`${at}: says what the D/ST scoring leaves out`, NOT4TH.test(x), (x.match(/.{0,60}DEF scoring.{0,120}/) || [])[0]);
+    if (pos === 'DST' && kdOdd(S)) ok(`${at}: says what the D/ST scoring leaves out, and only that`, right4th(X, x), (x.match(/.{0,60}DEF scoring.{0,120}/) || [])[0]);
     if (!reg || pj.season !== S.season) ok(`${at}: old projections say so`, /last season's Week \d+ projections|season is over/i.test(x), x.slice(0, 300));
     else { ok(`${at}: Week ${pj.week} projections`, wk === pj.week, wk); if ((pos !== 'K' || feedUp(D)) && S.games(pj.week).some(g => S.st(g, D.t) !== 'pre_game')) ok(`${at}: players who have started are marked`, / · (played|playing now)/.test(x), x.slice(300, 600)); } }
   if (sub === 'stream' && !reg && !M.fresh) ok(`${at}: a finished schedule says so`, /regular season is over/i.test(x), x.slice(0, 300));

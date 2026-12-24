@@ -9,7 +9,7 @@ import * as draft from './views/draft.js?v=2cf02bed';
 import * as preseason from './views/preseason.js?v=7f13df6f';
 import { ACC } from './views/dom.js?v=3fb192dc';
 import * as buysell from './views/buysell.js?v=f7a1df49';
-import * as waivers from './views/waivers.js?v=f88e94da';
+import * as waivers from './views/waivers.js?v=914bcaad';
 import * as cheatsheet from './views/cheatsheet.js?v=6d8cd9e9';
 
 const TABS = {
