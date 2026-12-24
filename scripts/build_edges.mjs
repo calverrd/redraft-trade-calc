@@ -14,7 +14,7 @@ const ros = rd('data/projections_ros.json'), lines = rd('data/lines.json'); if (
 const S = ros.season; if (!rd(`data/stats/${S}.json`) || !rd(`data/stats/${S - 1}.json`)) stop("this season's or last season's stats aren't here");
 const html = fs.readFileSync(path.join(ROOT, 'stats.html'), 'utf8'), js = html.slice(html.indexOf('<script>\n') + 9, html.lastIndexOf('</script>'));
 const doc = { getElementById: () => null, querySelector: () => null, querySelectorAll: () => [], addEventListener() {}, documentElement: { classList: { contains: () => false, toggle() {}, add() {} }, style: {} }, body: { classList: { toggle() {} } } };
-const box = { document: doc, location: { origin: 'http://x', search: '' }, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console: { log() {}, warn() {}, error() {} }, setTimeout: () => 0, clearTimeout() {},
+const box = { document: doc, location: { origin: 'http://x', search: '' }, localStorage: { getItem: () => null, setItem() {} }, sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} }, console: { log() {}, warn() {}, error() {} }, setTimeout: () => 0, clearTimeout() {}, setInterval: () => 0, clearInterval() {},
   // the page's own loader unpacks the season files; everything it asks for is read from the repo, nothing from the network
   fetch: u => { const d = /^https?:/.test(String(u)) ? null : rd(String(u).split('?')[0].replace(/^\.\//, '')); return Promise.resolve(d ? { ok: true, json: async () => d } : { ok: false, status: 404, json: () => Promise.reject(new Error('404')) }); }, __lines: lines };
 box.window = Object.assign(box, { innerWidth: 1280, addEventListener() {}, postMessage() {} }); box.window.parent = box.window;
