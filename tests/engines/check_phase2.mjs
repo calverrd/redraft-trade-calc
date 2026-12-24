@@ -3,7 +3,7 @@
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
 import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, needsExtras, extraRates, firstDownNote, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
 import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
-import { DEFAULT_RULES as KEEPER_LEAGUE_RULES } from '../../assets/js/engines/keeper.js';
+import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, buildKeeperCtx, solve } from '../../assets/js/engines/keeper.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
 import { valueAdjustment, ADJ, marketFormat, buildValueTable, pointsWeight, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
 import { teamScoring, SPREAD_STAND_IN, MEAN_PULL_GAMES, standings, allPlay, playoffOdds, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
@@ -198,6 +198,17 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(keeperSurplus({ id: 'y', table, state: { ...auc, draftType: 'auction' }, settings, vals: [1], vpd: 1, rule: KEEPER_RULE_DEFAULT, rules: { ...KEEPER_LEAGUE_RULES, waiverDollars: 10 } }).cost === 10, 'keeperSurplus passes the league rules on');
   ok(keeperBadge({ keepable: false, value: 0, costType: 'round', cost: 1 }) === "keeper: can't be kept" && /costs Rd 9/.test(keeperBadge({ keepable: true, value: 5, costType: 'round', cost: 9 })), 'badge: "can\'t be kept" for an unkeepable player');
   ok(KEEPER_RULE_DEFAULT.roundOffset === -1 && KEEPER_RULE_DEFAULT.dollarIncrease === 5, 'keeper rule defaults documented');
+  // (Dec 23, audit) with the Keepers tab's plan: picks and keeper costs at that tab's prices, one answer for both pages
+  {
+    const c = buildKeeperCtx({ state, values, format: table.format, names }), plan = { ctx: c, curve: solve(c).curve }, nvs = nextYearValues(table);
+    const cx = { table, settings, state, discount: 0.2, keeper: true, vals: nvs, vpd: 1, rule: KEEPER_RULE_DEFAULT, plan };
+    ok([1, 2, 5, 9].every(r => near(itemValue({ kind: 'pick', round: r, originalTeamId: '1' }, cx), 0.8 * plan.curve.roundAvg[r], 1e-9)), 'a next-year pick = the Keepers tab\'s average for that round, discounted');
+    const id = state.draft.picks.find(p => p.round === 2).playerId, noH = { ...state, keeperHistory: undefined }, a = keeperSurplus({ id, table, state: noH, settings, vals: nvs, vpd: 1, rule: KEEPER_RULE_DEFAULT, discount: 0, plan });
+    ok(a.cost === 1 && near(a.costValue, plan.curve.roundAvg[1], 1e-9), 'what a keeper costs = his round\'s price on the Keepers tab', JSON.stringify(a));
+    // the shift is only right when the best players are the ones kept: with 3 keepers a team who are all late-round bargains the 1st still buys a star
+    ok(plan.curve.roundAvg[1] > pickValue({ round: 1, slot: 5.5, numTeams: 10, keepersPerTeam: 1, vals: nvs, discount: 0 }), 'a 1st is worth more than the flat shift says when the top players go back in the pool', `${plan.curve.roundAvg[1].toFixed(0)}`);
+    ok(near(itemValue({ kind: 'pick', round: 1 }, { ...cx, plan: null }), pickValue({ round: 1, slot: 5.5, numTeams: 10, keepersPerTeam: 1, vals: nvs, discount: 0.2 }), 1e-9), 'no plan (no league synced): the flat shift, as before');
+  }
   const nv = nextYearValues(table), vpd = valuePerDollar({ vals: nv, settings, state });
   ok(Number.isFinite(vpd) && vpd > 0 && near(dollarValue({ dollars: 10, vpd, discount: 0.2 }), 10 * vpd * 0.8), 'auction dollars: value per dollar x amount, discounted');
   const surplus = table.rows.slice(0, 40).map(r => keeperSurplus({ id: r.id, table, state, settings, vals: nv, vpd, rule: KEEPER_RULE_DEFAULT }));

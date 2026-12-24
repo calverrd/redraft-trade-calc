@@ -7,7 +7,7 @@ import { currentLeague, isOld } from './sync.js?v=770a76a4';
 import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
 import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=3667a64f';
 import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=ab3556e9';
-import { buildValueTable } from './engines/trade.js?v=cd04ca56';
+import { buildValueTable } from './engines/trade.js?v=121e59ea';
 import { DEFAULT_SETTINGS, injuryStatus, siteWeeks, sleeperLines, needsExtras } from './engines/vorp.js?v=df06efe5';
 import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, statsUrl } from './config.js?v=edfe995a';
 

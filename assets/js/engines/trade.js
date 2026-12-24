@@ -128,7 +128,11 @@ const at = (vals, rank) => {
   return a + (b - a) * (rank - lo);
 };
 
-/** Overall rank a next-year pick lands on: keepers come off the board first, so every pick shifts down by
+// (Dec 23, audit) With a league synced, picks are priced by the Keepers tab's own curve (keeper.js pickCurve: the players left once the keepers it expects
+// are gone), not by the shift below. The shift takes the best numTeams x keepersPerTeam players off the board, as if they were the ones kept; in real leagues
+// most of them go back in (Round 1 picks that can't be kept, players out of years, cheap late-round keepers), so a 1st was priced at under half of what the
+// Keepers tab says. In 83 real 2026 Sleeper keeper drafts a first-round pick bought the 10th player by ADP (median); the shift says the 30th.
+/** Overall rank a next-year pick lands on with no league to go by: keepers come off the board first, so every pick shifts down by
  *  numTeams x keepersPerTeam. slot = the pick's place in its round (1..numTeams); unknown next year, so the page
  *  uses the middle of the round unless told otherwise. */
 export const pickRank = (round, slot, numTeams, keepersPerTeam) => (round - 1) * numTeams + slot + numTeams * keepersPerTeam;
@@ -179,13 +183,14 @@ export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction, rul
 }
 
 /** Keeper surplus: next year's market value minus what keeping him costs, discounted for the year's wait; never below
- *  zero (a player who costs more than he's worth just isn't kept). */
-export function keeperSurplus({ id, table, state, settings, vals, vpd, rule, rules, discount = FUTURE_DISCOUNT.default, slot }) {
-  const m = table.nextYear?.get(id) ?? table.market.get(id)?.value ?? 0;   // next season's value (the Keepers tab's blend)
+ *  zero (a player who costs more than he's worth just isn't kept). plan: the Keepers tab's {ctx, curve} for this league (see pickRank), if there is one:
+ *  then his value and his round's price are that tab's. */
+export function keeperSurplus({ id, table, state, settings, vals, vpd, rule, rules, discount = FUTURE_DISCOUNT.default, slot, plan = null }) {
+  const m = plan?.ctx.byId.get(id)?.vy1 ?? table.nextYear?.get(id) ?? table.market.get(id)?.value ?? 0;   // next season's value (the Keepers tab's blend)
   const auction = (state?.draftType || 'snake') === 'auction';
   const c = keeperCost({ id, state, rule, auction, ...(rules ? { rules } : {}) });
   const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
-  const costValue = auction ? c.cost * vpd : at(vals, pickRank(c.cost, slot ?? (n + 1) / 2, n, k));
+  const costValue = auction ? c.cost * vpd : plan ? plan.curve.roundAvg[c.cost] ?? 0 : at(vals, pickRank(c.cost, slot ?? (n + 1) / 2, n, k));
   return { ...c, value: c.keepable === false ? 0 : Math.max(0, m - costValue) * (1 - discount), costValue };
 }
 
@@ -199,13 +204,14 @@ export function keeperBadge(ks, aOrd = n => `Rd ${n}`) {   // aOrd: "a 9th" / "a
 
 /** items: [{kind: 'player', id} | {kind: 'pick', round, slot?, originalTeamId} | {kind: 'dollars', amount}] */
 export function itemValue(item, ctx) {
-  const { table, settings, discount, keeper, vals, vpd, rule, state } = ctx;
+  const { table, settings, discount, keeper, vals, vpd, rule, state, plan = null } = ctx;
   const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
+  if (item.kind === 'pick' && plan) return (plan.curve.roundAvg[item.round] ?? 0) * (1 - (discount ?? FUTURE_DISCOUNT.default));   // his round's average: which slot it will be isn't known
   if (item.kind === 'pick') return pickValue({ round: item.round, slot: item.slot ?? (n + 1) / 2, numTeams: n, keepersPerTeam: k, vals, discount });
   if (item.kind === 'dollars') return dollarValue({ dollars: item.amount, vpd, discount });
   const r = table.byId.get(item.id);
   const base = r ? r.value : 0;
-  return keeper ? base + keeperSurplus({ id: item.id, table, state, settings, vals, vpd, rule, rules: ctx.rules, discount }).value : base;
+  return keeper ? base + keeperSurplus({ id: item.id, table, state, settings, vals, vpd, rule, rules: ctx.rules, discount, plan }).value : base;
 }
 
 // ---------- the value adjustment (ported from dynasty-trade-calc, read-only source, commit e9be521) ----------
