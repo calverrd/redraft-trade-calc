@@ -13,7 +13,7 @@
 // weeks (ties: the least trade value, this season's or in a keeper league next season's if that's more), and the gain is what's left after he's gone.
 // While a week is on, a player whose game has started can't be dropped until it's over (Gemini, Dec 23). So each add is priced two ways and the better
 // one shown: now, for somebody who hasn't played; or after the week (later), for anybody, counting only the weeks after it. Neither possible: no bid.
-import { roleForecast, usageFor, MOSTLY_OUT } from './mispricing.js?v=5434690d';
+import { roleForecast, usageFor, MOSTLY_OUT } from './mispricing.js?v=62d31347';
 import { rosLineupPoints, countedWeeks } from './lineup.js?v=2f55d2d9';
 
 // Suggested bid: 4% of your remaining FAAB per point a week your best lineup gains (10 points a week = 40%), capped at

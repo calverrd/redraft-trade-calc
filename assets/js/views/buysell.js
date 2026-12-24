@@ -1,9 +1,9 @@
 // Buy & Sell: Buy Low / Sell High boards from the Redraft Mispricing Score (engines/mispricing.js), each card with an
 // expandable Role Forecast and expected-points breakdown.
 import { h, warnings, injuryMark } from './dom.js?v=3fb192dc';
-import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=c97c388e';
-import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE, MOSTLY_OUT } from '../engines/mispricing.js?v=5434690d';
-import { deadlinePassed } from '../engines/leagueMath.js?v=4d01aa1c';
+import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=1a227713';
+import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE, MOSTLY_OUT } from '../engines/mispricing.js?v=62d31347';
+import { deadlinePassed } from '../engines/leagueMath.js?v=81f3c123';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 
 export async function render(el) {
@@ -69,7 +69,7 @@ export async function render(el) {
   el.append(sel || h('span'), boards,
     h('ul', { class: 'mt-4 text-xs text-slate-500 dark:text-slate-400 list-disc pl-5 space-y-0.5' },
       h('li', {}, `Score = his production percentile (the average of rest-of-season PPG and the Role Forecast) minus his market percentile, among ${res.scored.length} RBs, WRs and TEs. Boards show gaps of ${BOARD_CUT}+ points, ordered by value: the market value of a player at his production percentile minus his own. Backtest, 2021-2025, with FantasyPros' rest-of-season ranks standing in for the market: the strongest buys beat what their market rank usually scores by 0.9 points a game (58% beat it); the strongest sells fell short by 0.5 (42% beat it). A small edge, so treat it as a tiebreaker.`),
-      h('li', {}, `Role Forecast: PPR points a game expected over his next 4 games, the same number as on the Stats page: snap, rush, target and air-yard shares and PPG this season, plus last season, draft pick and NFL year (tested on 2020-2025, each season by a fit that never saw it: misses of RB 3.2, WR 2.9, TE 2.0 PPG). "Role up / down" = last 4 games ${ROLE_MOVE}+ points off his season on its 0-100 scale.`),
+      h('li', {}, `Role Forecast: PPR points a game expected over his next 4 games, the same number as on the Stats page: snap, rush, target and air-yard shares and PPG this season, plus last season, draft pick and NFL year, then part of the way toward Sleeper's projection for his next game (tested on 2022-2025, each season by a fit on earlier ones: misses of RB 3.1, WR 2.8, TE 1.9 PPG). The score uses the number before that last step, the one its backtest was run on. "Role up / down" = last 4 games ${ROLE_MOVE}+ points off his season on its 0-100 scale.`),
       h('li', {}, 'Expected PPG: ffopportunity expected points, moved to your catch, TE-premium, pass-TD and interception values; compared with actual points on the same scoring. TD flags: 2+ touchdowns off expected. Context only: in the same backtest neither one predicted who beat the market, so they\'re listed as facts about him, for or against.'),
       [...res.buy, ...res.sell].some(x => { const s = m.statusOf(x.row.id); return s?.injury || s?.lastWeekTag; }) ? h('li', {}, `Beside a name: IR, PUP, O (out) or D (doubtful) = his injury status as of ${timeText(m.depth?.updatedAt)}; DNP = missed his last game. Rest-of-season points count the games he's expected to miss; the Role Forecast doesn't.`) : null,
       ex.count ? h('li', {}, `Left off (${ex.count}): ${Object.entries(ex.why).map(([k, n]) => `${k} ${n}`).join(', ')}. QBs have no Role Forecast.`) : null));

@@ -63,3 +63,21 @@ Schedule Edge and the kicker formula change at once. The mix and the new Role Fo
 Phase 1 146, Phase 2 155 (+6: the mix), Phase 3 57 (+4: the new forecast), Phase 4 63, Pre-Season engine 123, Keepers 54, browser 242, Stats page 30, draft 57, Pre-Season page 212, stamps 7, styles 6, models 19 (new), syntax,
 and every Python suite (new: test_mix 18, test_kdst 9, test_role_priors 3, test_dec22_fixes 7; test_build_usage +2). Browser, models and Phase 3 also on a copy with the next build's data files. Opened at 390 px on that
 copy: Projections and Schedule Edge, no page errors.
+
+# Second report: the dynasty site's Dec 24 models here too (Dec 24, 2026)
+
+Status: **built on a branch (`dec24-same-numbers`), not live.** The dynasty site has had the weekly one since 8:49 that morning, so until this goes up the two sites' weekly numbers differ. The owner's word of Dec 23 is to hold model upgrades
+here until after Week 18, so this one is his to decide: match now, or wait.
+
+| Page | Before | With this | Tested (each season by a fit on earlier ones) |
+| --- | --- | --- | --- |
+| Next week everywhere (Stats, Cheat Sheet, lineups, Waivers, trade values) | Sleeper plus a learned mix that reads the player alone | The mix also reads his team: whether Sleeper's numbers add up for it against the betting line, who is out or back, his QB, the rest days | Squared error -0.150 [-0.200, -0.099] on 2022-2025, 4 of 4 seasons; 2026 -0.040, too small to tell from chance. Close start / sit pairs 57.4% right against the Dec 22 mix's 57.1%, and 57.5% against Sleeper's 56.4% |
+| Role Forecast's points a game (Stats, Buy & Sell cards, Waivers) | His role, last season, draft pick | Then part of the way toward Sleeper's number for his next game | Average miss RB 3.12 -> 3.05, WR 2.87 -> 2.80, TE 1.96 -> 1.92, 4 of 4 seasons each, on Sleeper's numbers as they stand early in the week; 2026 RB and WR the same way, TE level |
+
+Not touched: the 0-100 score, the rest-of-season model, the Buy & Sell score. That score was tested on the forecast without the new step (Dec 22), and Sleeper's next number is news the market has too, so it reads the old number (`base`) until someone tests it.
+
+- `scripts/proj/`: `build_proj.py`, `mix.py`, `team_context.py` and `mix_model_team.json` are untouched copies of the dynasty site's. Any trouble with the new inputs falls back to the Dec 22 mix by itself.
+- `build-data.yml` also saves `data/next-game.json` and `data/projlog/qbs/`. A next-game file for another week, or none, leaves the forecast as it was.
+- `stats.html` (`rfNext`, `usageNext`), `engines/mispricing.js` (`RF4_W`, `withNextGame`): one set of weights, held together by `check_models.mjs` 1b, which also checks the fitted model's own numbers.
+
+**Where I'd look hardest for my own error:** the 2026 gains are small and could be chance; the step toward the next game leans on Sleeper's early-week numbers, which were moved back from its closing ones by a rule learned on two weeks of 2026.

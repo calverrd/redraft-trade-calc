@@ -97,9 +97,14 @@ jobs:
           # yesterday's proj.json: teams that have played this week keep their numbers; yesterday's lines.json: a line the source blanks keeps its
           # last posted value (both Dec 22, as on the dynasty site)
           mkdir -p /tmp/projout; cp data/proj.json data/lines.json /tmp/projout/ 2>/dev/null || true
+          # (Dec 24) each team's top projected QB by week (build_proj.py qb_weeks): a finished week is asked of Sleeper once and kept
+          mkdir -p /tmp/projout/projlog/qbs data/projlog/qbs; cp data/projlog/qbs/*.json /tmp/projout/projlog/qbs/ 2>/dev/null || true
           # each runs whatever happened to the other (Gemini, Dec 19); the step fails if either did
           err=0
           python3 scripts/proj/build_proj.py /tmp/nflverse_raw /tmp/projout/proj.json && cp /tmp/projout/proj.json data/proj.json || err=1
+          # (Dec 24) and Sleeper's number for each player's next game, for the Role Forecast (next_game); like proj.json, a failed one keeps yesterday's
+          cp /tmp/projout/next-game.json data/next-game.json 2>/dev/null || true
+          cp /tmp/projout/projlog/qbs/*.json data/projlog/qbs/ 2>/dev/null || true
           python3 scripts/proj/build_lines.py /tmp/nflverse_raw /tmp/projout/lines.json && cp /tmp/projout/lines.json data/lines.json || err=1
           # (Dec 23) when and where each game is, for the Weather tab and the forecast refresh before kickoffs; it checks itself and a bad result leaves the old file
           python3 scripts/proj/build_venues.py /tmp/nflverse_raw data/venues.json || err=1
@@ -129,6 +134,7 @@ jobs:
           git add data/edges.json 2>/dev/null || true
           git add data/stats data/proj.json data/lines.json data/sleeper-names.json 2>/dev/null || true
           git add data/venues.json 2>/dev/null || true
+          git add data/next-game.json data/projlog/qbs 2>/dev/null || true
           git add data/depth.json data/depth-chart.json data/reports 2>/dev/null || true
           git add data/preseason 2>/dev/null || true
           git diff --cached --quiet || git commit -m "Data: players.json and values_redraft.json"

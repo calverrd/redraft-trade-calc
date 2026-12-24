@@ -3,13 +3,14 @@
 // Views read league data only from the saved LeagueState, which is read again here when it's too old to advise from (sync.js).
 import { loadIndex } from './adapters/players.js?v=4a849f44';
 import { load } from './state/leagueState.js?v=23d65e3d';
-import { currentLeague, isOld } from './sync.js?v=b125a90b';
+import { currentLeague, isOld } from './sync.js?v=42ec305c';
 import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
 import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=3667a64f';
 import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=8740fb5e';
-import { buildValueTable } from './engines/trade.js?v=68a62628';
-import { DEFAULT_SETTINGS, injuryStatus, siteWeeks, sleeperLines } from './engines/vorp.js?v=fc28972f';
-import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, EDGES_URL, statsUrl, kdstStatsUrl } from './config.js?v=f57e15f9';
+import { withNextGame } from './engines/mispricing.js?v=62d31347';
+import { buildValueTable } from './engines/trade.js?v=b519a9b2';
+import { DEFAULT_SETTINGS, injuryStatus, siteWeeks, sleeperLines } from './engines/vorp.js?v=9aa6fcfc';
+import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, NEXT_GAME_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, EDGES_URL, statsUrl, kdstStatsUrl } from './config.js?v=98fd8bb0';
 
 // Files are kept for the visit but read again once they're 10 minutes old (GitHub Pages' own cache time), so a page left open overnight moves on with
 // the morning's build. A failed read isn't kept: the next tab asks again, and a good copy already here stays in use (Dec 22; a file that failed
@@ -33,8 +34,12 @@ export const playersIndex = () => keep('players', async again => { const ix = aw
 const optional = (key, url, has) => keep(key, async again => { const v = await json(url, again); if (!v || !v[has]) throw new Error(`${key}: nothing in it`); return v; }).catch(() => null);
 
 let tableKey = '', tableVal = null;
-/** Season usage (Buy & Sell, Waivers); null when it isn't there. */
-export const getUsage = () => optional('usage', USAGE_URL, 'players');
+/** Season usage (Buy & Sell, Waivers); null when it isn't there. (Dec 24) Each back, receiver and tight end gets "nx", Sleeper's PPR number for his next game
+ *  (null = it has none for him), for the Role Forecast's last step; left out when his team is off or the file isn't for the week after the stats, as on the Stats page. */
+export const getUsage = async () => {
+  const [usage, next] = await Promise.all([optional('usage', USAGE_URL, 'players'), optional('next game', NEXT_GAME_URL, 'p')]);
+  return withNextGame(usage, next);
+};
 // the kicker and defense rows: the small file, else the whole season's (Dec 24: 7 KB against 167)
 const kdstRows = async season => (await optional(`kdst rows ${season}`, kdstStatsUrl(season), 'def')) || optional(`stats ${season}`, statsUrl(season), 'def');
 /** The files a league's own K and D/ST scoring is worked out from (engines/kdst.js): [stats, lines], or nothing for a league that doesn't need them. */

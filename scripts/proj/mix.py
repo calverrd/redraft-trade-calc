@@ -28,6 +28,7 @@ import pandas as pd
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.join(HERE, "mix_model.json")
+MODEL_TEAM = os.path.join(HERE, "mix_model_team.json")   # (Dec 24 2026) the same form with team_context.py's inputs; build_proj.TEAM_ON picks it
 POS = ["QB", "RB", "WR", "TE"]
 LINE = {"s_rec_tgt": "rec_tgt", "s_rec": "rec", "s_rec_yd": "rec_yd", "s_rec_td": "rec_td", "s_rush_att": "rush_att", "s_rush_yd": "rush_yd",
         "s_rush_td": "rush_td", "s_pass_att": "pass_att", "s_pass_yd": "pass_yd", "s_pass_td": "pass_td", "s_int_": "pass_int"}

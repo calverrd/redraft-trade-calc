@@ -420,9 +420,13 @@
       if (STATS.files[y] || STATS.loading[y]) return;
       STATS.loading[y] = true;
       try {
-        const d = await (await fetch(`data/stats/${y}.json`, { cache: 'no-cache' })).json();
+        // (Dec 24) with the season going on, his next game's number too (data/next-game.json); without it, or for another week, the forecast is as before
+        const [d, nxt] = await Promise.all([fetch(`data/stats/${y}.json`, { cache: 'no-cache' }).then(r => r.json()),
+          STATS.index && y === STATS.index.current ? fetch('data/next-game.json', { cache: 'no-cache' }).then(r => (r.ok ? r.json() : null)).catch(() => null) : null]);
+        const NX = nxt && !d.final && Number(nxt.season) === Number(d.season) && Number(nxt.week) === Number(d.weeks) + 1 && nxt.p && Array.isArray(nxt.teams) ? { p: nxt.p, teams: new Set(nxt.teams) } : null;
         const players = [];
         Object.entries(d.players).forEach(([gid, pl]) => players.push({ gid, n: pl.n, pos: pl.pos, sl: pl.sl || '', rf: Array.isArray(pl.rf) ? pl.rf : null, rows: pl.rows.map(r => statsRowObj(d.cols, r)) }));
+        if (NX) players.forEach(pl => { const l = pl.rows[pl.rows.length - 1]; if (pl.sl && l && NX.teams.has(l.tm)) pl.nx = NX.p[pl.sl] != null ? Number(NX.p[pl.sl]) : null; });
         // expected points (xFP, nflverse ffopportunity) can publish a week after the box scores: rows past the last
         // week that has any xFP are marked, so xFP/G and ± xFP average only the weeks that have it
         // rush share per row: his carries / his team's carries that week (summed over every player in the file)
@@ -477,7 +481,7 @@
     // PPG from snap share, rush share, target share, air-yard share and PPR points per game, fit on 2016-2025 rolling
     // 4-game windows (ridge, offline fit). Scaled so 100 = the 99th-percentile forecast at the position.
     // Held-out R^2 for next-4 PPG beat PPG alone: RB 0.54 vs 0.50, WR 0.54 vs 0.49, TE 0.50 vs 0.42.
-    const USAGE_TIP = 'Role Forecast. The 0–100 score reads his role this season: snap share, rush share, target share, air-yard share and PPR points a game, over his last 4 games and his whole season, and whether his last game or two moved away from it. The ≈ number is the PPR PPG we expect over his next four games: the same inputs plus last season\'s PPG, his draft pick and his NFL year, which count most while the season is young. Tested on 2020–2025, each season by a fit that never saw it, the ≈ number missed by 3.21 PPG for RBs, 2.92 for WRs and 1.97 for TEs, against 3.33 / 3.06 / 2.09 for the version before, closer in 6 of 6 seasons. Not a pure opportunity measure (his own scoring is part of it); ± xFP is the opportunity read. On a game row, both as they stood after that game. Past seasons show the version before. Rough guide (PPR PPG): RB 60 ≈ 12, 80 ≈ 17 · WR 60 ≈ 11, 80 ≈ 15 · TE 60 ≈ 9, 80 ≈ 12. The Weekly Report keeps the last-3-games role score: a jump of 8+ makes him a role riser.';
+    const USAGE_TIP = 'Role Forecast. The 0–100 score reads his role this season: snap share, rush share, target share, air-yard share and PPR points a game, over his last 4 games and his whole season, and whether his last game or two moved away from it. The ≈ number is the PPR PPG we expect over his next four games: the same inputs plus last season\'s PPG, his draft pick and his NFL year, which count most while the season is young. It also leans toward Sleeper\'s projection for his next game. Tested on 2022–2025, each season by a fit on earlier ones, the ≈ number missed by 3.05 PPG for RBs, 2.80 for WRs and 1.92 for TEs, against 3.12 / 2.87 / 1.96 without that last step, closer in 4 of 4 seasons. Not a pure opportunity measure (his own scoring is part of it); ± xFP is the opportunity read. On a game row, both as they stood after that game. Past seasons show the version before. Rough guide (PPR PPG): RB 60 ≈ 12, 80 ≈ 17 · WR 60 ≈ 11, 80 ≈ 15 · TE 60 ≈ 9, 80 ≈ 12. The Weekly Report keeps the last-3-games role score: a jump of 8+ makes him a role riser.';
     const UTIL_W = { RB: { b0: 1.6999, w: [0.03253, 6.84395, 12.65552, 0.15887, 0.33757], top: 20.89 },
       WR: { b0: 0.6621, w: [0.03233, 13.87153, 21.65826, -1.26954, 0.33745], top: 18.21 },
       TE: { b0: 0.4853, w: [0.0296, 27.69977, 22.58976, 7.82827, 0.17684], top: 14.97 } };
@@ -533,19 +537,28 @@
     // v2 on every game: the forecast the finish-range table (data/finish-ranges.json) is read at, as before v3. Reading it on games with a touch only, the kind
     // its 2016-2025 files have, was tried Dec 22 and taken back out: on seasons it never saw the top-24 odds went from right to 3 points high. NUMBERS N183
     const rfComp = (pos, h) => { const B = UTIL_W2[pos]; return h.length ? Math.max(0, B.c + B.a * usagePred1(pos, h.slice(-4)) + B.b * usagePred1(pos, h)) : null; };
+    // (Dec 24) The ≈ PPG also reads Sleeper's number for his next game (data/next-game.json, written by every projections run): forecast + a + b (gap) + c (gap x thin), gap = that number -
+    // forecast; with no number for him, + d + e (forecast). [a, b, c, d, e], ridge on 2018-2025 with Sleeper's numbers moved back to early in the week (dynasty-trade-calc scripts/backtests/dec24_day,
+    // PLAN.md part U; NUMBERS N225). On 2022-2025, each season by a fit on earlier ones, the average miss fell RB 3.12 -> 3.05, WR 2.87 -> 2.80, TE 1.96 -> 1.92, in 4 of 4 seasons
+    // each; 2026 Weeks 1-14 RB and WR the same way, TE level. The 0-100 score never reads it: it stays a read of his role.
+    const RF4_W = { RB: [0.34011, 0.16432, 0.23345, -0.83653, -0.0004175], WR: [-0.022311, 0.2079, 0.31691, 0.080629, -0.064163], TE: [0.12846, 0.22063, 0.27648, -0.13344, -0.051558] };
+    const rfNext = (pos, p, n, nx) => { const W = RF4_W[pos]; if (!W || nx === undefined) return p; const t = RF3_THIN / (n + RF3_THIN), g = nx == null ? 0 : nx - p; return Math.max(0, p + W[0] + W[1] * g + W[2] * g * t + (nx == null ? W[3] + W[4] * p : 0)); };
     // hist (his games this season through the window's last week) makes it the forecast after that week: v3 with rf, else v2; without hist, v1 over the rows given.
     // proj = ≈ PPG, projRaw = the same before the staged J17 curve (v2 only), comp = the forecast the finish-range table is read at
-    function usageScore(pos, rows, hist, rf) {
+    // nx = Sleeper's PPR number for his next game (null = it has none for him; undefined = not known, or not this week's forecast: v3 as it is)
+    function usageScore(pos, rows, hist, rf, nx) {
       const M = UTIL_W[pos]; if (!M || !rows.length) return null;
       const B = UTIL_W2[pos], h = hist && hist.length ? hist.slice().sort((a, b) => a.w - b.w) : null;
-      if (h && Array.isArray(rf) && RF3_W[pos]) { const R = RF3_W[pos], x = rfInputs(pos, h, rf), p = rfDot(R.f, x.f);
-        return { score: Math.min(100, 100 * rfDot(R.u, x.u) / R.top), proj: p, projRaw: p, comp: rfComp(pos, h), v: 3 }; }
+      if (h && Array.isArray(rf) && RF3_W[pos]) { const R = RF3_W[pos], x = rfInputs(pos, h, rf), p = rfNext(pos, rfDot(R.f, x.f), h.length, nx);
+        return { score: Math.min(100, 100 * rfDot(R.u, x.u) / R.top), proj: p, projRaw: p, comp: rfComp(pos, h), v: 3, nx: nx !== undefined }; }
       if (B && h) { const pred = B.c + B.a * usagePred1(pos, h.slice(-4)) + B.b * usagePred1(pos, h); return { score: Math.max(0, Math.min(100, 100 * pred / B.top)), proj: Math.max(0, pos === 'WR' && JAN.j17 ? rfWrQ(pred) : pred), projRaw: Math.max(0, pred), comp: Math.max(0, pred), v: 2 }; }
       const pred = usagePred1(pos, rows);
       return { score: Math.max(0, Math.min(100, 100 * pred / M.top)), proj: Math.max(0, pred), v: 1 };
     }
     // his games this season up to the last week in rows (the Role Forecast as it stood after that week)
     const usageHist = (pl, rows) => { const lw = rows.reduce((m, r) => Math.max(m, Number(r.w) || 0), 0); return ((pl && pl.rows) || rows).filter(r => Number(r.w) >= 1 && Number(r.w) <= lw); };
+    // his next game's number, only for the forecast as it stands today: rows that run through his latest game on file. A bye, an old week or a past season has none
+    const usageNext = (pl, rows) => (pl && pl.nx !== undefined && usageHist(pl, rows).length === pl.rows.filter(r => Number(r.w) >= 1).length ? pl.nx : undefined);
     // (Dec 2026) xFP/G in league scoring, as far as ffopportunity's expected components allow: xfp is standard full PPR
     // (4-pt pass TD, -2 INT); the per-game expected receptions / pass TDs / INTs move it to the league's rec, rec-bonus by
     // position (TE premium), pass_td and pass_int values. PPG on the same partial scoring (xfpPar) is what ± xFP
@@ -582,7 +595,7 @@
       a.tprr = a.rt ? a.tgt / a.rt : 0; a.yprr = a.rt ? a.cy / a.rt : 0; a.tps = a.snp ? a.tgt / a.snp : 0;
       a.cmpatt = a.att ? `${a.cmp}/${a.att}` : '';
       a.rshp = perG('rsh') * 100;
-      const us = usageScore(pos, rows, usageHist(pl, rows), pl && pl.rf); a.usage = us ? us.score : null; a.usageProj = us ? us.proj : null; a.usageProjRaw = us ? (us.projRaw ?? us.proj) : null; a.usageComp = us ? (us.comp ?? a.usageProjRaw) : null;
+      const us = usageScore(pos, rows, usageHist(pl, rows), pl && pl.rf, usageNext(pl, rows)); a.usage = us ? us.score : null; a.usageProj = us ? us.proj : null; a.usageProjRaw = us ? (us.projRaw ?? us.proj) : null; a.usageComp = us ? (us.comp ?? a.usageProjRaw) : null;
       // ± column = ± xFP at every position (Dec 2026 audit): the Role Forecast leans on trailing PPG (about 38% of its
       // RB / WR weight), so a PPG-minus-forecast gap shrinks every top scorer toward the mean and isn't an opportunity
       // read. The forecast stays in its own column.
@@ -1344,7 +1357,7 @@
         hasEp: xr.some(r => r.rec_x != null || r.td_x != null),
       };
       const us = usageScore(pos, rows); a.role = us ? us.proj : null;                       // v1 over these weeks (role momentum compares windows)
-      const uf = usageScore(pos, rows, usageHist(pl, rows), pl && pl.rf); a.roleF = uf ? (uf.projRaw ?? uf.proj) : null;   // the forecast after the window's last week, as the Players table shows it (J17's curve stays off the chart)
+      const uf = usageScore(pos, rows, usageHist(pl, rows), pl && pl.rf, usageNext(pl, rows)); a.roleF = uf ? (uf.projRaw ?? uf.proj) : null;   // the forecast after the window's last week, as the Players table shows it (J17's curve stays off the chart)
       if (wk.length >= 2) { const v = wk.reduce((t, q) => t + (q.p - ppgL) ** 2, 0) / (wk.length - 1); a.sd = Math.sqrt(v); }
       const lo = wk.reduce((m, q) => (q.p < m.p ? q : m), wk[0]), hi = wk.reduce((m, q) => (q.p > m.p ? q : m), wk[0]);
       a.min = lo; a.max = hi; a.boom = wk.length ? 100 * wk.filter(q => q.p >= UV_BOOM[pos]).length / wk.length : 0;
@@ -2043,7 +2056,7 @@
           ${ownOpts}
           <input id="projSearch" type="search" placeholder="Find a player…" value="${esc(PROJ.q)}" class="w-36 bg-[#f6f7f9] dark:bg-[#0f1216] border border-[#d6dbe3] dark:border-[#2e3540] rounded-lg px-2.5 py-1.5" />
         </div>
-        <div class="text-[11px] ${MUTED}"><b>Week ${d.week} projections</b>, ${isDP ? `${esc(dsc.label)}. ${kNote}` : isKP ? `${esc(ksc.label)}. ${kNote}` : `${league ? `${esc(league)} scoring` : 'full PPR (sync a league for its scoring)'}. ${hasOurs ? `${d.mix ? `Proj mixes Sleeper's projection and ours (usage, recent scoring, Vegas lines, matchup, teammates out)${projCons() ? `, plus the expert consensus rankings${projRanked() ? '' : ' once this week\'s are out (usually Wednesday or Thursday)'}` : ''}, weighed by a model. Tested on 2022–2026, each season by a model fit on earlier ones, it put ${projCons() ? '57.5' : '57.3'}% of close start / sit pairs in the right order, against Sleeper's 56.5% and the old fixed mix's 57.0%.${d.wx ? ` The weather in his game is in it from ${WX_PROJ_H} hours before kickoff; a chip shows how much.` : ''}` : `Sleeper's projection moved toward ours (usage, recent scoring, Vegas lines, matchup, teammates out): ${PROJ_POS.map(p => `${p} ${Math.round(100 * ((d.blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}%`).join(', ')} ours, about level with Sleeper alone in the backtest.${d.m && Object.keys(d.m).length ? ' That is every player still to play: this run made no new mix. Players whose games have started keep the number they had.' : ''}`} Sleeper and Ours (same scoring) show where they disagree.${d.built ? ` Built ${esc(d.built.slice(0, 10))}.` : ''}` : 'Our model\'s file isn\'t posted yet, so these are Sleeper\'s alone.'}`} Proj is shaded within each position (green = top of that position's startable group, red = bottom).${isDP ? '' : ' D/ST projections are under the D/ST pill and on Schedule Edge → D/ST.'}</div>
+        <div class="text-[11px] ${MUTED}"><b>Week ${d.week} projections</b>, ${isDP ? `${esc(dsc.label)}. ${kNote}` : isKP ? `${esc(ksc.label)}. ${kNote}` : `${league ? `${esc(league)} scoring` : 'full PPR (sync a league for its scoring)'}. ${hasOurs ? `${d.mix ? `Proj mixes Sleeper's projection and ours (usage, recent scoring, Vegas lines, matchup, teammates out)${projCons() ? `, plus the expert consensus rankings${projRanked() ? '' : ' once this week\'s are out (usually Wednesday or Thursday)'}` : ''}, weighed by a model${d.mix.team ? ' that also checks his team: whether Sleeper\'s numbers add up for it, who is out or back, his QB and the rest days' : ''}. Tested on 2022–2026, each season by a model fit on earlier ones, it put ${projCons() || d.mix.team ? '57.5' : '57.3'}% of close start / sit pairs in the right order, against Sleeper's ${d.mix.team ? '56.4%' : '56.5% and the old fixed mix\'s 57.0%'}.${d.wx ? ` The weather in his game is in it from ${WX_PROJ_H} hours before kickoff; a chip shows how much.` : ''}` : `Sleeper's projection moved toward ours (usage, recent scoring, Vegas lines, matchup, teammates out): ${PROJ_POS.map(p => `${p} ${Math.round(100 * ((d.blend || PROJ_BLEND)[p] ?? PROJ_BLEND[p]))}%`).join(', ')} ours, about level with Sleeper alone in the backtest.${d.m && Object.keys(d.m).length ? ' That is every player still to play: this run made no new mix. Players whose games have started keep the number they had.' : ''}`} Sleeper and Ours (same scoring) show where they disagree.${d.built ? ` Built ${esc(d.built.slice(0, 10))}.` : ''}` : 'Our model\'s file isn\'t posted yet, so these are Sleeper\'s alone.'}`} Proj is shaded within each position (green = top of that position's startable group, red = bottom).${isDP ? '' : ' D/ST projections are under the D/ST pill and on Schedule Edge → D/ST.'}</div>
         ${!isDP && !isKP && (PROJ.saved != null || !Object.keys(PROJ.sl).length) ? `<div data-proj-saved class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Sleeper's projections didn't load just now, so ${PROJ.saved != null ? `its numbers here are the ones saved ${PROJ.saved ? new Date(PROJ.saved).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'earlier'}. Injury news since then isn't in them.` : 'Proj is our own number alone, in full PPR.'}</div>` : ''}
         ${SCHED.season === Number(d.season) && !SCHED.data ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">Sleeper's schedule didn't load, so players who have already played this week aren't marked.</div>` : ''}
         ${NFL_ST && (NFL_ST.season_type !== 'regular' || Number(NFL_ST.season) > Number(d.season)) ? `<div class="rounded-lg border border-amber-500/50 bg-amber-500/5 p-2 text-[11px] font-semibold text-amber-800 dark:text-amber-200">These are last season's Week ${esc(d.week)} projections (${esc(d.season)}). New ones start with Week 1.</div>` : ''}

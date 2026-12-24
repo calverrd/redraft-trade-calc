@@ -2,6 +2,7 @@
 // Runs stats.html's own script in a sandbox (no browser) and checks
 //   1. Role Forecast and the 0-100 score: stats.html's usageScore equals the fitted model on 60 player-weeks (fixtures/role_v3.json, written with the
 //      dynasty site's lab), and engines/mispricing.js gives the same two numbers from the usage row scripts/build_usage.py makes; same weights in both files;
+//      (Dec 24) and with Sleeper's number for his next game (fixtures/rf4.json), which moves the forecast and never the score; only for the week after the stats, never on a bye;
 //   2. Schedule Edge: seEdges equals the fitted model for every offense, position and week (fixtures/sched_edge_v2.json); without last season's file it's off;
 //   3. next week's points: engines/vorp.js (Cheat Sheet, lineups, Waivers, trade values) equals Proj on the Stats page, in PPR, half PPR, TE premium and a
 //      6-point league; a file with no "m" falls back to the old blend on both; the weather in the file ("wx", Dec 23) moves both by the same percent, his team's
@@ -10,7 +11,7 @@
 //   5. and engines/kdst.js's, in the league's own scoring (My League, Cheat Sheet, Waivers, trade values), in five scorings.
 // Break tests that must fail: another weight, another mix rule.
 import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import { execFileSync } from 'node:child_process';
-import { RF3_W, RF3_THIN, ROLE_W, ROLE_W2, roleForecast } from '../../assets/js/engines/mispricing.js';
+import { RF3_W, RF3_THIN, RF4_W, ROLE_W, ROLE_W2, roleForecast, withNextGame, mispricing } from '../../assets/js/engines/mispricing.js';
 import { buildProjections, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
 import * as EXTRAS from '../../assets/js/engines/extras.js';
 import { boxPoints } from '../../assets/js/engines/mispricing.js';
@@ -61,6 +62,15 @@ const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(
   const x0 = long[0][0], old = roleForecast(x0.pos, { ...row(x0), rf: undefined });
   ok(old.v === 2 && Math.abs(old.pred - J(`usageScore('${x0.pos}', __fx[${long[0][1]}].h, __fx[${long[0][1]}].h).proj`)) < 1e-9, 'a usage file without "rf": the second version, as on the Stats page');
   ok(long.some(([x], k) => Math.abs(eng[k].pred - eng[k].old) > 0.5), 'break test: the two versions differ, so the checks above can tell them apart');
+  // 1b. his next game's number
+  const N4 = rd('tests/site/fixtures/rf4.json').rows; give('__nx', N4.map(x => x.nx));
+  const p4 = J('__fx.map((x, i) => { const u = usageScore(x.pos, x.h, x.h, x.rf, __nx[i]); return [u.proj, u.score]; })'), e4 = FX.map((x, i) => roleForecast(x.pos, { ...row(x), nx: N4[i].nx }));
+  ok(Math.max(...p4.map((r, i) => Math.abs(r[0] - N4[i].want))) < 0.006, "page: with his next game's number the forecast equals the lab's fit on the same 60");
+  ok(JSON.stringify(J('RF4_W')) === JSON.stringify(RF4_W) && Math.max(...e4.map((r, i) => Math.abs(r.pred - p4[i][0]))) < 1e-6, 'and Buy & Sell and Waivers show the same number');
+  ok(p4.every((r, i) => r[1] === page[i].score) && e4.every((r, i) => { const b = roleForecast(FX[i].pos, row(FX[i])); return r.score === b.score && r.base === b.pred && b.base === b.pred; }) && e4.some(r => Math.abs(r.pred - r.base) > 0.5), "the 0-100 score and the number the Buy & Sell score reads don't move");
+  const US = { season: 2026, throughWeek: 15, players: { a: { tm: 'KC', s: 1 }, b: { tm: 'KC' }, c: { tm: 'SF' } } }, NG = { season: 2026, week: 16, teams: ['KC'], p: { a: 9.5, c: 4 } }, w = withNextGame(US, NG);
+  ok(w.players.a.nx === 9.5 && w.players.b.nx === null && !('nx' in w.players.c) && !('nx' in US.players.a), 'his number, null when Sleeper has none for him, nothing when his team is off');
+  ok([null, { ...NG, week: 15 }, { ...NG, season: 2025 }, { ...NG, teams: null }].every(n => withNextGame(US, n) === US) && withNextGame(null, NG) === null, "last week's file, another season's, a broken one or none: as before");
 }
 
 // ---------- 2. Schedule Edge ----------

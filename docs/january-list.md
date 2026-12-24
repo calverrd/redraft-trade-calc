@@ -18,7 +18,7 @@ Gemini's pass, and nothing goes up until the owner types "push".
 | 4 | Projections for Weeks 1 to 3 | Tested, passed. Held for the summer | Before September 2027 |
 | 5 | First downs at the real rate | Live here, not on the dynasty site | |
 | 6 | The Schedule Edge in later weeks | Live (the night work's version) | |
-| 7 | Sleeper's next game in the Role Forecast | Open | Any time |
+| 7 | Sleeper's next game in the Role Forecast | Built Dec 24 with the dynasty site's (`docs/reports/weekly-models.md`) | Buy & Sell's score with it: not tested |
 | 8 | Grade what's live | Open | Any time |
 | 9 | The last game nudges Tuesday-to-Thursday numbers | Open | Any time |
 | 10 | Expert ranks in the weekly number | Open, needs permission | |

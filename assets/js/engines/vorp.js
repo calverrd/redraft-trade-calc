@@ -119,8 +119,8 @@ export function kdstStats(state) {
 //   matchup model (data/proj.json: usage, Vegas, opponent, teammates out) adds or takes off: proj.json "m", in full PPR, made by
 //   scripts/proj/mix.py. The same number as Proj on the Stats page and on the dynasty site (projOf in stats.html): other scoring keeps the same
 //   points; for QBs where a passing TD pays 5+ they're scaled by Sleeper's 6-point number over its 4-point one, kept within 0.8-1.6. Tested on
-//   2022-2025, each season by a model fit on earlier ones: squared error below the blend it replaces in 4 of 4 seasons; close start / sit pairs
-//   57.3% right against the blend's 57.0% and Sleeper's 56.5% (2022-2026).
+//   2022-2025, each season by a model fit on earlier ones: squared error below the blend it replaces in 4 of 4 seasons; since Dec 24
+//   it also reads his team (scripts/proj/team_context.py): close start / sit pairs 57.5% right against Sleeper's 56.4% (2022-2026).
 // - No "m" for him (an older file, a failed step): the blend, Sleeper(league) + share x (ours - Sleeper(same scoring as ours)), share per position
 //   from the file (average miss 4.65 PPR points on 2026 Weeks 1-12; Sleeper 4.70, ours alone 4.81). Without Sleeper's line: ours, rescaled to
 //   the league by his rest-of-season stat line. Without either: his rest-of-season rate.

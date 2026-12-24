@@ -1,11 +1,11 @@
 // Waiver Wire: the synced league's free agents as Role Forecaster stashes, weekly streamers (QB / TE / K / DST) and
 // bids for your team (FAAB % of your remaining budget, or a claim order in rolling / reverse-standings leagues).
 import { h, teamSelect, warnings, injuryMark } from './dom.js?v=3fb192dc';
-import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=c97c388e';
-import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=5db6cb30';
+import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=1a227713';
+import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=8cf21502';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
-import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=5434690d';
+import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=62d31347';
 
 const tbl = (head, rows) => h('div', { class: 'overflow-x-auto', style: 'overflow-x:auto;max-width:100%' }, h('table', { class: 'w-full text-sm' },
   h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, head.map(([t, c]) => h('th', { class: `py-1 pr-2 font-semibold ${c || ''}` }, t)))),
@@ -77,7 +77,7 @@ export async function render(el) {
         td(x.r.ppg == null ? '—' : fmt(x.r.ppg, 1), 'text-right tabular-nums hidden sm:table-cell'))))
       : h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, usageFor(usage, state.season) ? 'No free-agent RB, WR or TE has played this season.' : "This season's usage data isn't available yet."));
     if (b.away.length) kids.push(h('p', { class: 'mt-1 text-sm', 'data-away': '1' }, 'Expected to miss more than half of the weeks left, so not listed: ', ...b.away.flatMap((x, i) => [i ? ', ' : '', name(x.r), ` (${fmt(x.rf.pred, 1)})`]), '.'));
-    kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `Role Forecast = next 4 games' PPR points per game from his role (the dynasty calculator's tested model). Best forecast first. It's for games he plays, so check that he's playing: a player with few games, or who hasn't been seen for a while, says so. ↑ = his role over his last 4 games is ${ROLE_MOVE}+ points above his season's, which the forecast already counts.`));
+    kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `Role Forecast = next 4 games' PPR points per game from his role and Sleeper's projection for his next game (the dynasty calculator's tested model). Best forecast first. It's for games he plays, so check that he's playing: a player with few games, or who hasn't been seen for a while, says so. ↑ = his role over his last 4 games is ${ROLE_MOVE}+ points above his season's, which the forecast already counts.`));
     if ([...b.bids, ...Object.values(b.streamers).flat(), ...b.stashes, ...b.away].some(x => injuryMark(m.statusOf(x.r.id)))) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400', 'data-marks': '1' }, `Beside a name: IR, PUP, O (out) or D (doubtful) = his injury status as of ${timeText(m.depth.updatedAt)}; DNP = missed his last game. The Role Forecast doesn't count injuries. A player on IR counts this week only if Sleeper projects him to play, so check that he's active.`));
     body.replaceChildren(...kids);
   }

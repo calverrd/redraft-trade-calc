@@ -52,6 +52,7 @@ Build a **100% redraft- and keeper-focused** fantasy football web app on GitHub 
 │   ├── preseason_model.json            # Pre-Season model: the calls, price curves, odds, and the track record the page shows (fit_model.py)
 │   ├── preseason/                      # Pre-Season boards: {season}.json + index.json, history/, fp_history.json (build_preseason.py)
 │   ├── projections_weekly.json         # Weekly & ROS projections + Role Forecaster metrics
+│   ├── next-game.json, projlog/qbs/     # Sleeper's number for each player's next game (the Role Forecast's last step) and each team's top QB by week; build_proj.py, daily (Dec 24)
 │   ├── venues.json, weather-effect.json  # Kickoffs and stadiums (daily); what each kind of weather has done to points (the dynasty site's count, once a year)
 │   ├── players.json                    # Player ID crosswalk (sleeper / espn / fantasycalc / gsis)
 │   ├── values_redraft.json             # Cached FantasyCalc redraft values + ADP
@@ -59,7 +60,7 @@ Build a **100% redraft- and keeper-focused** fantasy football web app on GitHub 
 ├── scripts/
 │   ├── build_redraft_data.py           # Fetches/caches FantasyCalc + merges projections & nflverse IDs
 │   ├── snapshot_values.py              # After it, in build-data.yml: keeps one copy a week of the values
-│   ├── proj/                           # build_ros.py (ROS model + ros_blend.py: FantasyPros ROS consensus and injury status), build_proj.py (weekly matchup model), build_sleeper_week.py (Sleeper's weekly stat lines; week-refresh.yml reruns it before kickoffs), wx.py (the forecast in this week's numbers: "wx" in proj.json; refresh_wx.py brings it up to date before kickoffs), build_venues.py
+│   ├── proj/                           # build_ros.py (ROS model + ros_blend.py: FantasyPros ROS consensus and injury status), build_proj.py (weekly matchup model; mix.py and team_context.py with it, untouched copies of the dynasty site's), build_sleeper_week.py (Sleeper's weekly stat lines; week-refresh.yml reruns it before kickoffs), wx.py (the forecast in this week's numbers: "wx" in proj.json; refresh_wx.py brings it up to date before kickoffs), build_venues.py
 │   └── preseason/                      # preseason.py (shared), build_preseason.py (daily); offline: history.py (training table 2012-2026), simulate.py + draft_sim.c (simulated drafts), fit_model.py
 ├── worker/
 │   └── espn-proxy.js                   # ~30-line stateless Cloudflare Worker for private ESPN cookies

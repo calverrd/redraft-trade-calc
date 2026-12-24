@@ -45,6 +45,19 @@ export const RF3_W = {
     f: [0.10851, 0.022501, -0.029934, 28.556, -11.02, 3.0048, 26.857, 4.4255, 0.11647, 0.14216, 0.31694, -0.66312, -0.023429, 0.079282, -51.985, 64.322, -27.549, 7.9898, -1.4673, -4.9542, -0.10485, -0.37588, -0.015126, 0.53564, -0.88368, 10.146, 1.0973, -0.025862, -0.13248, -0.085561, 0.20063, -1.7092, 0.0071081, 1.6912, -0.69275, 0.016971, -0.072143, 2.9219],
     u: [0.43461, 0.022728, -0.043124, 24.876, -9.6875, 2.8112, 29.471, 3.9689, 3.3811, 0.15003, 0.30931, -0.31188, -0.02658, 0.11697, -39.748, 75.788, -25.953, 12.67, 0.15469, -8.4781, -0.11722, -0.33894, 0.0064557, 1.7601, -1.0737, 0.017497, -0.028133, 2.7591] } };
 export const RF3_THIN = 4;   // thin = 4 / (games + 4): 0.8 after one game, 0.5 after 4, 0.2 after 16
+// (Dec 24) The forecast's last step: toward Sleeper's PPR number for his next game (dynasty-trade-calc RF4_W, its NUMBERS.md N225; the same numbers in stats.html). + a + b (gap) + c (gap x thin),
+// gap = that number - the forecast; with no number for him, + d + e (forecast). [a, b, c, d, e]. 2022-2025, each season by a fit on earlier ones, with Sleeper's numbers as they stand early in
+// the week: average miss RB 3.12 -> 3.05, WR 2.87 -> 2.80, TE 1.96 -> 1.92, in 4 of 4 seasons each. The 0-100 score never reads it, nor does the Buy & Sell score ("base"): that one was
+// tested on the forecast without it (Dec 22), and Sleeper's next number is the news the market already has.
+export const RF4_W = { RB: [0.34011, 0.16432, 0.23345, -0.83653, -0.0004175], WR: [-0.022311, 0.2079, 0.31691, 0.080629, -0.064163], TE: [0.12846, 0.22063, 0.27648, -0.13344, -0.051558] };
+const nextStep = (pos, p, n, nx) => { const W = RF4_W[pos]; if (!W || nx === undefined) return p; const t = RF3_THIN / (n + RF3_THIN), g = nx == null ? 0 : nx - p; return Math.max(0, p + W[0] + W[1] * g + W[2] * g * t + (nx == null ? W[3] + W[4] * p : 0)); };
+
+/** data/usage.json with "nx" on each player from data/next-game.json; the usage as it was when that file is missing, for another week or has no game for his team. */
+export function withNextGame(usage, next) {
+  if (!usage || !next || !Array.isArray(next.teams) || !next.p || Number(next.season) !== Number(usage.season) || Number(next.week) !== Number(usage.throughWeek) + 1) return usage;
+  const T = new Set(next.teams);
+  return { ...usage, players: Object.fromEntries(Object.entries(usage.players).map(([id, u]) => [id, T.has(u.tm) ? { ...u, nx: next.p[id] != null ? Number(next.p[id]) : null } : u])) };
+}
 
 /** Version 3's inputs from one usage row: {f, u}. m = [snap %, rush share, target share, air-yard share, PPR PPG]; l2 / l1 = [snap %, rush share,
  *  target share] over his last 2 games / last game; rf = [last season's PPR PPG or null, NFL season, draft pick (262 = undrafted)]. */
@@ -72,7 +85,7 @@ export const BOARD_SIZE = 25;
 
 const v1 = (pos, m) => { const M = ROLE_W[pos]; return M.b0 + M.w.reduce((t, w, i) => t + w * (m[i] || 0), 0); };
 
-/** Role Forecast for one player's usage row ({s: {m}, l4: {m}}): {pred (PPR PPG), score (0-100), move (last 4 vs
+/** Role Forecast for one player's usage row ({s: {m}, l4: {m}}): {pred (PPR PPG, the number shown), base (before the step toward his next game), score (0-100), move (last 4 vs
  *  season, 0-100 points)}; null for QBs, and for the old version with too few games. (Dec 23, audit) The 4-game floor was version 2's; version 3 kept it here
  *  by mistake, which hid 93 of 533 players today and would hide everybody through September. After 1-3 games it misses by 3.2 (RB), 2.7 (WR) and 1.9 (TE)
  *  points a game, 2020-2025, against 3.2, 2.9 and 2.0 over all forecasts. */
@@ -82,8 +95,8 @@ export function roleForecast(pos, u) {
   const B = ROLE_W2[pos];
   const last = v1(pos, u.l4.m), season = v1(pos, u.s.m);
   const old = Math.max(0, B.c + B.a * last + B.b * season), move = 100 * (last - season) / ROLE_W[pos].top;
-  if (v3) { const x = forecastInputs(u), R = RF3_W[pos]; return { pred: dot(R.f, x.f), score: Math.min(100, 100 * dot(R.u, x.u) / R.top), move, old, v: 3 }; }
-  return { pred: old, score: Math.max(0, Math.min(100, 100 * old / B.top)), move, old, v: 2 };
+  if (v3) { const x = forecastInputs(u), R = RF3_W[pos], base = dot(R.f, x.f); return { pred: nextStep(pos, base, u.s.g, u.nx), base, score: Math.min(100, 100 * dot(R.u, x.u) / R.top), move, old, v: 3 }; }
+  return { pred: old, base: old, score: Math.max(0, Math.min(100, 100 * old / B.top)), move, old, v: 2 };
 }
 
 // Box-score columns (usage.json "box") -> Sleeper scoring keys, as dynasty-trade-calc's STATS_LINEAR. Per-game
@@ -153,9 +166,9 @@ export function mispricing({ table, usage, scoring }) {
     if (r.ppg == null) { miss('no rest-of-season projection'); continue; }
     const ex = expectedPpg(u, usage, r.pos, scoring);
     if (!ex) { miss('no expected points'); continue; }
-    const vals = [r.market, r.ppg, rf.pred, ex.xppg, ex.par];
+    const vals = [r.market, r.ppg, rf.base, ex.xppg, ex.par];
     if (!vals.every(Number.isFinite)) { miss('a non-numeric input'); continue; }
-    rows.push({ row: r, u, rf, ex, market: r.market, ros: r.ppg, role: rf.pred, xppg: ex.xppg });
+    rows.push({ row: r, u, rf, ex, market: r.market, ros: r.ppg, role: rf.base, xppg: ex.xppg });
   }
   const scored = [];
   for (const pos of ['RB', 'WR', 'TE']) {

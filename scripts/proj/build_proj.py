@@ -46,6 +46,7 @@ URL = {
     "snaps": lambda y: f"{REL}/snap_counts/snap_counts_{y}.csv",
     "ep": lambda y: f"https://github.com/ffverse/ffopportunity/releases/download/latest-data/ep_weekly_{y}.csv",
     "inj": lambda y: f"{REL}/injuries/injuries_{y}.csv",
+    "ros": lambda y: f"{REL}/weekly_rosters/roster_weekly_{y}.csv",   # (Dec 24 2026) who is on which team and reserve list each week (team_context.py)
 }
 GAMES_URL = f"{REL}/schedules/games.csv"
 IDS_URL = "https://raw.githubusercontent.com/dynastyprocess/data/master/files/db_playerids.csv"
@@ -71,6 +72,9 @@ MIX_ON = not os.environ.get("PROJ_MIX_OFF")
 # the shown number until he says yes. Tested both ways (stack_lab): on, the gain over the old blend about doubles (-0.28 against -0.14
 # squared error, 2022-2025). To turn it on: True here, and the consensus wording in index.html (AB_GRADES, ABOUT_R). PROJ_CONSENSUS=1: tests.
 CONSENSUS_ON = False or os.environ.get("PROJ_CONSENSUS") == "1"
+# (Dec 24 2026) Team context in the mix (team_context.py, mix_model_team.json; NUMBERS N220; scripts/backtests/dec24_day). TEAM_ON = False (or PROJ_TEAM_OFF=1): the mix as it
+# was from Dec 22. With the consensus on it is off by itself: the team model was fit without the ranks.
+TEAM_ON = not os.environ.get("PROJ_TEAM_OFF")
 os.makedirs(RAW, exist_ok=True)
 
 
@@ -308,6 +312,7 @@ def main():
     sn = [d for y in seasons if (d := read("snaps", y, cur)) is not None]
     sn = pd.concat(sn, ignore_index=True)
     sn = sn[sn.game_type == "REG"].merge(pfr, left_on="pfr_player_id", right_on="pfr_id")
+    on_field = sn[(sn.season == cur) & (sn.week < wk) & (pd.to_numeric(sn.offense_snaps, errors="coerce") > 0)][["season", "week", "team", "gsis_id"]]   # (Dec 24 2026) for team_context
     sn = sn.groupby(["season", "week", "gsis_id"], as_index=False)["offense_pct"].max().rename(columns={"gsis_id": "player_id"})
     df = df.merge(sn, on=["season", "week", "player_id"], how="left")
     df["snap"] = df.offense_pct.fillna(0.0)
@@ -377,6 +382,7 @@ def main():
     # injuries: teammates Out/Doubtful (their season shares), own Questionable
     inj = [d for y in seasons if (d := read("inj", y, cur)) is not None]
     df["vacated_target_share"] = 0.0; df["vacated_carry_share"] = 0.0; df["questionable"] = 0.0
+    ruled_out: set = set()   # (Dec 24 2026) this week's Out / Doubtful, gsis ids, for team_context
     if inj:
         inj = pd.concat(inj, ignore_index=True)
         inj = inj.dropna(subset=["season", "week", "gsis_id"])
@@ -393,6 +399,7 @@ def main():
             out = pd.concat([out, pd.DataFrame({"season": cur, "week": wk, "player_id": late})], ignore_index=True).drop_duplicates()
         late_out[:] = late
         print(f"  Questionable on the report, ruled out on Sleeper now: {len(late)}" + (f" ({', '.join(late)})" if late else ""))
+        ruled_out = set(out[(out.season == cur) & (out.week == wk)].player_id)
         # his latest real game before that week; only teammates who played in the last 3 weeks count (a player out
         # longer has had his targets absorbed into teammates' recent shares already; tested: MAE -0.003, n.s.)
         hist = df[df.fut == 0][["season", "week", "player_id", "team", "target_share_std", "carry_share_std"]].assign(lastw=lambda x: x.week).sort_values("week")
@@ -516,7 +523,8 @@ def main():
             v.append(round(float(r.proj6), 2))
         P[r.sleeper_id] = v
     sl_feed = fetch_sleeper(cur, wk)
-    MX, MIX_INFO = build_mix(test, sl_feed, games, ids, cur, wk, teams_todo)
+    ctx = add_context(test, df[(df.fut == 0) & (df.season == cur)], on_field, ruled_out, sl_feed, games, cur, wk)
+    MX, MIX_INFO = build_mix(test if ctx is None else ctx, sl_feed, games, ids, cur, wk, teams_todo, team=ctx is not None)
     # (Dec 23, owner) weather in the shown number: a percent by team and position from this run's forecast (wx.py). The page applies it to Proj; the ranges and the log take it here
     import wx
     try:
@@ -549,6 +557,7 @@ def main():
     team_of = {str(a): b for a, b in zip(rt.sleeper_id, rt.team) if isinstance(a, str)}
     feed_team = {str(x["player_id"]): TEAM_FIX.get(x.get("team") or "", x.get("team") or "") for x in sl_feed if x.get("player_id")}
     write_json_atomic(OUT, carry_over(doc, prev, team_of, feed_team, set(teams_todo)))
+    next_game(sl_feed, g_cur, cur, wk)
     # line snapshot for this run (closing lines vs run-day lines, checked next offseason)
     log = os.path.join(os.path.dirname(OUT), "lines-log.csv")
     snap = todo[["season", "week", "home_team", "away_team", "spread_line", "total_line"]].copy()
@@ -556,6 +565,22 @@ def main():
     log_lines(log, snap, kept)
     print(f"Wrote {OUT}: {len(P)} players, {cur} week {wk}")
     snapshot(doc, todo, sl_feed, MX)
+
+
+def next_game(feed, g_cur, cur, wk):
+    """(Dec 24 2026) data/next-game.json: Sleeper's full-PPR number for the coming week, RB / WR / TE, for the usage forecast (index.html RF4_W; NUMBERS N225). teams: every team with a game that
+    week, so the page can tell "no number for him" from a bye. An empty feed leaves the last file; the page only reads one made for the week after its stats."""
+    p = {}
+    for x in feed or []:
+        st, pos = x.get("stats") or {}, (x.get("player") or {}).get("position")
+        if x.get("player_id") and pos in ("RB", "WR", "TE", "FB") and float(st.get("pts_ppr") or 0) > 0:
+            p[str(x["player_id"])] = round(float(st["pts_ppr"]), 2)
+    if not p:
+        return None
+    g = g_cur[g_cur.week == wk]
+    doc = {"season": int(cur), "week": int(wk), "built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"), "teams": sorted({*g.home_team, *g.away_team}), "p": p}
+    write_json_atomic(os.path.join(os.path.dirname(OUT), "next-game.json"), doc)
+    return doc
 
 
 def carry_over(doc, prev, team_of, feed_team, teams_todo):
@@ -615,14 +640,70 @@ def consensus_ranks(ids, cur, wk, teams):
         return {}, None
 
 
-def build_mix(test, sl_feed, games, ids, cur, wk, teams):
+def qb_weeks(cur, wk):
+    """Each team's highest-projected QB of this season's earlier weeks (Sleeper's number at kickoff), for team_context: read once a week and kept in data/projlog/qbs/<season>.json.
+    A week that can't be read is left out and tried again next run."""
+    import team_context as TC
+    f = os.path.join(os.path.dirname(OUT), "projlog", "qbs", f"{cur}.json")
+    try:
+        with open(f) as fh:
+            doc = json.load(fh)
+        W = doc["weeks"] if doc.get("season") == cur else {}
+    except (OSError, ValueError, KeyError):
+        W = {}
+    n = len(W)
+    for w in range(1, wk):
+        if str(w) not in W:
+            q = TC.top_qbs(TC.feed_rows(fetch_sleeper(cur, w), cur, w))
+            if len(q) >= 20:   # a real week has 26-32 teams; less is a broken answer (NUMBERS N224)
+                W[str(w)] = {t: [sid, round(float(v), 2)] for t, sid, v in zip(q.team, q.sid, q.sl)}
+    if len(W) > n:
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        write_json_atomic(f, {"what": "each team's top projected QB by week: [Sleeper id, points]; scripts/proj/build_proj.py qb_weeks", "season": cur, "weeks": dict(sorted(W.items(), key=lambda x: int(x[0])))})
+    return pd.DataFrame([(cur, int(w), t, v[0], v[1]) for w, d in W.items() if int(w) < wk for t, v in d.items()], columns=["season", "week", "team", "sid", "sl"])
+
+
+def add_context(test, stat, on_field, ruled_out, sl_feed, games, cur, wk):
+    """(Dec 24 2026) this week's players with team_context.py's inputs, or None when they can't be made: the mix then runs on the model from before them (mix_model.json)."""
+    if not (MIX_ON and TEAM_ON) or CONSENSUS_ON:
+        return None
+    try:
+        import team_context as TC
+        feed = TC.feed_rows(sl_feed, cur, wk)
+        if feed.empty:
+            print("  team context: no Sleeper feed; not used")
+            return None
+        t = test.copy(); t["team"] = t.team.astype(str).replace(TC.TEAM); t["sid"] = t.sleeper_id.where(t.sleeper_id.map(lambda v: isinstance(v, str)), "")
+        t = t.drop(columns=[c for c in TC.NEW + ["sl", "rec_tgt", "rush_att"] if c in t]).merge(feed[["sid", "sl", "rec_tgt", "rush_att"]], on="sid", how="left")
+        st = stat.assign(tsh=stat.target_share.fillna(0), rsh=stat.carry_share.fillna(0), team=stat.team.astype(str).replace(TC.TEAM))[["player_id", "season", "week", "team", "position", "tsh", "rsh", "ppr", "attempts", "carries", "targets"]]
+        played = {}
+        z = st[(st.attempts + st.carries + st.targets > 0) | (st.ppr != 0)]
+        for w, tm, g in [*zip(z.week, z.team, z.player_id), *zip(on_field.week, on_field.team.replace(TC.TEAM), on_field.gsis_id.astype(str))]:
+            played.setdefault((cur, tm, int(w)), set()).add(g)
+        ro = read("ros", cur, cur)
+        if ro is None:
+            print("  team context: no weekly rosters; missing teammates left blank"); t[TC.MATES] = np.nan
+        else:
+            on, res = TC.rosters(ro[ro.game_type == "REG"] if "game_type" in ro else ro)
+            now = {(cur, wk, g) for g in ruled_out} | {k for k in res if k[1] == wk} | {(cur, wk, g) for g, v in SL_STATUS.items() if v.startswith(("IR", "PUP", "Sus"))}
+            t[TC.MATES] = TC.teammates(t, st, played, on, now).values
+        t[TC.SUMS + TC.GROUP + TC.QBF] = TC.sums(t, feed, qb_weeks(cur, wk)).values
+        t[TC.REST] = TC.rest(t, games).values
+        print(f"  team context: {int(t.sl.notna().sum())} players, {int((t.mt_now_t > 0).sum())} with a teammate out, {int((t.same == 0).sum())} with a different QB than last week")
+        return t.drop(columns=["sid", "sl", "rec_tgt", "rush_att"])
+    except Exception as e:  # noqa: BLE001
+        print(f"  team context: skipped ({type(e).__name__}: {str(e)[:200]}); the mix runs without it")
+        return None
+
+
+def build_mix(test, sl_feed, games, ids, cur, wk, teams, team=False):
     """The shown number (mix.py), one row a player, and the facts the page prints about it; (None, None) when it can't be built, and the page
-    falls back to the fixed-weight blend."""
+    falls back to the fixed-weight blend. team: test has team_context.py's inputs, so the model that reads them is used."""
     if not MIX_ON:
         return None, None
     try:
         import mix as MX
-        model = MX.load_model()
+        model = (MX.load_model(MX.MODEL_TEAM) if team else None) or MX.load_model()
         lines = MX.sleeper_lines(sl_feed)
         lines = {k: v for k, v in lines.items() if TEAM_FIX.get(v["team"], v["team"]) in teams}   # teams still to play
         if model is None or not lines:
@@ -638,7 +719,7 @@ def build_mix(test, sl_feed, games, ids, cur, wk, teams):
             print(f"  mix: only {len(D)} players for {len(teams)} teams; not used")
             return None, None
         mv = (D.shown - D.today).abs()
-        info = {"form": model["form"], "trained": model["trained"], "players": int(len(D)), "consensus": bool(CONSENSUS_ON),
+        info = {"form": model["form"], "trained": model["trained"], "players": int(len(D)), "consensus": bool(CONSENSUS_ON), "team": "mt_d_t" in model["features"],
                 "ranked": int(D.consensus.notna().sum()), "scraped": scraped}
         print(f"  mix: {len(D)} players, {str(info['ranked']) + ' with a consensus rank' if CONSENSUS_ON else 'consensus off'}; moves the blend by {mv.mean():.2f} on average, {int((mv >= 1).sum())} by 1+ point")
         return D, info

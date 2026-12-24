@@ -6,6 +6,7 @@ export const PLAYERS_URL = './data/players.json';
 export const ROS_URL = './data/projections_ros.json';
 export const VALUES_URL = './data/values_redraft.json';
 export const USAGE_URL = './data/usage.json';
+export const NEXT_GAME_URL = './data/next-game.json';   // Sleeper's number for each RB / WR / TE's next game, for the Role Forecast (scripts/proj/build_proj.py next_game)
 export const KDST_URL = './data/kdst.json';
 export const WEEK_PROJ_URL = './data/proj.json';      // next week's matchup projections (scripts/proj/build_proj.py)
 export const SLEEPER_WEEK_URL = './data/sleeper_week.json';   // Sleeper's stat lines for this week and next (scripts/proj/build_sleeper_week.py)
