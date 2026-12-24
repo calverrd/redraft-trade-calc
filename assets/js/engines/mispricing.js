@@ -56,8 +56,10 @@ export function forecastInputs(u) {
 const dot = (w, x) => Math.max(0, x.reduce((a, v, i) => a + w[i + 1] * v, w[0]));
 
 // Thresholds, each with its source:
-export const MIN_GAMES = 4;          // the forecast's last-4-games read needs 4 games
-export const ROLE_MOVE = 8;          // role rising / falling: last-4 read vs season read, 8+ points on the 0-100 scale
+export const MIN_GAMES = 4;          // version 2's last-4-games read needs 4 games (version 3 was built and graded from a player's first game, so it has
+                                     //   no such floor); and the boards' backtest asked for 4+ games, so they still do
+export const MOSTLY_OUT = 0.5;       // (Dec 23, audit) expected to play less than half of the games left: said on a Sell High card, and off the stash list (judgement, a display cut)
+export const ROLE_MOVE = 8;          // role up / down: last-4 read vs season read, 8+ points on the 0-100 scale
                                      //   (dynasty-trade-calc's Weekly Report role-riser cut: a jump of 8+)
 export const TD_FLAG = 2;            // touchdowns 2+ above / below expected: judgement (about a fifth of a season's
                                      //   TDs for a starter), not fitted
@@ -69,13 +71,16 @@ export const BOARD_SIZE = 25;
 const v1 = (pos, m) => { const M = ROLE_W[pos]; return M.b0 + M.w.reduce((t, w, i) => t + w * (m[i] || 0), 0); };
 
 /** Role Forecast for one player's usage row ({s: {m}, l4: {m}}): {pred (PPR PPG), score (0-100), move (last 4 vs
- *  season, 0-100 points)}; null for QBs or too few games. */
+ *  season, 0-100 points)}; null for QBs, and for the old version with too few games. (Dec 23, audit) The 4-game floor was version 2's; version 3 kept it here
+ *  by mistake, which hid 93 of 533 players today and would hide everybody through September. After 1-3 games it misses by 3.2 (RB), 2.7 (WR) and 1.9 (TE)
+ *  points a game, 2020-2025, against 3.2, 2.9 and 2.0 over all forecasts. */
 export function roleForecast(pos, u) {
-  if (!ROLE_W[pos] || !u || u.s.g < MIN_GAMES) return null;
+  const v3 = !!u && Array.isArray(u.rf) && !!u.l2 && !!u.l1;
+  if (!ROLE_W[pos] || !u || !(u.s.g >= (v3 ? 1 : MIN_GAMES))) return null;
   const B = ROLE_W2[pos];
   const last = v1(pos, u.l4.m), season = v1(pos, u.s.m);
   const old = Math.max(0, B.c + B.a * last + B.b * season), move = 100 * (last - season) / ROLE_W[pos].top;
-  if (Array.isArray(u.rf) && u.l2 && u.l1) { const x = forecastInputs(u), R = RF3_W[pos]; return { pred: dot(R.f, x.f), score: Math.min(100, 100 * dot(R.u, x.u) / R.top), move, old, v: 3 }; }
+  if (v3) { const x = forecastInputs(u), R = RF3_W[pos]; return { pred: dot(R.f, x.f), score: Math.min(100, 100 * dot(R.u, x.u) / R.top), move, old, v: 3 }; }
   return { pred: old, score: Math.max(0, Math.min(100, 100 * old / B.top)), move, old, v: 2 };
 }
 

@@ -2,10 +2,10 @@
 // bids for your team (FAAB % of your remaining budget, or a claim order in rolling / reverse-standings leagues).
 import { h, teamSelect, warnings, injuryMark } from './dom.js?v=122a324a';
 import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=21110d0f';
-import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=2eb26d84';
+import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=6c057576';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=ab3556e9';
-import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=e25a531c';
+import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=245e408e';
 
 const tbl = (head, rows) => h('div', { class: 'overflow-x-auto', style: 'overflow-x:auto;max-width:100%' }, h('table', { class: 'w-full text-sm' },
   h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, head.map(([t, c]) => h('th', { class: `py-1 pr-2 font-semibold ${c || ''}` }, t)))),
@@ -30,6 +30,8 @@ export async function render(el) {
   const sel = teamSelect(state.teams, team);
   sel.addEventListener('change', () => { team = sel.value; setMyTeam(state, team); draw(); });
 
+  // (Dec 23, audit) under a stash's name: how thin his season is (under 4 games), and the week he was last seen when that's more than a bye ago
+  const seen = x => [x.games < 4 ? `${x.games} game${x.games === 1 ? '' : 's'}` : null, usage && x.last != null && usage.throughWeek - x.last >= 2 ? `last played week ${x.last}` : null].filter(Boolean).join(' · ');
   function draw() {
     const b = waiverBoards({ state, table, usage, teamId: team, progress: m.progress });
     const kids = [h('p', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-fa-count': b.fa.length }, `${b.fa.length} free agents with a value or projection (not on any roster or IR).`)];
@@ -65,17 +67,18 @@ export async function render(el) {
     if (table.proj.kdst && kd && !noProj) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `${Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST').join(' and ')}: the Schedule Edge projection (team scoring, opponent, betting line, domes) in ${kdstScoringText(table.proj, Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST'))}, from the dynasty calculator.`));
     kids.push(h('h3', { class: 'mt-6 font-semibold' }, 'Role Forecaster stashes'));
     kids.push(b.stashes.length ? tbl([['Player'], ['Role Forecast', 'text-right'], ['Last 4 vs season', 'text-right'], ['ROS PPG', 'text-right hidden sm:table-cell']],
-      b.stashes.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td(name(x.r)),
+      b.stashes.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td([name(x.r), seen(x) ? h('div', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-seen': '1' }, seen(x)) : null]),
         td(`${fmt(x.rf.pred, 1)} (${fmt(x.rf.score)}/100)`, 'text-right tabular-nums'),
         td(`${x.rf.move >= 0 ? '+' : ''}${fmt(x.rf.move)}${x.rf.move >= ROLE_MOVE ? ' ↑' : ''}`, `text-right tabular-nums ${x.rf.move >= ROLE_MOVE ? 'text-emerald-600 font-semibold' : ''}`),
         td(x.r.ppg == null ? '—' : fmt(x.r.ppg, 1), 'text-right tabular-nums hidden sm:table-cell'))))
-      : h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, usageFor(usage, state.season) ? 'No free-agent RB, WR or TE with 4+ games.' : "This season's usage data isn't available yet."));
-    kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `Role Forecast = next 4 games' PPR points per game from his role (the dynasty calculator's tested model). Rising roles (last 4 games ${ROLE_MOVE}+ points above his season, ↑) first.`));
-    if ([...b.bids, ...Object.values(b.streamers).flat(), ...b.stashes].some(x => injuryMark(m.statusOf(x.r.id)))) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400', 'data-marks': '1' }, `Beside a name: IR, PUP, O (out) or D (doubtful) = his injury status as of ${timeText(m.depth.updatedAt)}; DNP = missed his last game. The Role Forecast doesn't count injuries. A player on IR counts this week only if Sleeper projects him to play, so check that he's active.`));
+      : h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, usageFor(usage, state.season) ? 'No free-agent RB, WR or TE has played this season.' : "This season's usage data isn't available yet."));
+    if (b.away.length) kids.push(h('p', { class: 'mt-1 text-sm', 'data-away': '1' }, 'Expected to miss more than half of the weeks left, so not listed: ', ...b.away.flatMap((x, i) => [i ? ', ' : '', name(x.r), ` (${fmt(x.rf.pred, 1)})`]), '.'));
+    kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `Role Forecast = next 4 games' PPR points per game from his role (the dynasty calculator's tested model). Best forecast first. It's for games he plays, so check that he's playing: a player with few games, or who hasn't been seen for a while, says so. ↑ = his role over his last 4 games is ${ROLE_MOVE}+ points above his season's, which the forecast already counts.`));
+    if ([...b.bids, ...Object.values(b.streamers).flat(), ...b.stashes, ...b.away].some(x => injuryMark(m.statusOf(x.r.id)))) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400', 'data-marks': '1' }, `Beside a name: IR, PUP, O (out) or D (doubtful) = his injury status as of ${timeText(m.depth.updatedAt)}; DNP = missed his last game. The Role Forecast doesn't count injuries. A player on IR counts this week only if Sleeper projects him to play, so check that he's active.`));
     body.replaceChildren(...kids);
   }
 
-  el.append(...[warnings(m.notes(['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'usage', 'clock', 'lineups'], { usage }))].filter(Boolean), h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, 'Free agents in your league: who to bid on, who to stream, and who to stash for a growing role.'),
+  el.append(...[warnings(m.notes(['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'usage', 'clock', 'lineups'], { usage }))].filter(Boolean), h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, 'Free agents in your league: who to bid on, who to stream, and who to stash for his role.'),
     h('label', { class: 'mt-3 flex items-center gap-2 text-sm' }, 'Your team', sel), body);
   draw();
 }

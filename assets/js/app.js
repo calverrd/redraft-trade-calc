@@ -8,8 +8,8 @@ import * as stats from './views/stats.js?v=b8157879';
 import * as draft from './views/draft.js?v=23c7342a';
 import * as preseason from './views/preseason.js?v=8d9435d1';
 import { ACC } from './views/dom.js?v=122a324a';
-import * as buysell from './views/buysell.js?v=0d597c59';
-import * as waivers from './views/waivers.js?v=5bb8b26c';
+import * as buysell from './views/buysell.js?v=311f3a78';
+import * as waivers from './views/waivers.js?v=ef9ca507';
 import * as cheatsheet from './views/cheatsheet.js?v=9ba3560d';
 
 const TABS = {

@@ -2,7 +2,7 @@
 // expandable Role Forecast and expected-points breakdown.
 import { h, warnings } from './dom.js?v=122a324a';
 import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=21110d0f';
-import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js?v=e25a531c';
+import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE } from '../engines/mispricing.js?v=245e408e';
 
 export async function render(el) {
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Buy & Sell'));

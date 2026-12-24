@@ -1,5 +1,9 @@
 // Waiver Wire (CLAUDE.md §4 #waivers): the synced league's free agents, sorted three ways.
-//   Role Forecaster Stashes: RB / WR / TE free agents ranked by the Role Forecast (next 4 games), rising roles first.
+//   Role Forecaster Stashes: RB / WR / TE free agents ranked by the Role Forecast (next 4 games). (Dec 23, audits) Rising roles used to come first whatever
+//   their forecast, so 15 of them could fill the list ahead of better players. The forecast already has the trend in it: on 22,867 forecasts from
+//   2020-2025 players flagged rising didn't go on to beat theirs at any position, and the first 15 free agents by forecast alone scored 6.0 points a game over
+//   their next four, 5.5 in the old order. So the arrow is a note now.
+//   It's a forecast for games he plays, so whoever is expected to miss more than half of what's left isn't on the list; the best of those are named (away).
 //   Weekly Streamers: QB / TE / K / DST free agents by next week's projection, at the positions the league starts.
 //   Bids: what each free agent adds to your best lineup for the rest of the fantasy season. FAAB leagues get a
 //   suggested bid as a share of your remaining budget; rolling / reverse-standings leagues get a claim order.
@@ -9,7 +13,7 @@
 // weeks (ties: the least trade value, this season's or in a keeper league next season's if that's more), and the gain is what's left after he's gone.
 // While a week is on, a player whose game has started can't be dropped until it's over (Gemini, Dec 23). So each add is priced two ways and the better
 // one shown: now, for somebody who hasn't played; or after the week (later), for anybody, counting only the weeks after it. Neither possible: no bid.
-import { roleForecast, ROLE_MOVE, usageFor } from './mispricing.js?v=e25a531c';
+import { roleForecast, usageFor, MOSTLY_OUT } from './mispricing.js?v=245e408e';
 import { rosLineupPoints, countedWeeks } from './lineup.js?v=077bebec';
 
 // Suggested bid: 4% of your remaining FAAB per point a week your best lineup gains (10 points a week = 40%), capped at
@@ -18,7 +22,7 @@ import { rosLineupPoints, countedWeeks } from './lineup.js?v=077bebec';
 export const FAAB_PCT_PER_POINT = 4;
 // Two drops this close cost the same, so trade value picks between them: the same 0.05 points below which a bid isn't listed (Dec 23, a display cut).
 export const SAME_COST = 0.05;
-export const STASH_SIZE = 15, STREAM_SIZE = 5, BID_SIZE = 15;
+export const STASH_SIZE = 15, STREAM_SIZE = 5, BID_SIZE = 15, AWAY_SIZE = 5;
 
 /** Every player in the value table who isn't on a roster or IR in the synced league. */
 export function freeAgents(state, table) {
@@ -31,8 +35,9 @@ export function waiverBoards({ state, table, usage: usageIn, teamId, progress = 
   const usage = usageFor(usageIn, state.season);
   const fa = freeAgents(state, table);
   const proj = table.proj, w = proj.nextWeek;
-  const stashes = fa.filter(r => ['RB', 'WR', 'TE'].includes(r.pos)).map(r => ({ r, rf: roleForecast(r.pos, usage?.players?.[r.id]) }))
-    .filter(x => x.rf).sort((a, b) => (b.rf.move >= ROLE_MOVE) - (a.rf.move >= ROLE_MOVE) || b.rf.pred - a.rf.pred).slice(0, STASH_SIZE);
+  const roles = fa.filter(r => ['RB', 'WR', 'TE'].includes(r.pos)).map(r => ({ r, rf: roleForecast(r.pos, usage?.players?.[r.id]), games: usage?.players?.[r.id]?.s.g, last: usage?.players?.[r.id]?.lastW }))
+    .filter(x => x.rf).sort((a, b) => b.rf.pred - a.rf.pred), out = x => (proj.players[x.r.id]?.avail ?? 1) < MOSTLY_OUT;
+  const stashes = roles.filter(x => !out(x)).slice(0, STASH_SIZE), least = stashes.length < STASH_SIZE ? 0 : stashes.at(-1).rf.pred, away = roles.filter(x => out(x) && x.rf.pred > least).slice(0, AWAY_SIZE);
   const live = w == null ? null : progress(w), late = r => !!live?.started(r.id), starts = new Set(state.settings.starterSlots.filter(s => s.count > 0).flatMap(s => s.eligible));
   const streamers = {};
   for (const pos of ['QB', 'TE', 'K', 'DST'].filter(p => starts.has(p))) {
@@ -83,5 +88,5 @@ export function waiverBoards({ state, table, usage: usageIn, teamId, progress = 
     b.pct = faab ? Math.min(100, Math.round(b.perWeek * FAAB_PCT_PER_POINT)) : null;
     b.dollars = faab ? Math.floor(remaining * b.pct / 100) : null;
   });
-  return { fa, stashes, streamers, bids, faab, remaining, budget, nextWeek: w, live: !!live, weeks, openSpots, locked, lastWeek: weeks.length === 1 ? weeks[0] : null };   // weeks: the ones the bids count
+  return { fa, stashes, away, streamers, bids, faab, remaining, budget, nextWeek: w, live: !!live, weeks, openSpots, locked, lastWeek: weeks.length === 1 ? weeks[0] : null };   // weeks: the ones the bids count
 }

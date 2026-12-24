@@ -1,7 +1,7 @@
 // Phase 3 gate, offline, on made-up data: node tests/engines/check_phase3.mjs
 // Free agents exclude every rostered and IR player; Buy / Sell scores are finite and sort cleanly; the Role Forecast
 // port, league scoring of box totals, expected points and the FAAB rule.
-import { roleForecast, forecastInputs, boxPoints, expectedPpg, mispricing, usageFor, ROLE_W, ROLE_W2, RF3_W, MIN_GAMES, BOARD_CUT, TD_FLAG } from '../../assets/js/engines/mispricing.js';
+import { ROLE_MOVE, MOSTLY_OUT, roleForecast, forecastInputs, boxPoints, expectedPpg, mispricing, usageFor, ROLE_W, ROLE_W2, RF3_W, MIN_GAMES, BOARD_CUT, TD_FLAG } from '../../assets/js/engines/mispricing.js';
 import { freeAgents, waiverBoards, FAAB_PCT_PER_POINT } from '../../assets/js/engines/waivers.js';
 import { buildValueTable } from '../../assets/js/engines/trade.js';
 import { DEFAULT_SETTINGS, buildProjections, computeVorp } from '../../assets/js/engines/vorp.js';
@@ -32,6 +32,8 @@ const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
   const no = f => roleForecast('RB', { ...u3, rf: f });
   ok(near(no([null, 1, 5]).score, r3.score) && Math.abs(no([null, 1, 5]).pred - r3.pred) > 0.2, "last season, year and pick move the forecast, never the 0-100 score");
   ok(roleForecast('RB', { ...u3, l1: undefined }).v === 2, 'an older usage file: the second version');
+  // (Dec 23, audit) version 3 was built and graded from a player's first game; the 4-game floor was version 2's
+  ok(roleForecast('RB', { ...u3, s: { ...u3.s, g: 1 } })?.v === 3 && roleForecast('RB', { ...u3, s: { ...u3.s, g: 0 } }) === null && roleForecast('RB', { ...u3, s: { ...u3.s, g: 3 }, rf: undefined }) === null, 'third version: from his first game on; the second still waits for 4');
 }
 
 // ---------- league scoring of box totals, expected points ----------
@@ -71,6 +73,23 @@ const usage = usageJson();
   ok(b.faab && b.bids.every(x => x.pct >= 0 && x.pct <= 100 && x.dollars <= b.remaining && near(x.pct, Math.min(100, Math.round(x.perWeek * FAAB_PCT_PER_POINT)))), 'FAAB bid = 4% per point a week, 0-100%, never above the remaining budget');
   ok(Object.values(b.streamers).every(l => l.every((x, i) => i === 0 || l[i - 1].next >= x.next)), 'streamers sorted by next week\'s projection');
   ok(b.stashes.every(x => ['RB', 'WR', 'TE'].includes(x.r.pos) && Number.isFinite(x.rf.pred)), 'stashes are RB / WR / TE with a Role Forecast');
+  // (Dec 23, audits) best forecast first: a list of 15 used to fill up with rising roles, whatever their forecast
+  const plays = r => (table.proj.players[r.id]?.avail ?? 1) >= MOSTLY_OUT, faRf = fa.filter(r => ['RB', 'WR', 'TE'].includes(r.pos) && plays(r)).map(r => roleForecast(r.pos, usage.players[r.id])?.pred).filter(x => x != null).sort((x, y) => y - x);
+  ok(b.stashes.length === 15 && b.stashes.every((x, i) => near(x.rf.pred, faRf[i], 1e-9)), 'stashes: the best forecasts among free agents, in order', b.stashes.slice(0, 3).map(x => x.rf.pred.toFixed(1)).join());
+  { // a role on the way up from a low forecast doesn't pass a better one
+    const low = fa.filter(r => ['RB', 'WR', 'TE'].includes(r.pos) && usage.players[r.id]).at(-1), u = usage.players[low.id], up = { ...u, s: { ...u.s, m: u.s.m.map(() => 0) }, l4: { ...u.l4, m: [55, 0.3, 0.09, 0.1, 6] } }, rl = roleForecast(low.pos, up);
+    const b2 = waiverBoards({ state, table, usage: { ...usage, players: { ...usage.players, [low.id]: up } }, teamId: weakest }).stashes, at = b2.findIndex(x => x.r.id === low.id);
+    ok(rl.move >= ROLE_MOVE && rl.pred < b.stashes[0].rf.pred && at !== 0 && b2.every((x, i) => !i || b2[i - 1].rf.pred >= x.rf.pred), 'a rising role with a lower forecast is listed by that forecast', `move ${rl.move.toFixed(1)}, forecast ${rl.pred.toFixed(1)}, place ${at + 1} of ${b2.length}`);
+  }
+  { // the forecast is for games he plays: the best one, out for most of what's left, is named under the list and not on it
+    const top = b.stashes[0].r.id, t2 = { ...table, proj: { ...table.proj, players: { ...table.proj.players, [top]: { ...table.proj.players[top], avail: 0.2 } } } }, b2 = waiverBoards({ state, table: t2, usage, teamId: weakest });
+    ok(!b2.stashes.some(x => x.r.id === top) && b2.away[0]?.r.id === top && b2.stashes.length === 15 && b.away.every(x => x.r.id !== top), 'a stash expected to miss most of the weeks left is named under the list, not on it', b2.away.map(x => x.r.id).join());
+  }
+  { // one good game this season, version 3's inputs: on the list, with how thin his season is
+    const r1 = fa.find(r => r.pos === 'RB' && !usage.players[r.id]) || fa.filter(r => r.pos === 'RB').at(-1), one = { pos: 'RB', tm: 'X', lastW: 9, s: { ...usage.players[Object.keys(usage.players)[1]].s, g: 1, m: [80, 0.7, 0.15, 0, 25] }, l4: { ...usage.players[Object.keys(usage.players)[1]].l4, g: 1, m: [80, 0.7, 0.15, 0, 25] }, l2: [80, 0.7, 0.15], l1: [80, 0.7, 0.15], rf: [12, 3, 40] };
+    const b1 = waiverBoards({ state, table, usage: { ...usage, players: { ...usage.players, [r1.id]: one } }, teamId: weakest }).stashes.find(x => x.r.id === r1.id);
+    ok(b1 && b1.games === 1 && b1.last === 9, 'a player with one game is on the stash list, with his games and the week he last played', JSON.stringify(b1 && [b1.rf.pred, b1.games, b1.last]));
+  }
   const rolling = { ...state, settings: { ...state.settings, waivers: { type: 'rolling', budget: 0 } } };
   const br = waiverBoards({ state: rolling, table, usage, teamId: weakest });
   ok(!br.faab && br.bids.length > 0 && br.bids.every((x, i) => x.pct === null && x.priority === i + 1), 'rolling waivers: a claim order instead of FAAB');
