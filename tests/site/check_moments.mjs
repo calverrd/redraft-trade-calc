@@ -374,7 +374,9 @@ async function waivers(at, X, x) {
   const on = mod.weeks.includes(W) && !X.F?.blind, free = my.filter(id => !on || !started(id)), named = B.bids.filter(z => z[4]);
   ok(`${at}: a bid names a drop on every line or on none (${named.length} of ${B.bids.length})`, named.length === 0 || named.length === B.bids.length, B.bids.map(z => `${z[0]}: ${z[4]}`).join('; '));
   // either now, for somebody who hasn't played, or after this week, for anybody
-  const badDrop = named.map(z => { const id = idOf(z[0], z[1]), mine0 = gain(id, z[4], z[5]), alt = [...free.map(q => gain(id, q)), ...(on && mod.weeks.some(w => w !== W) ? my.map(q => gain(id, q, true)) : [])], bestAlt = Math.max(...alt);
+  // (Dec 24) the last backup QB is a point dearer to drop, unless a QB is coming in (engines/waivers.js QB_KEEP)
+  const spare = my.filter(q => S.posOf(q) === 'QB').length - 1 <= S.LG.slots.filter(s => SLOTS[s].includes('QB')).length;
+  const badDrop = named.map(z => { const id = idOf(z[0], z[1]), dear = q => (spare && z[1] !== 'QB' && S.posOf(id) !== 'QB' && S.posOf(q) === 'QB' ? 1 : 0), mine0 = gain(id, z[4], z[5]) - dear(z[4]), alt = [...free.map(q => gain(id, q) - dear(q)), ...(on && mod.weeks.some(w => w !== W) ? my.map(q => gain(id, q, true) - dear(q)) : [])], bestAlt = Math.max(...alt);
     return !my.includes(z[4]) || (on && !z[5] && started(z[4])) || (z[5] && !on) ? `${z[0]}: ${S.nameOf(z[4])} can't be dropped then` : bestAlt - mine0 > 0.16 ? `${z[0]}: ${S.nameOf(z[4])} leaves +${mine0.toFixed(1)}, another +${bestAlt.toFixed(1)}` : null; }).filter(Boolean);
   ok(`${at}: the player to drop is yours, can be dropped then, and costs your lineup least`, !badDrop.length, badDrop.slice(0, 4).join('; '));
 }

@@ -22,6 +22,11 @@ import { rosLineupPoints, countedWeeks } from './lineup.js?v=2f55d2d9';
 export const FAAB_PCT_PER_POINT = 4;
 // Two drops this close cost the same, so trade value picks between them: the same 0.05 points below which a bid isn't listed (Dec 23, a display cut).
 export const SAME_COST = 0.05;
+// Your last backup quarterback counts as this many points dearer to drop, unless the player coming in is one (Dec 24). He adds nothing to an average projection, yet dropping a quarterback really cost 4 to 6 points
+// over the next four weeks, two or three times what other drops did: he plays when the starter is hurt or on a bye. On 32,000 real moves of two seasons it changes 1 drop in 40 and saves 0.15 points a move over four
+// weeks [0.08, 0.22] and 0.30 by Week 15 [0.17, 0.43], ahead in 18 of 18 weeks (one-QB leagues +0.21, superflex and two-QB, where the third one is the spare, +0.50); 1 was fitted on 2026, and 2 to 16 did the same (scripts/backtests/season_replay/drops.py). Only for choosing who goes: the gain shown is
+// the real one.
+export const QB_KEEP = 1;
 export const STASH_SIZE = 15, STREAM_SIZE = 5, BID_SIZE = 15, AWAY_SIZE = 5;
 
 /** Every player in the value table who isn't on a roster or IR in the synced league. */
@@ -59,17 +64,19 @@ export function waiverBoards({ state, table, usage: usageIn, teamId, progress = 
     bids.sort((a, b) => b.gain - a.gain);
     if (!openSpots && spots) {
       const value = new Map(table.rows.map(r => [r.id, Math.max(r.value || 0, state.mode === 'keeper' ? table.nextYear?.get(r.id) || 0 : 0)])), net = [];
-      const on = !!live && weeks.includes(w), after = weeks.filter(x => !(on && x === w)), sum = (T, ws) => ws.reduce((a, x) => a + T.byWeek[x], 0);
+      const posOf = id => proj.players[id]?.pos || state.players?.[id]?.pos || '', on = !!live && weeks.includes(w), after = weeks.filter(x => !(on && x === w)), sum = (T, ws) => ws.reduce((a, x) => a + T.byWeek[x], 0);
       const points = list => rosLineupPoints(list, proj, state.settings.starterSlots, now), had = points(ids), without = new Map(ids.map(id => [id, ids.filter(x => x !== id)]));
       locked = bids.length > 0 && on && !after.length && ids.every(id => live.started(id));
+      const lastBackup = ids.filter(id => posOf(id) === 'QB').length - 1 <= state.settings.starterSlots.reduce((a, s) => a + (s.eligible.includes('QB') ? s.count : 0), 0);   // dropping one leaves no spare
       for (const b of bids) {
+        const keepQb = lastBackup && b.r.pos !== 'QB';
         // sorted by the gain before anyone is dropped, which is never less than after: once the list is full of better ones, the rest can't get in
         if (net.length >= BID_SIZE && [...net].sort((a, z) => z.gain - a.gain)[BID_SIZE - 1].gain >= b.gain) break;
         const left = ids.map(id => ({ id, T: points([...without.get(id), b.r.id]) }));
         // the drop that leaves the most over the weeks ws, and what's left
         const best = (list, ws) => {
-          const c = list.map(x => ({ id: x.id, gain: sum(x.T, ws) - sum(had, ws) })), most = Math.max(...c.map(x => x.gain));
-          return c.filter(x => x.gain >= most - SAME_COST).sort((a, z) => (value.get(a.id) || 0) - (value.get(z.id) || 0) || z.gain - a.gain || (String(a.id) < String(z.id) ? -1 : 1))[0] || null;
+          const c = list.map(x => { const gain = sum(x.T, ws) - sum(had, ws); return { id: x.id, gain, rank: gain - (keepQb && posOf(x.id) === 'QB' ? QB_KEEP : 0) }; }), most = Math.max(...c.map(x => x.rank));
+          return c.filter(x => x.rank >= most - SAME_COST).sort((a, z) => (value.get(a.id) || 0) - (value.get(z.id) || 0) || z.rank - a.rank || (String(a.id) < String(z.id) ? -1 : 1))[0] || null;
         };
         const soon = best(left.filter(x => !on || !live.started(x.id)), weeks), wait = on && after.length ? best(left, after) : null;
         const d = wait && (!soon || wait.gain > soon.gain + SAME_COST) ? { ...wait, later: true } : soon;

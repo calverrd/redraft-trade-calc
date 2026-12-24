@@ -2,7 +2,7 @@
 // bids for your team (FAAB % of your remaining budget, or a claim order in rolling / reverse-standings leagues).
 import { h, teamSelect, warnings, injuryMark } from './dom.js?v=3fb192dc';
 import { getModel, getUsage, fmt, myTeam, setMyTeam } from '../model.js?v=63872ed5';
-import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=8e140529';
+import { waiverBoards, FAAB_PCT_PER_POINT } from '../engines/waivers.js?v=5db6cb30';
 import { timeText } from '../engines/freshness.js?v=3667a64f';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
 import { ROLE_MOVE, usageFor } from '../engines/mispricing.js?v=5434690d';
@@ -66,12 +66,14 @@ export async function render(el) {
         : h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, pos === 'K' || pos === 'DST' ? (table.proj.kdst ? 'None free.' : 'None with starts in this league to project from.') : 'None projected.')))));
 
     // stashes
-    if (table.proj.kdst && kd && !noProj) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `${Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST').join(' and ')}: the Schedule Edge projection (team scoring, opponent, betting line, domes) in ${kdstScoringText(table.proj, Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST'))}, from the dynasty calculator.`));
+    if (table.proj.kdst && kd && !noProj) kids.push(h('p', { class: 'mt-1 text-xs text-slate-500 dark:text-slate-400' }, `${Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST').join(' and ')}: the Schedule Edge projection (team scoring, opponent, betting line, domes) in ${kdstScoringText(table.proj, Object.keys(b.streamers).filter(p => p === 'K' || p === 'DST'))}, from the dynasty calculator.${
+      // Weeks 5-14 of 2025 and 2026, public leagues, the page's best against the one the manager started: D/ST +0.86 [-0.06, 1.77] a week, K -0.42 [-1.77, 0.93] (scripts/backtests/season_replay/)
+      b.streamers.DST ? " Over two seasons in other leagues, the best defense by this number outscored the one managers started by about a point a week: likely real, not certain." : ''}${b.streamers.K ? " For kickers there was no gain, so don't spend anything on one." : ''}`));
     kids.push(h('h3', { class: 'mt-6 font-semibold' }, 'Role Forecaster stashes'));
     kids.push(b.stashes.length ? tbl([['Player'], ['Role Forecast', 'text-right'], ['Last 4 vs season', 'text-right'], ['ROS PPG', 'text-right hidden sm:table-cell']],
       b.stashes.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, td([name(x.r), seen(x) ? h('div', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-seen': '1' }, seen(x)) : null]),
         td(`${fmt(x.rf.pred, 1)} (${fmt(x.rf.score)}/100)`, 'text-right tabular-nums'),
-        td(`${x.rf.move >= 0 ? '+' : ''}${fmt(x.rf.move)}${x.rf.move >= ROLE_MOVE ? ' ↑' : ''}`, `text-right tabular-nums ${x.rf.move >= ROLE_MOVE ? 'text-emerald-600 font-semibold' : ''}`),
+        td(`${x.rf.move >= 0 ? '+' : ''}${fmt(x.rf.move)}${x.rf.move >= ROLE_MOVE ? ' ↑' : ''}`, `text-right tabular-nums ${x.rf.move >= ROLE_MOVE ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : ''}`),
         td(x.r.ppg == null ? '—' : fmt(x.r.ppg, 1), 'text-right tabular-nums hidden sm:table-cell'))))
       : h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, usageFor(usage, state.season) ? 'No free-agent RB, WR or TE has played this season.' : "This season's usage data isn't available yet."));
     if (b.away.length) kids.push(h('p', { class: 'mt-1 text-sm', 'data-away': '1' }, 'Expected to miss more than half of the weeks left, so not listed: ', ...b.away.flatMap((x, i) => [i ? ', ' : '', name(x.r), ` (${fmt(x.rf.pred, 1)})`]), '.'));
