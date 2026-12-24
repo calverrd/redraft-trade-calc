@@ -14,6 +14,9 @@ await group('numbers', () => {
   ok(M.fmt(-0.3) === '0' && M.fmt(-0.02, 1) === '0.0' && M.fmt(0) === '0' && M.fmt(-0.049, 1) === '0.0', 'a number that rounds to nothing has no minus', [M.fmt(-0.3), M.fmt(-0.02, 1)].join());
   ok(M.fmt(-0.6) === '-1' && M.fmt(-0.06, 1) === '-0.1' && M.fmt(-1234.5, 1) === '-1,234.5' && M.fmt(0.04, 1) === '0.0' && M.fmt(null) === '—' && M.fmt(NaN) === '—', 'every other number is as it was', [M.fmt(-0.6), M.fmt(-0.06, 1), M.fmt(-1234.5, 1)].join());
 });
+await group('what waiting costs on the Draft Board', async () => {
+  const { lessBy } = await at('views/draft.js'); ok(lessBy(0.02) === '0.0' && lessBy(0) === '0.0' && lessBy(-0.3) === '0.0' && lessBy(0.94) === '−0.9' && lessBy(0.05) === '−0.1', 'nothing lost has no minus', [lessBy(0.02), lessBy(0.94), lessBy(0.05)].join());
+});
 await group('scoring names', () => {
   const keys = [...EX.EXTRA_KEYS, ...EX.LINE_KEYS], names = [...new Set(keys)].map(EX.scoringName);
   ok(names.every(n => !/_/.test(n)) && new Set(names).size === names.length, 'every scoring key the projections work out has a name of its own, in words', names.filter(n => /_/.test(n)).join());

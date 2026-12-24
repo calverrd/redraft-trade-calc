@@ -32,6 +32,7 @@ const PC = { QB: 'db-qb', RB: 'db-rb', WR: 'db-wr', TE: 'db-te', K: 'db-k', DST:
 const HEAT = { l: [[230, 124, 115], [255, 214, 102], [87, 187, 138]], d: [[143, 42, 42], [140, 102, 20], [20, 112, 70]] };
 const heat = p => { const x = Math.max(0, Math.min(1, p || 0)) * 2, i = Math.min(1, Math.floor(x)), f = x - i, c = H => H[i].map((v, k) => Math.round(v + (H[i + 1][k] - v) * f)).join(','); return `--hl:${c(HEAT.l)};--hd:${c(HEAT.d)}`; };
 const pct = p => (p == null ? '—' : p >= 0.995 ? '>99%' : p < 0.005 ? '<1%' : `${Math.round(100 * p)}%`);
+export const lessBy = x => { const t = Math.max(0, x).toFixed(1); return Number(t) ? `−${t}` : t; };   // (Dec 24, tab audit) nothing lost by waiting read "−0.0"
 const VIEW_KEY = 'rtc_draft_view_v1', BOARDS = [['picks', 'Picks'], ['players', 'Players'], ['odds', 'Odds']];
 const viewSaved = () => { try { const v = localStorage.getItem(VIEW_KEY); return BOARDS.some(([k]) => k === v) ? v : 'picks'; } catch { return 'picks'; } };
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
@@ -150,7 +151,7 @@ export async function render(el) {
       W.length ? h('details', { class: 'mt-1', open: S.wait ?? (typeof innerWidth === 'number' && innerWidth >= 640), ontoggle: e => { S.wait = e.target.open; } },
         h('summary', { class: 'cursor-pointer text-sm py-1' }, `Waiting until ${cellLabel(me[1])} costs most at `, h('b', {}, `${worst.pos}: ${worst.lost.toFixed(1)} points a week`)),
         h('div', { class: 'mt-1 grid grid-cols-2 sm:grid-cols-4 gap-1.5', 'data-wait': '1' }, ...W.map(w => h('div', { class: `${PC[w.pos]} rounded-lg px-2 py-1.5 text-xs border-l-4 bg-slate-50 dark:bg-slate-800/60 min-w-0`, style: 'border-left-color:var(--pc)' },
-          h('div', { class: 'flex justify-between font-bold' }, w.pos, h('span', { class: `tabular-nums ${w === worst ? 'text-rose-700 dark:text-rose-300' : ''}` }, `−${Math.max(0, w.lost).toFixed(1)}`)), h('div', { class: 'truncate' }, w.from.name), h('div', { class: 'truncate text-slate-500 dark:text-slate-400' }, `→ ${w.to.name}`)))),
+          h('div', { class: 'flex justify-between font-bold' }, w.pos, h('span', { class: `tabular-nums ${w === worst ? 'text-rose-700 dark:text-rose-300' : ''}` }, lessBy(w.lost))), h('div', { class: 'truncate' }, w.from.name), h('div', { class: 'truncate text-slate-500 dark:text-slate-400' }, `→ ${w.to.name}`)))),
         h('p', { class: `${NOTE} mt-1` }, "The likeliest best one left at each pick, and the points a week you'd expect to lose by waiting: what players taken at those prices have scored, from the Pre-Season tab's curves. Not a call on who to take.")) : null);
   }
 

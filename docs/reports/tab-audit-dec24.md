@@ -1,6 +1,7 @@
 # Change report: every tab walked with real leagues (Dec 24, 2026)
 
-Status: built on branch `dec24-tab-audit`, on main `a501b8b`. Not pushed. For Gemini's and Fable's review.
+Status: built on branch `dec24-tab-audit`. Not pushed. For Gemini's and Fable's review. The audit began on main `a501b8b`; the Draft Board's Players and Odds views went live during it, so the branch was moved onto `9e5e603`
+(the same changes, line for line, apart from the `?v=` stamps) and those two views were walked too.
 
 **Owner's ask (Dec 24):** "Audit the redraft website. Walk every tab with my real leagues on phone and desktop. Fix bugs only, on your own branch. Leave the branch dec24-same-numbers alone, don't change any models, and don't push. Double check your work. Backtest what needs to be done."
 
@@ -22,7 +23,7 @@ The weather forecast and the web fonts couldn't be reached from the workspace, a
 | **4** | "won" beside a team 52 points up while the other still had a man on the field ("<1%"), and the other way round "lost" | The chance rounded to exactly 1, which the page reads as over | A game with points still to come can't reach 0 or 1. ">99%" until it's over | 1 |
 | **5** | "No league synced" at the top of 11 of the 12 tabs, with the league loaded, whenever the page was opened or reloaded there | Only the League tab set the label | Every tab does | 1 |
 | **6** | "Points for bonus_rec_yd_100, rush_td_50p, pass_int_td...": Sleeper's codes in the notes on My League, the Trade Chart and Stats | Six had names, 30 didn't | "100-yard receiving games, 50+ yard rushing touchdowns, interceptions returned for a touchdown" | 1 |
-| **7** | "-0", "-0.0", "−0.0" (Waivers, Stats, the 2026 look-back) | A sign on a number that rounds to nothing | No sign on a zero | 1 |
+| **7** | "-0", "-0.0", "−0.0" (Waivers, Stats, the 2026 look-back, "if you wait" on the new Draft Board) | A sign on a number that rounds to nothing | No sign on a zero | 1, 10 |
 | **8** | A mistyped league ID: "Sleeper /league/123: HTTP 404" | Sleeper answers with a 404, not with nothing | "Sleeper found no league with that ID." | 5 |
 | **9** | A name tapped in the Weekly Report opened an empty Trade Chart, for seven players | "Oronde Gadsden II" there, "Oronde Gadsden" on Sleeper | Without the II, then by last name | 5 |
 | **10** | "on Mr. Smith , not ..." | A team name typed with a space at the end | Trimmed when the league is read | 1 |
@@ -60,14 +61,15 @@ twice. It's about being right, not about points: they average 2.
 
 ## Double-checked
 
-- **Every fix has a check that fails on the old version:** `tests/engines/check_tab_audit.mjs` (new; 33 pass here) and the last section of `tests/site/check_audit_page.mjs`. Both take a folder: run them on a copy of main to see the failures. One line has no check of its own: the zero without a sign in `report.html` (part of fix 7).
+- **Every fix has a check that fails on the old version:** `tests/engines/check_tab_audit.mjs` (new; 34 pass here, 21 fail on the live version) and the last section of `tests/site/check_audit_page.mjs` (95 pass, 13 fail there). Both take a folder: run them on a copy of main to see the failures. One line has no check of its own: the zero without a sign in `report.html` (part of fix 7).
 - **The numbers behind the pages, worked out again without the site's code:** standings, points and all-play records; who is alive in each bracket; pick ownership; the keeper cost and years left of all 159 rostered players in the
   keeper league (four are "collisions", bumped as the page says); all 414 draft picks on the boards; every best lineup by a different method (an assignment solver), every win chance, the power rankings, and the waiver claims with
   their drops by brute force. No differences.
 - **Points a player really scored,** the Stats page against Sleeper, Weeks 1 to 15: 1,947 of 1,950 player-weeks the same in the keeper league, 2,647 of 2,653 in the third one. In the redraft league 2,135 of 2,342: nearly all the rest are 40-yard
   plays and interceptions returned for a touchdown, which the page says it doesn't count. Defenses 413 of 422.
-- **The whole test suite on the finished code** (commit 8): all 38 files pass. The season moments (145 runs: moments of a season, odd leagues, missing or old data, some at phone width): 17,302 checks, 0 failed.
-- **The walk again on the finished code,** with the day's later data and fresh answers from Sleeper: the same way, in all three leagues on phone and desktop, 2,305 looks. No page errors, no sideways scroll, no odd words.
+- **The whole test suite on the finished code** (commit 10): all 39 files pass. The season moments (145 runs: moments of a season, odd leagues, missing or old data, some at phone width): 17,382 checks, 0 failed.
+- **The walk again on the finished code,** with the day's later data and fresh answers from Sleeper: the same way, in all three leagues on phone and desktop, 2,325 looks. No page errors, no sideways scroll, no odd words.
+- **The Draft Board's new views** at 320, 360, 390 and 1280 px in all three leagues: every tile's pick or "keeper" against Sleeper's own picks, 448 of 448; no player's odds go up from one pick to a later one; nothing past the edge.
 - **Re-reading the change** found one slip of its own: on the Tuesday after a player's first start he read "no game left this week". Fixed in commit 8, with a check.
 
 ## Found and left alone
