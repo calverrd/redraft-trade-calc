@@ -3,12 +3,12 @@
 // Views read league data only from the saved LeagueState, which is read again here when it's too old to advise from (sync.js).
 import { loadIndex } from './adapters/players.js?v=4a849f44';
 import { load } from './state/leagueState.js?v=f081ea1d';
-import { currentLeague, isOld } from './sync.js?v=0cbba6f7';
+import { currentLeague, isOld } from './sync.js?v=770a76a4';
 import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
 import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=3667a64f';
 import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=ab3556e9';
-import { buildValueTable } from './engines/trade.js?v=56b8135b';
-import { DEFAULT_SETTINGS, injuryStatus, needsExtras } from './engines/vorp.js?v=3705b4d1';
+import { buildValueTable } from './engines/trade.js?v=cd04ca56';
+import { DEFAULT_SETTINGS, injuryStatus, siteWeeks, sleeperLines, needsExtras } from './engines/vorp.js?v=df06efe5';
 import { PLAYERS_URL, ROS_URL, VALUES_URL, USAGE_URL, KDST_URL, WEEK_PROJ_URL, SLEEPER_WEEK_URL, DEPTH_URL, LINES_URL, statsUrl } from './config.js?v=edfe995a';
 
 // Files are kept for the visit but read again once they're 10 minutes old (GitHub Pages' own cache time), so a page left open overnight moves on with
@@ -45,6 +45,21 @@ export async function schedule(season) {
   return Date.now() - cache[k].at < SCHED_OLD ? gameClock(rows) : null;
 }
 
+// (Dec 23, audit) Sleeper's projections for the week the site is on, as they are now. The Stats page always read them; every other tab had the copy the 3:17 am
+// job made (and week-refresh.yml, from an hour or so before kickoffs), so on a Wednesday evening a back who had just become the starter was 16.4 on one
+// and 7.4 on the other, and bids and lineups used the 7.4. The file stands in when Sleeper doesn't answer in time.
+const LINES_WAIT = 4000;   // hand-set: an answer takes well under a second; past 4 the tab goes ahead with the file, and the next one has the live lines
+let linesFailed = 0;
+async function liveLines(season, week) {
+  if (Date.now() - linesFailed < SCHED_TTL) return null;   // it failed a moment ago: not again for a minute
+  const read = keep(`lines ${season} ${week}`, async () => {
+    const t = sleeperLines(await json(`https://api.sleeper.com/projections/nfl/${season}/${week}?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE`), season, week);
+    if (!t) throw new Error('projections');
+    return { t, at: new Date().toISOString() };
+  }).catch(() => { linesFailed = Date.now(); return null; });
+  return Promise.race([read, new Promise(ok => setTimeout(ok, LINES_WAIT, null))]);
+}
+
 /**
  * {state|null, settings, table, ros, values, index, clock, progress(week), notes(files), sync}.
  *   progress(week): this week's lineups as they stand, once a game has kicked off (engines/gameClock.js weekInProgress)
@@ -57,13 +72,16 @@ export async function schedule(season) {
 export async function getModel({ sync = true } = {}) {
   const was = load()?.state, season0 = was?.season, early = schedule(season0);   // read beside the files, so a tab waits once
   ownScoringFiles(was?.settings, season0); if (needsExtras(was?.settings)) getUsage();
-  const [index, ros, values, kdst, week, sleeper, depth] = await Promise.all([playersIndex(), optional('ros', ROS_URL, 'players'), optional('values', VALUES_URL, 'formats'), optional('kdst', KDST_URL, 'teams'),
+  const [index, ros, values, kdst, week, sleeperFile, depth] = await Promise.all([playersIndex(), optional('ros', ROS_URL, 'players'), optional('values', VALUES_URL, 'formats'), optional('kdst', KDST_URL, 'teams'),
     optional('week', WEEK_PROJ_URL, 'p'), optional('sleeperWeek', SLEEPER_WEEK_URL, 'weeks'), optional('depth', DEPTH_URL, 'inj')]);
   const live = season0 ? await early : await schedule(ros?.season);
   const saved = sync ? null : load(), lg = sync ? await currentLeague(index, live) : { state: saved?.state || null, old: saved && isOld(saved, live) ? 'saved' : null };
   const state = lg.state;
   const clock = live || (ros && (!state || ros.season === state.season) ? fileClock(ros) : null);
   const settings = state?.settings || DEFAULT_SETTINGS;
+  const on1 = siteWeeks({ ros, settings, state, clock }), now = on1.inSeason && on1.weeks.length ? await liveLines(ros.season, on1.weeks[0]) : null;
+  const sleeper = now ? { ...(Number(sleeperFile?.season) === Number(ros.season) ? sleeperFile : {}), season: ros.season, built: now.at, live: on1.weeks[0],
+    weeks: { ...(Number(sleeperFile?.season) === Number(ros.season) ? sleeperFile.weeks : {}), [on1.weeks[0]]: now.t } } : sleeperFile;
   const [stats, lines] = kdst && state ? await ownScoringFiles(settings, kdst.season) : [null, null], kd = state ? leagueKdst(kdst, settings, stats, lines) : kdst;
   const box = needsExtras(settings) ? await getUsage() : null;   // first downs and the like in later weeks (vorp.js extraRates)
   const own = kdstKeys(settings), kdStandard = !!(state && kd) && ['K', 'DST'].some(p => own[p] && !kd.inLeague[p]);   // its own scoring couldn't be worked out

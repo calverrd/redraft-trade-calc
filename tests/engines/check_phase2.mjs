@@ -1,7 +1,7 @@
 // Phase 2 gate, offline, on made-up data: node tests/engines/check_phase2.mjs
 // Keeper pick-shift math, VORP replacement baselines (FLEX / SF eligibility splits, 1.5 TE premium), the value
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
-import { injuryTag, staleTag, needsExtras, extraRates, firstDownNote, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
+import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, needsExtras, extraRates, firstDownNote, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS } from '../../assets/js/engines/vorp.js';
 import { optimalLineup, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES } from '../../assets/js/engines/keeper.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
@@ -345,6 +345,14 @@ const table = buildValueTable({ ros, values, names, settings, state });
     ok(buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { usage: { ...use, season: 2025 } } }).extras?.length === 0 && buildProjections({ ros, settings: { ...settings, scoring: sc }, state }).unprojected.join() === 'fum,rec_fd,rush_fd', 'without this season\'s box scores: as before, and said so');
     ok(/week \d+ are Sleeper's/.test(firstDownNote(F1)) && firstDownNote(F0) === '' && firstDownNote({ ...F1, sleeperWeek: false }) === '', 'the coming week\'s first downs are Sleeper\'s, and a league that pays for them is told what they are', firstDownNote(F1));
     ok(needsExtras({ scoring: { rush_fd: 1 } }) && !needsExtras({ scoring: PPR }) && Object.keys(extraRates(use, 2026, { pass_cmp: 0.1 })).join() === 'pass_cmp', 'only a league that pays for them reads the file');
+  }
+  // (Dec 23, audit) Sleeper's live answer read the way build_sleeper_week.py reads it
+  {
+    const row = (i, more = {}) => ({ player_id: String(5000 + i), season: '2026', week: 15, player: { position: 'WR' }, stats: { rec: 4.004, rec_yd: 50, pts_ppr: 9, adp_ppr: 12, gp: 1, rank_ppr: 3, rush_yd: 0 }, ...more });
+    const rows = Array.from({ length: LINES_MIN }, (_, i) => row(i)), T = sleeperLines([...rows, row(900, { player: { position: 'K' } }), row(901, { stats: { rec: 1 } }), row(902, { week: 16 })], 2026, 15);
+    ok(T && T.cols.join() === 'rec,rec_yd' && Object.keys(T.p).length === LINES_MIN && T.p['5000'].join() === '4,50', 'live lines: stats only, rounded, this week\'s QB-TE with a projection', JSON.stringify(T?.cols));
+    ok(sleeperLines(rows.slice(1), 2026, 15) === null && sleeperLines(rows, 2025, 15) === null && sleeperLines({ error: 1 }, 2026, 15) === null, 'live lines: a short answer, another season\'s or an error isn\'t used');
+    ok(siteWeeks({ ros, settings, state }).weeks.join() === base.weeks.join() && siteWeeks({ ros: null, settings, state }).inSeason == false, 'the week the site is on, as the projections have it');
   }
   // tags left over from a game already played (found Dec 21: Sunday's inactives were 0 for the next week on Monday)
   const rl = { ...ros, lastGame: { [ros.players[wr].team]: '2026-12-20' } };

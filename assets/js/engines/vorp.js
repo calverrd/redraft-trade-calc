@@ -129,7 +129,8 @@ export function kdstStats(state) {
  *   ros    = the sum of weekly
  */
 // Next week (Dec 19 and 21; measured in docs/reports/accuracy.md):
-// - (Dec 22) Sleeper's projected stat line in this league's scoring (data/sleeper_week.json) plus the points a learned mix of Sleeper and our weekly
+// - (Dec 22) Sleeper's projected stat line in this league's scoring (read live by model.js, as the Stats page does; data/sleeper_week.json when that
+//   fails) plus the points a learned mix of Sleeper and our weekly
 //   matchup model (data/proj.json: usage, Vegas, opponent, teammates out) adds or takes off: proj.json "m", in full PPR, made by
 //   scripts/proj/mix.py. The same number as Proj on the Stats page and on the dynasty site (projOf in stats.html): other scoring keeps the same
 //   points; for QBs where a passing TD pays 5+ they're scaled by Sleeper's 6-point number over its 4-point one, kept within 0.8-1.6. Tested on
@@ -173,17 +174,15 @@ export function injuryStatus(news, id, ros, team, behind = []) {
   const tag = injuryTag(news, id), t = NFLVERSE_TEAM[team] || team, stale = staleTag(tag, news?.depth?.updatedAt, ros?.lastGame?.[t]) || (WEEK_OUT.test(tag || '') && behind.includes(t));
   return { injury: stale ? null : tag, lastWeekTag: stale ? tag : null };
 }
-const statPts = (cols, vals, sc) => cols.reduce((a, c, i) => a + (sc[c] ? sc[c] * vals[i] : 0), 0);
-// clock (engines/gameClock.js, optional; Dec 22): a week whose last game is over by Sleeper's schedule is behind us, whatever the file says (an
-// old file, or the hours between Monday night and the morning's build).
-export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null, news = null, clock = null }) {
+/** The fantasy weeks still to project, the first one being the week the site is on: {inSeason, asof, weeks, overWeek, teamGames, fw}. */
+export function siteWeeks({ ros, settings, state = null, clock = null }) {
   const fw = fantasyWeeks(settings);
-  const inSeason = ros && (!state || state.season === ros.season);
+  const inSeason = !!ros && (!state || state.season === ros.season);
   // no projections for this season (before Week 4, or a failed load): the league's current week is still to play
   const asof = inSeason ? ros.asofWeek : Math.max(0, (state?.currentWeek || 0) - 1);
   let weeks = [];
   for (let w = asof + 1; w <= fw.end; w++) weeks.push(w);
-  const players = {}, teamGames = {};
+  const teamGames = {};
   if (inSeason) for (const p of Object.values(ros.players)) teamGames[p.team] ||= new Set(p.games || []);
   let overWeek = null;
   while (inSeason && clock && weeks.length && clock.weekOver(weeks[0])) { overWeek = weeks[0]; weeks = weeks.slice(1); }
@@ -191,6 +190,30 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
     const play = Object.keys(teamGames).filter(t => !(ros.byes[t] || []).includes(weeks[0]));
     if (play.length && play.filter(t => teamGames[t].has(weeks[0])).length < play.length / 2) { overWeek = weeks[0]; weeks = weeks.slice(1); }
   }
+  return { inSeason, asof, weeks, overWeek, teamGames, fw };
+}
+
+// What a week of Sleeper's projections has to have, and which of its numbers aren't stats: the same as scripts/proj/build_sleeper_week.py, which writes
+// data/sleeper_week.json from the same answer.
+export const LINES_MIN = 200;
+const NOT_STAT = /adp|^pts_|^gp$|^gms|^rank/;
+/** Sleeper's answer for one week -> {cols, p: {id: [values]}} as in data/sleeper_week.json; null when it isn't a full week of that season. */
+export function sleeperLines(rows, season, week) {
+  const st = {};
+  for (const x of Array.isArray(rows) ? rows : []) {
+    if (!x?.player_id || !['QB', 'RB', 'WR', 'TE'].includes(x.player?.position) || String(x.season) !== String(season) || Number(x.week) !== Number(week) || !x.stats?.pts_ppr) continue;
+    const line = Object.fromEntries(Object.entries(x.stats).filter(([k, v]) => typeof v === 'number' && v && !NOT_STAT.test(k)).map(([k, v]) => [k, Math.round(v * 100) / 100]));
+    if (Object.keys(line).length) st[x.player_id] = line;
+  }
+  if (Object.keys(st).length < LINES_MIN) return null;
+  const cols = [...new Set(Object.values(st).flatMap(l => Object.keys(l)))].sort();
+  return { cols, p: Object.fromEntries(Object.entries(st).map(([id, l]) => [id, cols.map(c => l[c] || 0)])) };
+}
+const statPts = (cols, vals, sc) => cols.reduce((a, c, i) => a + (sc[c] ? sc[c] * vals[i] : 0), 0);
+// clock (engines/gameClock.js, optional; Dec 22): a week whose last game is over by Sleeper's schedule is behind us, whatever the file says (an
+// old file, or the hours between Monday night and the morning's build).
+export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null, news = null, clock = null }) {
+  const { inSeason, asof, weeks, overWeek, teamGames } = siteWeeks({ ros, settings, state, clock }), players = {};
   const behind = overWeek == null ? [] : Object.keys(teamGames).filter(t => teamGames[t].has(overWeek));   // see injuryStatus
   const w0 = weeks[0], wk = news?.week, sl = news?.sleeper;
   const isWeek = (doc, w) => inSeason && doc && Number(doc.season) === Number(ros.season) && w != null;

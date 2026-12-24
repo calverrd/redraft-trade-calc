@@ -5,17 +5,17 @@
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings } from './dom.js?v=122a324a';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=e673d27a';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=eb64268e';
 import { save, load } from '../state/leagueState.js?v=f081ea1d';
-import { marketFormat } from '../engines/trade.js?v=56b8135b';
+import { marketFormat } from '../engines/trade.js?v=cd04ca56';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=0dded8ed';
-import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=5bc4e939';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=1d79a7c5';
-import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=f684545f';
-import { pollEspnDraft } from '../adapters/espn.js?v=673b4538';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=debd90b0';
+import { ALPHA, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=9f1f60e0';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=08b5f0fa';
+import { pollSleeperDraft, sleeperDraftStatus } from '../adapters/sleeper.js?v=1d660eb7';
+import { pollEspnDraft } from '../adapters/espn.js?v=d11ad9cf';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=fdd4cc5b';
 import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=d47b66fb';
+import { LIST_BADGE } from './preseason.js?v=287115c0';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
