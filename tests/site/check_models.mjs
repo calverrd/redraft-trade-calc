@@ -74,7 +74,7 @@ const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(
   // (Dec 24) the range drawer: under 5 points it says its floor leaves out weeks without the ball
   give('__pd', { season: 2026, week: 16, built: '2026-12-24T15:07Z', r: { x: [1, 3, 9, 4.5] }, r_info: { method: { WR: 'qgbm_swap' }, kdst: { K: { q: [0.5, 1, 1.5] } } } });
   const dr = J(`(() => { const d0 = PROJ.doc; PROJ.doc = __pd; try { return [['WR', 4.9], ['QB', 4.9], ['WR', 5]].map(([pos, v]) => projRangeHtml({ sid: 'x', nm: 'X', pos, v, inj: '' }, STATS_STD_SC, null, false)); } finally { PROJ.doc = d0; } })()`);
-  ok(dr.every(h => /Floor/.test(h)) && dr.map(h => /weeks under it more often than 1 in 5/.test(h)).join() === 'true,false,false', 'the range drawer: a receiver shown under 5 points gets the line about his floor; a QB and one at 5 do not', dr.map(h => h.replace(/<[^>]+>/g, ' ').slice(0, 160)).join(' || '));
+  ok(dr.every(h => /Floor/.test(h)) && dr.map(h => /a receiver finishes under it nearly 1 week in 2/.test(h)).join() === 'true,false,false', 'the range drawer: a receiver shown under 5 points gets the line about his floor; a QB and one at 5 do not', dr.map(h => h.replace(/<[^>]+>/g, ' ').slice(0, 160)).join(' || '));
 }
 
 // ---------- 2. Schedule Edge ----------
