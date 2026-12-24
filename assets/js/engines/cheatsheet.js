@@ -26,7 +26,7 @@ export function cheatSheet(table, { mode = 'ros', week = null, mine = null, vs =
   const w = mode === 'week' ? (weeks.includes(week) ? week : proj.nextWeek ?? weeks[0] ?? null) : null;
   const out = {};
   for (const pos of CHEAT_POS) {
-    const rows = table.rows.filter(r => r.pos === pos && proj.players[r.id] && !(w != null && started?.(w, r.id))).map(r => {
+    const rows = table.rows.filter(r => r.pos === pos && proj.players[r.id] && !(w == null && proj.players[r.id].weekOnly) && !(w != null && started?.(w, r.id))).map(r => {   // weekOnly (vorp.js): no rest-of-season number until he's played
       const p = proj.players[r.id];
       const pts = mode === 'week' ? (w == null ? 0 : p.weekly[w] || 0) : p.ros || 0;
       // the schedule's byes when the projections carry them (a game already played this week isn't a bye); else a

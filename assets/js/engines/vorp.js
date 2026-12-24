@@ -112,6 +112,7 @@ export function kdstStats(state) {
  *   ppg    = expected points per remaining team game (perGame x chance of playing)
  *   weekly = expected points in each remaining fantasy week (0 on a bye)
  *   ros    = the sum of weekly
+ *   weekOnly = he hasn't played this season: this week's number only
  */
 // Next week (Dec 19 and 21; measured in docs/reports/accuracy.md):
 // - (Dec 22) Sleeper's projected stat line in this league's scoring (read live by model.js, as the Stats page does; data/sleeper_week.json when that
@@ -218,7 +219,7 @@ export function sleeperLines(rows, season, week) {
 const statPts = (cols, vals, sc, pos) => cols.reduce((a, c, i) => a + (sc[c] && !EXTRA_KEYS.has(c) ? sc[c] * vals[i] : 0), 0) + extraPoints(Object.fromEntries(cols.map((c, i) => [c, vals[i]])), pos, sc);
 // clock (engines/gameClock.js, optional; Dec 22): a week whose last game is over by Sleeper's schedule is behind us, whatever the file says (an
 // old file, or the hours between Monday night and the morning's build).
-export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', kdst = null, news = null, clock = null }) {
+export function buildProjections({ ros, settings, state = null, nflTeamOf = () => '', posOf = () => '', kdst = null, news = null, clock = null }) {
   const { inSeason, asof, weeks, overWeek, teamGames } = siteWeeks({ ros, settings, state, clock }), players = {};
   const behind = overWeek == null ? [] : Object.keys(teamGames).filter(t => teamGames[t].has(overWeek));   // see injuryStatus
   const w0 = weeks[0], wk = news?.week, sl = news?.sleeper;
@@ -281,6 +282,17 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
       }
       players[id] = { id, pos: p.pos, nflTeam: team, perGame, avail, ppg: perGame * avail, weekly, over, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, wx, injury, lastWeekTag };
     }
+  }
+  // (Dec 24, tab audit) Players the rest-of-season file doesn't have, because they haven't played this season: a backup's first start, a star's first game back. Sleeper projects
+  // them and the Stats page shows it, but here they were nobody: "no projection" in a lineup, and not on Waivers or the Cheat Sheet. They get this week's number by the same rule as
+  // everyone else, and nothing after it (there's no rate to go on until they've played). About 12 a season are projected for 5 points or more, 2021-2026 Weeks 4 on: 12.4 projected on
+  // average, 10.3 scored; closer than 0 in 6 of 6 seasons. weekOnly: trade values and replacement levels leave them as they were (engines/trade.js, computeVorp).
+  if (inSeason) for (const id of new Set([overWeek, w0].flatMap(w => (w == null ? [] : Object.keys(linesFor(w)?.p || {}))))) {
+    const pos = posOf(id), team = teamNow(id, null), g = teamGames[team]; if (players[id] || !g || !['QB', 'RB', 'WR', 'TE'].includes(pos)) continue;
+    const { injury, lastWeekTag } = injuryStatus(news, id, ros, team, behind), tag = injury || lastWeekTag, at = w => (w != null && g.has(w) && linesFor(w)?.p[id] ? weekPts(id, { pos, team }, {}, 0, 1, tag, w === w0 ? !!lastWeekTag : staleTag(tag, news?.depth?.updatedAt, ros.lastGame?.[team]), w) : null);
+    const now = at(w0), before = at(overWeek), real = x => x && x.next !== 'sleeper-out'; if (!real(now) && !real(before)) continue;
+    const weekly = Object.fromEntries(weeks.map(w => [w, w === w0 && now ? now.pts : 0]));
+    players[id] = { id, pos, nflTeam: team, perGame: 0, avail: 1, ppg: 0, weekly, over: before?.pts || 0, ros: weekly[w0] || 0, range: null, source: 'week', weekOnly: true, next: now?.next || 'ros', wx: now?.wx || 0, injury, lastWeekTag };
   }
   const kdstOk = kdst && kdst.teams && kdst.season === (state?.season ?? ros?.season) && inSeason;
   const kd = kdstStats(state);
@@ -371,7 +383,7 @@ export function replacementBaselines(players, starterSlots, numTeams) {
 
 /** VORP for every projected player: {id: vorp}, plus the baselines used. */
 export function computeVorp(proj, settings) {
-  const list = Object.values(proj.players).map(p => ({ id: p.id, pos: p.pos, pts: p.ros }));
+  const list = Object.values(proj.players).filter(p => !p.weekOnly).map(p => ({ id: p.id, pos: p.pos, pts: p.ros }));   // weekOnly: one week's points say nothing about a season's value
   const base = replacementBaselines(list, settings.starterSlots, settings.numTeams);
   for (const [pos, r] of Object.entries(proj.kdstReplacement || {})) if (pos in base.baseline) base.baseline[pos] = Math.max(base.baseline[pos], r);
   // With every kicker and defense projected (kdst.json): they're streamed, so replacement is picking up the best one

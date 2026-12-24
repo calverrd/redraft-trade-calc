@@ -3,15 +3,15 @@
 // It goes through every 1-for-1, 2-for-1 and 1-for-2 of the two teams' 12 most valuable QBs, RBs, WRs and TEs, keeps those the Trade Calc calls within FINDER.gap of even and that lift the other
 // team's projected lineup by at least FINDER.theirs points a week, and takes the one that lifts yours most. Limits hand-set before any test and never tuned: 10% is a trade both could call fair, half
 // a point a week is enough to point to. Tested on public leagues, Weeks 6, 8 and 10 of 2026, against what the players really scored: scripts/backtests/trade_finder/.
-import { evaluateTrade } from './trade.js?v=705da6ce';
+import { evaluateTrade } from './trade.js?v=39877cf8';
 import { rosLineupPoints, countedWeeks } from './lineup.js?v=2f55d2d9';
 
 export const FINDER = { players: 12, gap: 0.1, theirs: 0.5, show: 5 };
 const SKILL = ['QB', 'RB', 'WR', 'TE'];
 const pairs = l => l.flatMap((x, i) => l.slice(i + 1).map(y => [x, y])), it = l => l.map(id => ({ kind: 'player', id }));
 
-/** A team's players worth offering, best first: on the roster (not IR), with a value and a projection. */
-export const offers = (team, table) => team.roster.map(id => table.byId.get(id)).filter(r => r && SKILL.includes(r.pos) && r.value > 0 && table.proj.players[r.id]).sort((a, b) => b.value - a.value || String(a.id).localeCompare(String(b.id))).slice(0, FINDER.players).map(r => r.id);
+/** A team's players worth offering, best first: on the roster (not IR), with a value and a projection past this week (vorp.js weekOnly has none: he'd look free to give away). */
+export const offers = (team, table) => team.roster.map(id => table.byId.get(id)).filter(r => r && SKILL.includes(r.pos) && r.value > 0 && table.proj.players[r.id] && !table.proj.players[r.id].weekOnly).sort((a, b) => b.value - a.value || String(a.id).localeCompare(String(b.id))).slice(0, FINDER.players).map(r => r.id);
 
 /** The best swap between `me` and `other`, or null: {teamId, give, get, mine, theirs (points a week), gap}. ctx: the Trade Calc's (evaluateTrade). now: teamId -> its week in progress (lineup.js). */
 export function bestSwap(me, other, ctx, now = () => null) {

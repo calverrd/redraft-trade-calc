@@ -4,7 +4,7 @@
 // the league's own scoring and slots). VORP is put on FantasyCalc's scale first: it's multiplied so the players above
 // replacement add up to the same total as the same number of FantasyCalc's top players.
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
-import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=0511cbdd';
+import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=a71e6d89';
 import { rosLineupPoints } from './lineup.js?v=2f55d2d9';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND, planSeason, planningOwnDraft } from './keeper.js?v=aff17af0';
 
@@ -55,7 +55,7 @@ export function marketFormat(settings) {
  * Every value is a finite number: a player with neither a market value nor a projection isn't in the table.
  */
 export function buildValueTable({ ros, values, names = () => null, settings, state = null, kdst = null, news = null, clock = null }) {
-  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '', kdst, news, clock });
+  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '', posOf: id => names(id)?.pos || '', kdst, news, clock });
   const v = computeVorp(proj, settings);
   const fmt = marketFormat(settings);
   const market = new Map();
@@ -83,9 +83,9 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
   const ids = new Set([...Object.keys(proj.players), ...market.keys(), ...dyn.keys()]);
   const rows = [];
   for (const id of ids) {
-    const p = proj.players[id], m = market.get(id);
+    const p0 = proj.players[id], p = p0?.weekOnly ? null : p0, m = market.get(id);   // weekOnly (vorp.js): he's in the table, valued as he was without a projection
     const info = state?.players?.[id] || names(id), today = names(id) || info;
-    const posn = p?.pos || info?.pos;
+    const posn = p0?.pos || info?.pos;
     if (!posn) continue;
     const scaled = p ? Math.max(0, v.vorp[id]) * k : null;
     // This season's value (Gemini, Dec 19): market + the faded points part. A QB-TE with no redraft value but a dynasty
