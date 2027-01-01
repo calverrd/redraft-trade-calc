@@ -5,7 +5,7 @@ import { load, clear } from '../state/leagueState.js?v=23d65e3d';
 import { readLeague, isOld } from '../sync.js?v=f5780658';
 import { playersIndex as loadPlayers, schedule } from '../model.js?v=aacbb8dc';
 import { timeText } from '../engines/freshness.js?v=bf483296';
-import { renderDash } from './leagueDash.js?v=152ae6af';
+import { renderDash } from './leagueDash.js?v=fa6708e5';
 
 // a failed load isn't kept, so the next Sync tries again
 const playersIndex = () => loadPlayers().catch(e => { throw new Error(`Couldn't load the player list (${e.message}). Try again in a moment.`); });

@@ -139,8 +139,16 @@ export function deadlinePassed(state, now = Date.now()) {
 /** Is the league split into divisions? (ESPN lists one division for a league that isn't.) */
 export const splitLeague = settings => (settings.divisions || []).length > 1;
 
+/** The seeds of a league with divisions: each division's best team first, then everybody else by the table (Sleeper's rule, and ESPN's usual one). table: team ids, best first; divOf: id -> its division; spots: playoff places.
+ *  (Jan 1, 2027) In 955 finished Sleeper leagues with divisions this named the real bracket in 92 of 100, the overall table in 80; where they differ it was right 124 times and the table 8 (the dynasty repo's big_leagues/, lab J158).
+ *  More divisions than places, or a team without one: the table as it is. */
+export function winnersFirst(table, divOf, spots) {
+  if (table.some(id => divOf[id] == null)) return table;
+  const seen = new Set(), best = table.filter(id => !seen.has(divOf[id]) && seen.add(divOf[id])); return best.length > spots ? table : [...best, ...table.filter(id => !best.includes(id))];
+}
+
 /** Monte Carlo playoff odds over the remaining regular season. Seeds by wins, then points for (Sleeper's tiebreak;
- *  ESPN leagues can set others). Division winners aren't given automatic spots. Seeded, so a page shows the same odds
+ *  ESPN leagues can set others), each division's winner first where the league has divisions (winnersFirst). Seeded, so a page shows the same odds
  *  on every load. Once the regular season is over: the platform's own playoff field (state.bracket), else the final table.
  *  (Dec 22) settled: 'in' / 'out' when nothing left can change it, so the page never says 100% or 0% before that. A week whose games are all
  *  over (clock) counts its real scores, not simulated ones, even before the platform moves on. Leagues where every team also plays the week's
@@ -161,7 +169,7 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null,
   const none = more => ({ odds: Object.fromEntries(teams.map(id => [id, { playoff: null, bye: null, avgSeed: null, at: null }])), weeksLeft: 0, sims: 0, final: false, status, ...more });
   if (P.startWeek === 0 && P.teams === 0) return none({ status: 'no_playoffs' });   // (Dec 23, audit) a league without playoffs has no odds, seeds or byes
   if (status === 'preseason' || status === 'no_schedule') return none();
-  const split = splitLeague(state.settings);
+  const split = splitLeague(state.settings), divOf = Object.fromEntries(state.teams.map(t => [t.teamId, t.division]));
   const base = Object.fromEntries(state.teams.map(t => [t.teamId, { w: t.record.wins + t.record.ties / 2, pf: t.pf }]));
   const rank = cur => [...teams].sort((x, y) => cur[y].w - cur[x].w || cur[y].pf - cur[x].pf || String(x).localeCompare(String(y)));
   if (final) {
@@ -193,10 +201,11 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null,
     // each simulated season first draws how good every team really is, then plays its games
     const mu = Object.fromEntries(teams.map(id => [id, sc[id].mean + sc[id].meanSd * gauss(rnd)]));
     for (const w of left) play(cur, w, (a, b) => [mu[a] + sc[a].sd * gauss(rnd), mu[b] + sc[b].sd * gauss(rnd)]);
-    rank(cur).forEach((id, i) => {
+    const table = rank(cur); table.forEach((id, i) => { out[id].at[i]++; });
+    (split ? winnersFirst(table, divOf, P.teams) : table).forEach((id, i) => {
       if (i < P.teams) out[id].playoff++;
       if (i < P.byes) out[id].bye++;
-      out[id].seedSum += i + 1; out[id].at[i]++;
+      out[id].seedSum += i + 1;
     });
   }
   const wins = Object.fromEntries(teams.map(id => [id, base[id].w])), more = left.length * (median ? 2 : 1), table = rank(base);

@@ -3,7 +3,7 @@
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=f1d33c6b';
 import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=aacbb8dc';
-import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds, pctTxt } from '../engines/leagueMath.js?v=0788ef03';
+import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds, pctTxt } from '../engines/leagueMath.js?v=501696a8';
 import { teamWeek, lineupMoves, lateFlex, MOVE_MIN } from '../engines/lineup.js?v=2f55d2d9';
 import { timeText } from '../engines/freshness.js?v=bf483296';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
@@ -173,7 +173,7 @@ export async function renderDash(el) {
       : od.status === 'preseason' ? "The season hasn't started: playoff odds appear after Week 1."
       : od.status === 'no_schedule' ? "The rest of the schedule isn't available, so playoff odds can't be simulated. Sync again to refresh it."
       : !od.weeksLeft ? "The regular season's last games are over. The playoff column counts them; the records and points here do once your league moves to the next week. Seeds by wins, then points for."
-      : `Playoff odds from ${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left${od.started?.length ? `, counting week ${od.started[0]} as still to play until its last game is over` : ''} (${od.roster ? "each team's projected lineup from here on and its average score this season" : "each team's average score this season, pulled a little toward the league's"}, and the league's week-to-week spread); seeds by wins, then points for${state.settings.median ? ', with the weekly median result' : ''}.${splitLeague(state.settings) ? " Sleeper and ESPN put division winners in first and these odds don't, so nobody shows 100% or 0% until the bracket is set." : ''}`),
+      : `Playoff odds from ${od.sims.toLocaleString()} simulated seasons of the ${od.weeksLeft} week(s) left${od.started?.length ? `, counting week ${od.started[0]} as still to play until its last game is over` : ''} (${od.roster ? "each team's projected lineup from here on and its average score this season" : "each team's average score this season, pulled a little toward the league's"}, and the league's week-to-week spread); seeds by wins, then points for${state.settings.median ? ', with the weekly median result' : ''}.${splitLeague(state.settings) ? " Each division's winner is in and seeded first, as Sleeper and ESPN do it. A league can have rules of its own, so nobody shows 100% or 0% until the bracket is set." : ''}`),
     stTable,
     h('div', { class: 'mt-6 flex flex-wrap items-center gap-3' }, toggle, h('label', { class: 'flex items-center gap-2 text-sm' }, 'Your team', teamSel)),
     body, notes(m));

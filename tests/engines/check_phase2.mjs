@@ -422,7 +422,8 @@ const table = buildValueTable({ ros, values, names, settings, state });
   { // (Jan 1 2027) the chance of every place of the final table: what the dynasty page prices this year's firsts with
     const all = Object.values(o.odds), N = state.teams.length, one = all.every(x => x.at.length === N && near(x.at.reduce((a, v) => a + v, 0), 1, 1e-9)), col = Array.from({ length: N }, (_, i) => all.reduce((a, x) => a + x.at[i], 0)), P6 = state.settings.playoffs;
     ok(one && col.every(c => near(c, 1, 1e-9)) && all.some(x => x.at.filter(v => v > 0).length > 1), 'each team ends somewhere, each place has one team, and not every place is settled');
-    ok(all.every(x => near(x.at.reduce((a, v, i) => a + v * (i + 1), 0), x.avgSeed, 1e-9) && near(x.at.slice(0, P6.teams).reduce((a, v) => a + v, 0), x.playoff, 1e-9) && near(x.at.slice(0, P6.byes).reduce((a, v) => a + v, 0), x.bye, 1e-9)), 'its average is the average place, its first places the playoffs and the byes');
+    const flat = Object.values(playoffOdds({ ...state, settings: { ...state.settings, divisions: [] } }, { sims: 2000 }).odds); ok(JSON.stringify(flat.map(x => x.at)) === JSON.stringify(all.map(x => x.at)), 'with divisions or without, the table is the same');
+    ok(flat.every(x => near(x.at.reduce((a, v, i) => a + v * (i + 1), 0), x.avgSeed, 1e-9) && near(x.at.slice(0, P6.teams).reduce((a, v) => a + v, 0), x.playoff, 1e-9) && near(x.at.slice(0, P6.byes).reduce((a, v) => a + v, 0), x.bye, 1e-9)), 'without divisions its average is the average place, its first places the playoffs and the byes');
     const end = { ...state, currentWeek: 15, bracket: null, settings: { ...state.settings, divisions: [] } }, f = playoffOdds(end), t = standings(end).map(x => x.team.teamId); ok(f.status === 'final' && t.every((id, i) => f.odds[id].at.every((v, j) => v === +(i === j))), 'the regular season over: its place in the final table, and no other', f.status);
   }
   {

@@ -4,7 +4,7 @@
 import { gameClock, fileClock, playedSince, weekInProgress, easternDay } from '../../assets/js/engines/gameClock.js';
 import { weekLineup, teamWeek, optimalLineup, rosLineupPoints, lineupMoves, lateFlex } from '../../assets/js/engines/lineup.js';
 import { buildProjections, fantasyWeeks, playoffRounds, injuryStatus, DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
-import { playoffOdds, powerRankings, certain, recorded, weekGames, winChance, chanceWithout, WIN_V, LIVE_SHARE, titleOdds } from '../../assets/js/engines/leagueMath.js';
+import { playoffOdds, powerRankings, certain, recorded, weekGames, winChance, chanceWithout, WIN_V, LIVE_SHARE, titleOdds, winnersFirst } from '../../assets/js/engines/leagueMath.js';
 import { waiverBoards } from '../../assets/js/engines/waivers.js';
 import { dataStatus, noteLines, OLD_FILE_MS } from '../../assets/js/engines/freshness.js';
 import { leagueWeek, playoffWeeks, playoffField, syncSleeper, SEASON_OVER } from '../../assets/js/adapters/sleeper.js';
@@ -147,6 +147,11 @@ ok(playoffOdds({ ...moved, currentWeek: 15, bracket: { teams: ['A', 'C'], byes: 
 // divisions (Gemini, Dec 22): the platform's division rule or the league's own decides who's in, so nothing is certain before the bracket
 const split = (s, d = ['1', '2']) => ({ ...s, settings: { ...s.settings, divisions: d.map(id => ({ id, name: id })) } }), dv = playoffOdds(split(season()), { sims: 400 }), dOver = playoffOdds(split(season()), { sims: 400, clock: w14('complete') }), dEnd = playoffOdds(split(moved)), blank = o => Object.values(o.odds).every(x => x.playoff === null && x.bye === null && !x.settled && !x.settledBye);
 ok(dv.weeksLeft === 1 && Object.entries(dv.odds).every(([id, o]) => !o.settled && o.playoff === O.odds[id].playoff), 'divisions, a week to play: the same odds, nobody settled', J(dv.odds));
+// (Jan 1, 2027) each division's winner is in and seeded first. C leads a weak division: by the table it is third or fourth, two places, one bye
+const weak = season(); weak.settings.playoffs.byes = 1; weak.teams = weak.teams.map(t => ({ ...t, division: 'AB'.includes(t.teamId) ? '1' : '2' })); const won = playoffOdds(split(weak), { sims: 400 }), flat = playoffOdds(weak, { sims: 400 });
+ok(won.odds.C.playoff === 1 && won.odds.B.playoff === 0 && won.odds.A.playoff === 1 && won.odds.A.bye === 1 && flat.odds.C.playoff < .9 && flat.odds.B.playoff > .1, 'divisions: the best of each is in, whatever the table says', J([won.odds, flat.odds]));
+ok(J(Object.values(won.odds).map(o => o.at)) === J(Object.values(flat.odds).map(o => o.at)), 'and the places in the table are the table\'s');
+ok(J(winnersFirst(['A', 'B', 'C', 'D', 'E'], { A: 1, B: 1, C: 2, D: 1, E: 3 }, 4)) === '["A","C","E","B","D"]' && J(winnersFirst(['A', 'B', 'C'], { A: 1, B: 2, C: 3 }, 2)) === '["A","B","C"]' && J(winnersFirst(['A', 'B', 'C'], { A: 1, B: 1, C: null }, 2)) === '["A","B","C"]', 'seeds: winners in the order of the table, then the rest; more divisions than places, or a team without one: the table');
 ok(dOver.waiting && !dOver.final && blank(dOver) && dEnd.waiting && dEnd.final && blank(dEnd), 'divisions, the games over, no bracket yet: nobody is called in or out', J([dOver, dEnd]));
 const dB = playoffOdds({ ...split(moved), currentWeek: 15, bracket: { teams: ['A', 'C'], byes: [], seeded: true } }); ok(!dB.waiting && dB.odds.C.settled === 'in' && dB.odds.B.settled === 'out', 'divisions, with the bracket: its field');
 ok(playoffOdds(split(season(), ['0']), { sims: 400 }).odds.A.settled === 'in', "one division is no division (ESPN lists one for a league that isn't split)");
