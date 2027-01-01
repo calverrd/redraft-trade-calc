@@ -1,5 +1,5 @@
 """Pre-Season model code: python3 tests/preseason/test_preseason.py"""
-import json, math, os, random, sys
+import gzip, json, math, os, random, re, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'scripts', 'preseason'))
 import preseason as ps
 from preseason import POS, SIGNALS, WEEKS, signals, ranges, fit, predict, odds, reasons, board_entry, add_places, season_totals, waiver_levels, results, team_code, expert_ranks, price_curves
@@ -198,8 +198,30 @@ ids = 'fantasypros_id,sleeper_id\n11,4046\n12,999\n13,555\n'
 snap = bp.parse_fp(lat, ids)
 ok(snap == {'date': '2027-06-05', 'p': {'4046': [3.0, 1.5]}}, 'draft-rank page only, QB-TE only, joined to Sleeper ids')
 ok(bp.parse_fp(lat.replace('ppr-cheatsheets', 'other'), ids) is None, 'in season (no draft-rank page): nothing')
-h = bp.add_fp([S('2027-06-05', {})], snap)
-ok(len(h) == 1 and h[0]['p'] == snap['p'] and len(bp.add_fp(h, S('2027-06-12', {}))) == 2, 'one FantasyPros snapshot per scrape date')
+# the ranks are used and never saved: the repo is public (the owner, January 1, 2027)
+def reading(get):
+    was = bp.ROOT, bp.get_text; d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, 'data/preseason')); bp.ROOT, bp.get_text = d, get
+    try: return bp.read_fp(), [f for _, _, fs in os.walk(d) for f in fs]
+    finally: bp.ROOT, bp.get_text = was; shutil.rmtree(d)
+def down(url): raise OSError('down')
+ok(reading(lambda u: ids if 'playerids' in u else lat) == (([snap], False), []), "FantasyPros' list is read, and no file is written")
+ok(reading(lambda u: ids if 'playerids' in u else lat.replace('ppr-cheatsheets', 'other')) == (([], False), []) and reading(down) == (([], True), []), 'no list up: none; a failed download says so')
+W = lambda e, d: bp.waits(dict(status='ready', built=d + 'T12:00:00Z', basis=dict(experts=e)), '2027-08-10T12:00:00Z', True)
+ok(W(True, '2027-08-09') and W(True, '2027-08-07') and not W(True, '2027-08-06') and not W(False, '2027-08-09') and not bp.waits(None, '2027-08-10T12:00:00Z', True), 'a failed download: a board with the experts in waits three days, then goes on without; any other is built')
+ok(not bp.waits(dict(status='ready', built='2027-08-09T12:00:00Z', basis=dict(experts=True)), '2027-08-10T12:00:00Z', False), 'a good morning never waits')
+RANK = re.compile(r'"(ecr|fp_id|fantasypros_id|rank_ecr|experts_place|expert_place)"\s*:|"experts"\s*:\s*[\[{]')
+def ranks_in(root):
+    out = []
+    for d, _, fs in os.walk(os.path.join(root, 'data')):
+        for f in fs:
+            if not f.endswith(('.json', '.json.gz', '.csv', '.csv.gz')): continue
+            q = os.path.join(d, f); t = (gzip.open if f.endswith('.gz') else open)(q, 'rt').read()
+            if f == 'fp_history.json' or RANK.search(t) or ('.csv' in f and re.search(r'(^|,)"?(ecr|fantasypros_id)"?(,|$)', t.split('\n')[0])): out.append(os.path.relpath(q, root))
+    return out
+ok(ranks_in(os.path.join(os.path.dirname(__file__), '..', '..')) == [], "no file of the site holds an expert's rank")
+d_ = tempfile.mkdtemp(); os.makedirs(os.path.join(d_, 'data/preseason'))
+for n_, t_ in {'fp_history.json': '[]', 'a.json': '{"experts": {"season": 2027}}', 'b.json': '[{"ecr": 3}]', 'fine.json': '{"basis": {"experts": true}, "experts": "2027-07-16", "reasons": ["experts rank him above his price"]}'}.items(): open(os.path.join(d_, 'data/preseason', n_), 'w').write(t_)
+ok(sorted(os.path.basename(x) for x in ranks_in(d_)) == ['a.json', 'b.json', 'fp_history.json'], 'and the check sees one when it is there'); shutil.rmtree(d_)
 
 # a whole daily build on made-up answers: a board in June with expert ranks, and an injured player tagged in August only
 ROOT = os.path.join(os.path.dirname(__file__), '..', '..')
@@ -222,7 +244,8 @@ try:
     ok(any('The calls still use the model made for 2027. It gets refit once the 2098 season is in.' == n for n in b['notes']), 'an older fit is named')
     snaps_ = json.load(open(os.path.join(tmp, 'data/preseason/history/2099.json'))); ok(snaps_[-1]['basis'] == b['basis'], 'the snapshot carries the same basis as the board')
     ok(any('experts rank him' in x for p in b['players'] for x in p['reasons']) and any('new team' in x for x in b['players'][87]['reasons']), 'expert ranks and a new team show as reasons')
-    bp.build_board(2099, '2099-08-20T00:00:00Z', dict(season='2099', season_type='pre'), mdl, [])
+    ok(bp.build_board(2099, '2099-06-12T00:00:00Z', dict(season='2099', season_type='off'), mdl, [], True) is False and json.load(open(os.path.join(tmp, 'data/preseason/2099.json'))) == b, "a morning without the experts' list keeps yesterday's board, and shows red")
+    bp.build_board(2099, '2099-08-20T00:00:00Z', dict(season='2099', season_type='pre'), mdl, [], True)
     b = json.load(open(os.path.join(tmp, 'data/preseason/2099.json')))
     ok([p['id'] for p in b['players'] if p.get('inj')] == ['s5'] and not b['basis']['experts'] and any("FantasyPros' draft rankings are missing or out of date" in n for n in b['notes']), 'August: a player on IR is tagged; without expert ranks the board still builds and says so')
 finally:

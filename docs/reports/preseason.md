@@ -310,8 +310,8 @@ training values with the column average (the five are unaffected: same weights, 
 expert ranks", "experts split / agree, for his rank", `board_entry(..., avoid_model)` adds `avoid` and `avoid_reasons`
 (expert groups only). `fit_model.py` takes `--fp-ecr` / `--fp-ids` (offline, pandas), writes `avoid_models` and
 `avoid_loso_2020_2025`, and keeps the look-back's K / DST. `build_preseason.py` fetches `db_fpecr_latest.csv` +
-`db_playerids.csv` daily into `data/preseason/fp_history.json` (one snapshot per scrape date, 60 kept; a failed fetch
-keeps the old ones), and uses the Avoids model only when `fp_status` isn't `off`. `engines/preseason.js`
+`db_playerids.csv` daily (until January 1, 2027 the plan was to keep them in `data/preseason/fp_history.json`; no list was ever
+saved there, and since then the ranks are read, used and never written: the repo is public), and uses the Avoids model only when `fp_status` isn't `off`. `engines/preseason.js`
 `avoidScore` / `draftLists`; the view shows the expert reasons in red on Avoid rows and the status note.
 
 **Hand-set:** June 1 (disagreement from; tested back to mid-June), July 1-20 base and July 15 start (the backtest's

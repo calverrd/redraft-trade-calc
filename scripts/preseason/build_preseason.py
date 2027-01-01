@@ -10,9 +10,9 @@ model fit for that season in data/preseason_model.json (fit only on earlier seas
 Each ready board also adds a weekly snapshot to data/preseason/history/{season}.json (the changes tracker: prices, teams,
 who was on which list, and what the calls rested on).
 Also writes data/preseason/index.json (the seasons the tab can show) and K / DST ADP for each board.
-FantasyPros' PPR consensus (DynastyProcess's weekly scrape, db_fpecr_latest.csv; offseason only) is kept as snapshots in
-data/preseason/fp_history.json for the experts signal (preseason.expert_ranks); a failed fetch keeps the old snapshots
-and the board is built without anything new.
+FantasyPros' PPR consensus (DynastyProcess's weekly scrape, db_fpecr_latest.csv; offseason only) is read each morning for
+the experts signal (preseason.expert_ranks) and never saved: the repo is public (the owner, January 1, 2027). If the
+download fails, a board whose calls have the experts in them stays as it was for up to FP_HOLD days.
 """
 import csv, hashlib, io, json, os, sys, urllib.request
 from datetime import date, datetime, timedelta, timezone
@@ -73,7 +73,8 @@ def update_history(target, players, built, basis):
     write(path, add_snapshot(hist, built[:10], players, basis=basis))
 
 DP = 'https://raw.githubusercontent.com/dynastyprocess/data/master/files/'
-FP_KEEP = 60   # FantasyPros snapshots kept (weekly: over a year, so last July's base is still there in August)
+FP_HOLD = 3    # days a board with expert ranks in its calls waits for a failed download before it's built without them (judgement:
+               # the page itself says its prices are old after three days)
 
 def get_text(url):
     with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'redraft-trade-calc'}), timeout=90) as r:
@@ -93,20 +94,19 @@ def parse_fp(latest_csv, ids_csv):
     p = {fp2sl[r['id']]: [num(r['ecr']), num(r['sd'])] for r in rows if r.get('id') in fp2sl and num(r.get('ecr'))}
     return dict(date=max(r['scrape_date'] for r in rows), p=p) if p else None
 
-def add_fp(hist, snap, keep=FP_KEEP):
-    """One snapshot per FantasyPros scrape date, oldest first."""
-    hist = [h for h in hist if h['date'] != snap['date']] + [snap]
-    return sorted(hist, key=lambda h: h['date'])[-keep:]
-
-def update_fp():
-    path = os.path.join(ROOT, 'data/preseason/fp_history.json')
-    hist = json.load(open(path)) if os.path.exists(path) else []
+def read_fp():
+    """([today's list], False), ([], False) when FantasyPros has no draft list up, ([], True) when the download failed. Nothing of it is ever
+    written: an expert's rank doesn't go into this public repo (the owner, January 1, 2027)."""
     try:
         snap = parse_fp(get_text(DP + 'db_fpecr_latest.csv'), get_text(DP + 'db_playerids.csv'))
     except Exception as e:   # FantasyPros is extra: the board builds without it
-        print(f'WARNING FantasyPros ranks not fetched ({e}); using the saved snapshots', file=sys.stderr); return hist
-    if snap: hist = add_fp(hist, snap); write(path, hist)
-    return hist
+        print(f'WARNING FantasyPros ranks not fetched ({e})', file=sys.stderr); return [], True
+    return ([snap] if snap else []), False
+
+def waits(old, built, failed):
+    """Keep yesterday's board: the experts' list couldn't be downloaded, and the board has them in its calls. After FP_HOLD days it goes on without."""
+    if not failed or not old or old.get('status') != 'ready' or not (old.get('basis') or {}).get('experts'): return False
+    return (date.fromisoformat(built[:10]) - date.fromisoformat(old['built'][:10])).days <= FP_HOLD
 
 def last_played(idx):
     """The last season with games in the stats index; its current season if no weeks are listed; 2026 as a last resort."""
@@ -142,12 +142,14 @@ def expert_note(built, target, snaps=()):
 INJURY_FROM = (8, 1)   # month, day: Sleeper's injury tags are last season's until camp, so they're read from August on
 OUT_TAGS = ('IR', 'PUP', 'Sus', 'NA', 'DNR')   # Sleeper's tags for a player likely to miss Week 1 (not 'Out': in August that can mean one preseason game)
 
-def build_board(target, built, state, model_file, fp_hist=()):
+def build_board(target, built, state, model_file, fp_hist=(), fp_failed=False):
     """Build one season's board. Returns False (and keeps the old file) on a problem a rerun should fix."""
     path = os.path.join(ROOT, f'data/preseason/{target}.json')
     old = json.load(open(path)) if os.path.exists(path) else None
     if old and old.get('kind') == 'lookback':     # fit_model.py's, with the season's results in it: nothing here can remake it
         print(f'{target} is a look-back; left alone'); return True
+    if waits(old, built, fp_failed):
+        print(f'ERROR {target}: no expert ranks this morning; keeping the board that has them', file=sys.stderr); return False
     raw = adp_for(target, POS)
     if len(raw) < MIN_ADP_PLAYERS:
         if old and old.get('status') == 'ready':
@@ -211,8 +213,8 @@ def main():
     idx = json.load(open(os.path.join(ROOT, 'data/stats/index.json')))
     state = get_json('https://api.sleeper.app/v1/state/nfl')
     model_file = json.load(open(os.path.join(ROOT, 'data/preseason_model.json')))
-    fp_hist = update_fp()
-    ok = build_board(coming_season(last_played(idx), state, built[:10]), built, state, model_file, fp_hist)
+    fp_hist, fp_failed = read_fp()
+    ok = build_board(coming_season(last_played(idx), state, built[:10]), built, state, model_file, fp_hist, fp_failed)
     # the 2026 look-back board gets its K / DST list once (fit_model.py writes the rest)
     look = os.path.join(ROOT, 'data/preseason/2026.json')
     if os.path.exists(look):
