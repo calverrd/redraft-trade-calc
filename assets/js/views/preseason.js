@@ -5,14 +5,14 @@
 // data/preseason_model.json, written by scripts/preseason/fit_model.py. The 2026 board is a look-back: what the board
 // would have said before the season (model fit on 2012-2025), next to how each player did.
 import { h, ACC, POS_TEXT, searchKey } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam } from '../model.js?v=aacbb8dc';
-import { marketFormat } from '../engines/trade.js?v=87eb766b';
-import { buildKeeperCtx, solve } from '../engines/keeper.js?v=7d983b54';
+import { getModel, fmt, myTeam } from '../model.js?v=c94adf4a';
+import { marketFormat } from '../engines/trade.js?v=0e4b964c';
+import { buildKeeperCtx, solve } from '../engines/keeper.js?v=5987267d';
 import { tiers, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=bdb68c3c';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=80f8e7c1';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=3d7e82c7';
 import { boardNow } from '../engines/editions.js?v=aef78a42';
-import { guide } from './guide.js?v=d42a4220';
-import { nextDraft } from './nextDraft.js?v=bd992b91';
+import { guide } from './guide.js?v=351fe28f';
+import { nextDraft } from './nextDraft.js?v=f3a17d9c';
 
 const MODEL_URL = './data/preseason_model.json';
 const INDEX_URL = './data/preseason/index.json';

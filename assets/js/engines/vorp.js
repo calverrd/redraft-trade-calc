@@ -291,7 +291,7 @@ export function buildProjections({ ros, settings, state = null, nflTeamOf = () =
           for (const w of weeks.slice(1)) if (g.has(w)) weekly[w] = Math.max(0, later + share * unit * (edges[p.pos]?.[EDGE_TEAM[team] || team]?.[w] || 0));
         }
       }
-      const had = played(team) && !(tag && (LONG_OUT.test(tag) || WEEK_OUT.test(tag))) ? perGame * avail : 0;   // last week's tag too: once his team has played, the game it was about is this one
+      const had = played(team) && !(tag && (LONG_OUT.test(tag) || WEEK_OUT.test(tag))) ? perGame * (p.tag && !tag && Number.isFinite(p.well) ? p.well * (gone ? NO_TEAM : 1) : avail) : 0;   // last week's tag too: once his team has played, the game it was about is this one. A tag that has gone since the file: his chance without one (well), as on the dynasty pages
       players[id] = { id, pos: p.pos, nflTeam: team, perGame, avail, ppg: perGame * avail, weekly, had, over, ros: sum(Object.values(weekly)), range: p.range || null, source: 'ros', next, wx, injury, lastWeekTag };
     }
   }

@@ -1,8 +1,8 @@
 // The next draft of a keeper league: its planned keepers (the Keepers tab's rules and locks), the round or price each costs, and who picks where.
 // The Draft tab's plan and the draft guide's My picks read it from here, so the two can't differ. null for a league that keeps nobody.
-import { marketFormat } from '../engines/trade.js?v=87eb766b';
-import { buildKeeperCtx, solve } from '../engines/keeper.js?v=7d983b54';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=80f8e7c1';
+import { marketFormat } from '../engines/trade.js?v=0e4b964c';
+import { buildKeeperCtx, solve } from '../engines/keeper.js?v=5987267d';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=3d7e82c7';
 
 export function nextDraft(state, values, index) {
   if (state?.mode !== 'keeper') return null;

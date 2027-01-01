@@ -7,9 +7,9 @@
 // not fitted). In one-QB leagues vy1 comes from engines/nextSeason.js instead (J121: 7 winters of 7 better); vy2 stays (nothing tested did better).
 // Keeper surplus = his value minus what keeping him costs; keeper score = Yr+1 surplus + 1/2 Yr+2 surplus.
 
-import { pickNoAt } from './draft.js?v=18598c66';
+import { pickNoAt } from './draft.js?v=d7b332d7';
 import { nextSeasonValues, nextBasis } from './nextSeason.js?v=3a0b2eab';
-import { draftVorp, marketDollars, baseDollars, keeperInflation, oneQb } from './auction.js?v=62536a9c';
+import { draftVorp, marketDollars, baseDollars, keeperInflation, oneQb } from './auction.js?v=464f5b72';
 
 export const DEFAULT_RULES = {
   // the prototype's defaults: the owner's own keeper league

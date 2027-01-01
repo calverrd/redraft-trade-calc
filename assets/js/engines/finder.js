@@ -3,8 +3,8 @@
 // It goes through every 1-for-1, 2-for-1 and 1-for-2 of the two teams' 12 most valuable QBs, RBs, WRs and TEs, keeps those the Trade Calc calls within FINDER.gap of even and that lift the other
 // team's projected lineup by at least FINDER.theirs points a week, and takes the one that lifts yours most. Limits hand-set before any test and never tuned: 10% is a trade both could call fair, half
 // a point a week is enough to point to. Tested on public leagues, Weeks 6, 8 and 10 of 2026, against what the players really scored: scripts/backtests/trade_finder/. Keeper leagues also get deals with next season's picks: below.
-import { evaluateTrade, itemValue, keeperSurplus, FAIR_BANDS, FUTURE_DISCOUNT } from './trade.js?v=87eb766b';
-import { keeperChange } from './keeper.js?v=7d983b54';
+import { evaluateTrade, itemValue, keeperSurplus, FAIR_BANDS, FUTURE_DISCOUNT } from './trade.js?v=0e4b964c';
+import { keeperChange } from './keeper.js?v=5987267d';
 import { rosLineupPoints, countedWeeks } from './lineup.js?v=2f55d2d9';
 
 export const FINDER = { players: 12, gap: 0.1, theirs: 0.5, show: 5, paid: FAIR_BANDS.even };   // paid: the limit for deals with picks or dollars in them, what the page calls fair (an early reader, Dec 31: at 10% one in four opened as somebody's edge)
