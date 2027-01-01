@@ -54,8 +54,8 @@ await group('team today', () => {
   const was = table(), now = table({ 1002: [P0[1002][0], 'RB', 'DEN'], 1003: [P0[1003][0], 'RB', ''] }), r = id => now.byId.get(id), p = id => now.proj.players[id];
   ok(P0[1002][2] === BYE_TEAM && r('1002').nflTeam === 'DEN' && r('1003').nflTeam === '' && r('1034').nflTeam === BYE_TEAM, "beside his name: today's team, or none", J([r('1002').nflTeam, r('1003').nflTeam]));
   ok(p('1002').weekly[16] > 0 && was.proj.players['1002'].weekly[16] === 0 && p('1034').weekly[16] === 0, "his old team's bye isn't his any more", J(p('1002').weekly));
-  ok(p('1002').nflTeam === 'DEN' && p('1003').nflTeam === 'BAL' && J(p('1003').weekly) === J(was.proj.players['1003'].weekly), 'a player without a team keeps the numbers of the one he left');
-  const others = Object.keys(was.proj.players).filter(i => i !== '1002'); ok(others.every(i => J(was.proj.players[i].weekly) === J(now.proj.players[i].weekly)), 'and nobody else moves');
+  ok(p('1002').nflTeam === 'DEN' && p('1003').nflTeam === 'BAL' && Object.entries(p('1003').weekly).every(([w, x]) => Math.abs(x - V.NO_TEAM * was.proj.players['1003'].weekly[w]) < 1e-9), 'a player without a team keeps the weeks of the one he left, at a share of the points (Dec 31, J125)');
+  const others = Object.keys(was.proj.players).filter(i => i !== '1002' && i !== '1003'); ok(others.every(i => J(was.proj.players[i].weekly) === J(now.proj.players[i].weekly)), 'and nobody else moves');
   const back = table({ 1003: [P0[1003][0], 'RB', BYE_TEAM] }); ok(back.proj.players['1003'].weekly[16] === 0 && was.proj.players['1003'].weekly[16] > 0, "a new team's bye is his");
   // the matchup in later weeks: the edge of the team he's on
   const lines = { cols: ['rush_yd', 'rec'], p: Object.fromEntries(Object.keys(rosJson().players).map(i => [i, [60, 2]])) }, ed = { season: 2026, e: { RB: { DEN: { 16: 10 }, ATL: { 16: -10 } } } };

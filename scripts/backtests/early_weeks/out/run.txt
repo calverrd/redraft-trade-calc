@@ -1,0 +1,38 @@
+J124, one run. Players with a game played; pool: the top 30 QB, 60 RB, 72 WR, 30 TE by points a game so far and by August place. 2026 graded through Week 15, the others through Week 17.
+
+model + August place: 2018-2026, 9 seasons, 6321 rows of 2387 player-seasons, after Weeks 1 to 3; PPR points a remaining team game (missed games 0)
+  miss                points a game so far          his August place           our model alone      model + August place
+  all                                 4.06                      3.50                      3.53                      3.26
+  QB                                  5.55                      4.67                      4.77                      4.46
+  RB                                  4.02                      3.66                      3.65                      3.31
+  WR                                  3.82                      3.30                      3.32                      3.11
+  TE                                  3.44                      2.67                      2.77                      2.51
+  after Week 1                        4.27                      3.38                      3.58                      3.24
+  after Week 2                        4.02                      3.48                      3.48                      3.23
+  after Week 3                        3.90                      3.63                      3.54                      3.31
+  order (rank)                       0.382                     0.550                     0.537                     0.616
+  all, HALF                           3.65                      3.11                      3.15                      2.91
+  all, TEP6                           4.33                      3.71                      3.75                      3.46
+  against points a game so far: -0.80 [98.75% -0.94, -0.66], lower in 9 of 9 seasons (needs 7): passes
+  against his August place: -0.24 [98.75% -0.32, -0.15], lower in 9 of 9 seasons (needs 7): passes
+  positions left out until Week 4: none
+
+model + experts' places: 2022-2026, 5 seasons, 3047 rows of 1298 player-seasons, after Weeks 1 to 3; PPR points a remaining team game (missed games 0)
+  miss                points a game so far          his August place           our model alone      model + August place   model + experts' places
+  all                                 4.09                      3.53                      3.49                      3.24                      3.15
+  QB                                  5.72                      4.97                      4.86                      4.70                      4.69
+  RB                                  4.22                      3.82                      3.77                      3.43                      3.28
+  WR                                  3.68                      3.18                      3.16                      2.90                      2.82
+  TE                                  3.45                      2.62                      2.62                      2.48                      2.39
+  after Week 1                        4.29                      3.40                      3.51                      3.20                      3.15
+  after Week 2                        4.06                      3.54                      3.44                      3.23                      3.12
+  after Week 3                        3.96                      3.63                      3.53                      3.29                      3.19
+  order (rank)                       0.367                     0.530                     0.539                     0.605                     0.621
+  all, HALF                           3.68                      3.16                      3.12                      2.91                      2.83
+  all, TEP6                           4.35                      3.75                      3.71                      3.45                      3.36
+  against points a game so far: -0.94 [98.75% -1.13, -0.75], lower in 5 of 5 seasons (needs 4): passes
+  against his August place: -0.38 [98.75% -0.51, -0.24], lower in 5 of 5 seasons (needs 4): passes
+  positions left out until Week 4: none
+
+experts' places against the August place, same rows: -0.09 [95% -0.15, -0.03], lower in 5 of 5 seasons (needs 3)
+built: the August place, and the experts' places once their list is in

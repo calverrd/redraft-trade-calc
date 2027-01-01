@@ -1,10 +1,10 @@
 // Buy & Sell: Buy Low / Sell High boards from the Redraft Mispricing Score (engines/mispricing.js), each card with an
 // expandable Role Forecast and expected-points breakdown.
 import { h, warnings, injuryMark } from './dom.js?v=f1d33c6b';
-import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=1294c4b3';
-import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE, MOSTLY_OUT } from '../engines/mispricing.js?v=5434690d';
-import { deadlinePassed } from '../engines/leagueMath.js?v=24a9a919';
-import { timeText } from '../engines/freshness.js?v=3667a64f';
+import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=aacbb8dc';
+import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE, MOSTLY_OUT, MIN_GAMES } from '../engines/mispricing.js?v=5434690d';
+import { deadlinePassed } from '../engines/leagueMath.js?v=0788ef03';
+import { timeText } from '../engines/freshness.js?v=bf483296';
 
 export async function render(el) {
   el.append(h('h2', { class: 'text-xl font-semibold mb-1' }, 'Buy & Sell'));
@@ -15,6 +15,7 @@ export async function render(el) {
   status.remove();
   const { state, settings, table } = m, over = !!state && (state.currentWeek > 18 || (table.proj.inSeason && !table.proj.weeks.length));
   if (over) { el.append(h('p', { class: 'text-sm', 'data-season-over': '1' }, "Your league's season is over, so there's nobody left to buy or sell for it.")); return; }   // (Dec 23, audit) as Waivers says
+  if (table.proj.early) { el.append(h('p', { class: 'text-sm', 'data-early': '1' }, `Buy Low and Sell High start after Week ${MIN_GAMES}: a player needs ${MIN_GAMES} games first.`)); return; }
   const warn = warnings([deadlinePassed(state), ...m.notes(['league', 'ros', 'values', 'depth', ...(usage ? ['usage'] : [])], { usage })].filter(Boolean));
   if (warn) el.append(warn);
   usage = usageFor(usage, state?.season ?? m.ros?.season);

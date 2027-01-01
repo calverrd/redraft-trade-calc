@@ -185,7 +185,7 @@ Gemini confirmed there's no look-ahead leak and that all five draft-board fixes 
 
 ## Round 2 (Dec 19): Targets / Avoids / Dart throws, a weekly changes tracker, and more ideas tested
 
-The owner asked for the board to be as predictive as possible (Subvertadown, Sean Koerner, the guides again), for
+The owner asked for the board to be as predictive as possible ([the streaming site, a public ranker], the guides again), for
 Target / Avoid / Dart Throw sections, a grade against FantasyPros, and a weekly tracker of who was added and removed.
 Private backtest scripts: `grade_fp.py`, `ecr_idea.py`, `vegas_idea.py`, `darts.py`, `lists.py` (workspace, not the repo).
 
@@ -208,13 +208,13 @@ little flattering (the five feature groups were chosen on those seasons). Fair s
 | Idea | Source | Alone | Added to the five | 2026 with it |
 |---|---|---|---|---|
 | FantasyPros rank vs. ADP rank | ECR grade above | -0.10 | 0.084 (from 0.118) | 0.018 (from 0.039) |
-| Week-1 Vegas implied team total + spread | Koerner's team-first projections, Subvertadown's use of lines | -0.02 | 0.112 | 0.053 |
+| Week-1 Vegas implied team total + spread | a public ranker's team-first projections, the streaming site's use of lines | -0.02 | 0.112 | 0.053 |
 | Last season's team scoring (`offense`, re-run) | guides | | 0.107 | |
 
 Neither the experts' disagreement with ADP nor the betting market's team outlook adds anything ADP doesn't already
-price. Koerner's published method (ratings vs. ADP, wait until a player is near his ADP, format adjustments) is what the
+price. The public ranker's published method (ratings vs. ADP, wait until a player is near his ADP, format adjustments) is what the
 board already does; his projections themselves aren't public, and player season-long props (the other market-based
-input, used by Start/Bench) have no free history to backtest. Subvertadown's work is weekly (K / DST / QB streaming);
+input, used by Start/Bench) have no free history to backtest. The streaming site's work is weekly (K / DST / QB streaming);
 its public pages describe no season-long model. The model is unchanged.
 
 ### Targets, avoids and dart throws (`draftLists` in `engines/preseason.js`)

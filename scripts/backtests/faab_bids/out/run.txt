@@ -1,0 +1,10 @@
+J126, one run.
+244767 rows of 2023-2026, 1387 league-seasons of 779 leagues, Weeks 5 to 16; 34% claimed and won by somebody. Prices are shares of the starting budget
+  priced above $0 by the fit: 10% of rows; the plain table: 24%
+  loss at 67% (x100): fit 1.486, week-by-position table 1.459, 4% rule, on the gain over the next man 1.578
+  1. fit minus table: +0.0275 [95% +0.0210, +0.0337], lower in 1 of 4 seasons (needs 3): no
+  2. where it's above $0 it wins 68% (cheaper half 65%, dearer half 72%; needs 62 to 72 each): yes
+  3. by what the league had spent (low, middle, high third): 67%, 67%, 70% (needs 57 to 77 each): yes
+  beside it, no bar: wins 30% on players somebody won, 19% on those with two or more bids; the table 41% and 28%; the highest losing bid was 3.0% of the budget under the winning one (the middle case)
+  the table's price by week, RB: 5:11% 6:7% 7:5% 8:4% 9:6% 10:5% 11:3% 12:3% 13:6% 14:5% 15:2% 16:0%
+does not pass

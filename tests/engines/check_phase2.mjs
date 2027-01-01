@@ -1,16 +1,18 @@
 // Phase 2 gate, offline, on made-up data: node tests/engines/check_phase2.mjs
 // Keeper pick-shift math, VORP replacement baselines (FLEX / SF eligibility splits, 1.5 TE premium), the value
 // table (no NaN, K/DST from league starts), lineups, and the League page math.
-import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS, laterRate, LATER_W } from '../../assets/js/engines/vorp.js';
+import { injuryTag, staleTag, siteWeeks, sleeperLines, LINES_MIN, scoreLine, replacementBaselines, buildProjections, computeVorp, fantasyWeeks, kdstRates, unprojectedKeys, totalRosterSpots, DEFAULT_SETTINGS, KDST_SHRINK_STARTS, laterRate, LATER_W, NO_TEAM } from '../../assets/js/engines/vorp.js';
 import { extras, extraPoints, RATES, ODDS, EXTRA_KEYS } from '../../assets/js/engines/extras.js';
 import { optimalLineup, weekLineup, exactStarts, nestedSlots, rosLineupPoints } from '../../assets/js/engines/lineup.js';
-import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, buildKeeperCtx, solve } from '../../assets/js/engines/keeper.js';
-import { gapRecord, GAP_RECORD } from '../../assets/js/engines/trade.js';
-import { FINDER, offers, bestSwap, findTrades, mustDrop } from '../../assets/js/engines/finder.js';
+import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, buildKeeperCtx, solve, keeperChange } from '../../assets/js/engines/keeper.js';
+import { gapRecord, GAP_RECORD, seasonLeft, nothingCounts } from '../../assets/js/engines/trade.js';
+import { FINDER, offers, bestSwap, findTrades, mustDrop, openPicks, pickDeals, bestDeals, reallyKept, inPlaceOf } from '../../assets/js/engines/finder.js';
+import { FAIR_BANDS } from '../../assets/js/engines/trade.js';
 import { tradeWindow, deadlinePassed } from '../../assets/js/engines/leagueMath.js';
+import { dataStatus, noteLines } from '../../assets/js/engines/freshness.js';
 import { cheatSheet, CHEAT_POS, CHEAT_DEPTH } from '../../assets/js/engines/cheatsheet.js';
 import { valueAdjustment, ADJ, marketFormat, buildValueTable, pointsWeight, tiers, pickRank, pickValue, nextYearPicks, keeperCost, keeperSurplus, keeperBadge, nextYearValues, valuePerDollar, dollarValue, evaluateTrade, itemValue, lineupImpact, FUTURE_DISCOUNT, KEEPER_RULE_DEFAULT } from '../../assets/js/engines/trade.js';
-import { teamScoring, SPREAD_STAND_IN, MEAN_PULL_GAMES, standings, allPlay, playoffOdds, projectedStrength, STRENGTH, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
+import { tradeOdds, TRADE_POINT, pctTxt, teamScoring, SPREAD_STAND_IN, MEAN_PULL_GAMES, standings, allPlay, playoffOdds, projectedStrength, STRENGTH, remainingSchedule, remainingSos, powerRankings, playedRows } from '../../assets/js/engines/leagueMath.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
 import { makeIndex } from '../../assets/js/adapters/players.js';
 import * as F from '../state/fixtures.mjs';
@@ -252,9 +254,13 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const late = state.draft.picks.find(p => p.round >= 12);
   ok(!late || keeperCost({ id: late.playerId, state }).cost === 9, 'a late-round draftee costs no later than a 9th');
   ok(keeperSurplus({ id: first.playerId, table, state, settings, vals: nextYearValues(table), vpd: 1, rule: KEEPER_RULE_DEFAULT }).value === 0, 'no keeper surplus for a player who can\'t be kept');
-  const auc = { draft: { picks: [{ playerId: 'x', round: 1, amount: 30 }] }, settings: { auction: { minBid: 1 } } };
+  const auc = { season: 2026, draft: { status: 'complete', picks: [{ playerId: 'x', round: 1, amount: 30 }] }, settings: { auction: { minBid: 1 } } };
   auc.players = { y: { pos: 'WR' }, z: { pos: 'RB' } };
   ok(keeperCost({ id: 'x', state: auc, auction: true }).cost === 35 && keeperCost({ id: 'y', state: auc, auction: true }).cost === 15 && keeperCost({ id: 'z', state: auc, auction: true }).cost === 20, 'auction keeper cost: price + $5; a waiver add $15, an RB $20 (owner\'s league)');
+  // (owner, Dec 31) the league's minimum holds for a cheap draftee too, and the calc and the Keepers tab say the same price for everybody
+  const cheap = { season: 2026, draft: { status: 'complete', picks: ['a', 'b', 'c', 'd'].map((id, i) => ({ playerId: id, round: 9, amount: [3, 3, 11, 11][i] })) }, settings: auc.settings, players: { a: { pos: 'WR' }, b: { pos: 'RB' }, c: { pos: 'TE' }, d: { pos: 'RB' } } };
+  const costs = ['a', 'b', 'c', 'd'].map(id => keeperCost({ id, state: cheap, auction: true }).cost);
+  ok(costs.join() === '15,20,16,20', 'auction: a $3 receiver costs $15 and a $3 back $20; at $11 a tight end $16, a back $20', costs.join());
   const hist = { ...auc, keeperHistory: { players: { x: { round: 1, amount: 30, kept: 2, reset: false } } } };
   ok(keeperCost({ id: 'x', state: hist, auction: true }).keepable === false, 'a player already kept twice can\'t be kept again');
   // Gemini, Dec 19: a dropped and re-added player is priced and reported as a waiver add; the Keepers tab's saved rules
@@ -286,6 +292,65 @@ const table = buildValueTable({ ros, values, names, settings, state });
   ok(Number.isFinite(vpd) && vpd > 0 && near(dollarValue({ dollars: 10, vpd, discount: 0.2 }), 10 * vpd * 0.8), 'auction dollars: value per dollar x amount, discounted');
   const surplus = table.rows.slice(0, 40).map(r => keeperSurplus({ id: r.id, table, state, settings, vals: nv, vpd, rule: KEEPER_RULE_DEFAULT }));
   ok(surplus.every(s => Number.isFinite(s.value) && s.value >= 0) && surplus.some(s => s.value > 0), 'keeper surplus: finite, never below 0, some positive');
+}
+
+// ---------- keeper leagues in season: what's left of the season, and players for next season's picks (Dec 31, 2026) ----------
+{
+  const nv = nextYearValues(table), c = buildKeeperCtx({ state, values, format: table.format, names }), r = solve(c), plan = { ctx: { ...c, vpd: r.vpd, factor: r.factor }, curve: r.curve, effRound: r.effRound, keeperTeam: r.keeperTeam }, share = seasonLeft(table, settings), end = fantasyWeeks(settings).end;
+  const all = Array.from({ length: end }, (_, i) => i + 1), at = weeks => seasonLeft({ proj: { weeks } }, settings); ok(near(share, table.proj.weeks.length / end) && share > 0 && share < 1 && at(all) === 1 && at([]) === 0 && at([...all, 18, 19]) === 1, 'the share of the season left: whole before it, nothing after it', share);
+  const cx = { table, settings, state, season: 0.5, discount: 0.2, keeper: true, vals: nv, vpd: 1, rule: KEEPER_RULE_DEFAULT, rules: KEEPER_LEAGUE_RULES, strength: 0.15, plan }, saves = id => keeperSurplus({ ...cx, id }).value, kept = [...r.kept].find(id => saves(id) > 0 && table.byId.get(id).value > 0), P = { kind: 'player', id: kept }, one = { kind: 'pick', round: 3, originalTeamId: '1' };
+  ok(near(itemValue(P, cx), 0.5 * table.byId.get(kept).value + saves(kept)) && near(itemValue(P, { ...cx, season: 0 }), saves(kept)) && near(itemValue(P, { ...cx, season: undefined }), table.byId.get(kept).value + saves(kept)), "half the season left: half his season, all of what keeping him saves; none left: only that");
+  ok(itemValue(one, cx) === itemValue(one, { ...cx, season: 1 }) && evaluateTrade([P], [one], cx).gap < evaluateTrade([P], [one], { ...cx, season: 1 }).gap, "next season's pick keeps its price, so it buys more as the weeks go by");
+  // only picks no likely keeper of the paying team uses
+  const picks = nextYearPicks(state, 12), used = t => [...r.effRound].filter(([id]) => r.keeperTeam.get(id) === t).map(([, k]) => k), own = t => picks.filter(p => p.ownerTeamId === t);
+  ok(r.effRound.size > 0 && state.teams.every(({ teamId: t }) => { const o = openPicks(t, picks, plan); return o.length === own(t).length - used(t).filter(k => own(t).some(p => p.round === k)).length && used(t).every(k => o.filter(p => p.round === k).length === Math.max(0, own(t).filter(p => p.round === k).length - used(t).filter(x => x === k).length)); }), "a pick one of its likely keepers uses isn't a team's to pay with");
+  // every deal between every two teams is what it says
+  const pts = (t, out, into) => rosLineupPoints([...t.roster.filter(x => !out.includes(x)), ...into], table.proj, settings.starterSlots, null).total / table.proj.weeks.length, men = l => l.map(id => ({ kind: 'player', id })), bad = [], n = { buy: 0, sell: 0, two: 0 };
+  // what each team's keepers save before and after, by the Keepers tab's own count, and whether the deal is still fair to each team once only that is counted
+  const kc = (a, b, get, give, cc) => { const to = (l, t) => l.filter(x => x.kind !== 'dollars').map(x => ({ ...x, to: t.teamId })), m = keeperChange(cc.plan.ctx, cc.plan.curve, [...to(get, a), ...to(give, b)]), d = t => 0.8 * (m.get(t.teamId).after - m.get(t.teamId).before), e = evaluateTrade(get, give, cc);
+    const sv = l => l.filter(x => x.kind === 'player').reduce((x, y) => x + keeperSurplus({ ...cc, id: y.id }).value, 0), c = sv(get) - sv(give), ok = (x, y) => x >= y || (y - x) / y <= FAIR_BANDS.even; return { a: d(a), b: d(b), fair: ok(e.totalA - c + d(a), e.totalB) && ok(e.totalB + c + d(b), e.totalA) }; };
+  const gain = (kb, pay, cc) => pay.reduce((x, p) => x + itemValue(p, cc), 0) + kb;
+  const honest = (a, b, d, side, cc, open) => { n[side]++; if (d.pay.length === 2) { n.two++; if (open.some(o => { const g = [...men(d.give), o], k = kc(a, b, men(d.get), g, cc); return Math.abs(evaluateTrade(men(d.get), g, cc).gap) <= FAIR_BANDS.even && k.fair && gain(k.b, [o], cc) > 0; })) bad.push('two picks where one would do'); } const k = kc(a, b, men(d.get), [...men(d.give), ...d.pay], cc); if (!k.fair) { bad.push('keeper value a team would not get'); } const e = evaluateTrade(men(d.get), [...men(d.give), ...d.pay], cc);
+    if (!(e.band === 'even' && near(e.gap, d.gap) && d.now >= FINDER.theirs && near(d.now, pts(a, d.give, d.get) - pts(a, [], []), 1e-6) && near(d.later, pts(b, d.get, d.give) - pts(b, [], []), 1e-6) && d.next > 0 && near(d.next, gain(k.b, d.pay, cc), 1e-6) && d.pay.length >= 1 && d.pay.length <= 2 && d.get.every(id => b.roster.includes(id)) && d.give.every(id => a.roster.includes(id))
+      && d.pay.every(p => (p.kind === 'pick' ? open.some(o => o.round === p.round && o.originalTeamId === p.originalTeamId) : p.amount >= 1 && p.amount <= 100)) && (side === 'buy' || !d.give.length))) bad.push([a.teamId, b.teamId, side, JSON.stringify(d)]); };
+  for (const a of state.teams) for (const b of state.teams) if (a !== b) { const open = openPicks(a.teamId, picks, plan), buy = pickDeals(a, b, cx, { open }, 'buy'), sell = pickDeals(a, b, cx, { open }, 'sell'); if (buy.length > 1 || new Set(sell.map(d => d.get[0])).size !== sell.length) bad.push('more than one a team, or a player twice'); for (const d of buy) honest(a, b, d, 'buy', cx, open); for (const d of sell) honest(a, b, d, 'sell', cx, open); }
+  ok(!bad.length && n.buy > 20 && n.sell > 20 && n.two > 5, 'players for picks: fair by the calc, picks the team has to spare, both lineups moved by what it says, and the seller better off next season', JSON.stringify([n, bad[0]]));
+  { // a league keeping ten, where nobody better is waiting behind the man sold: after the season he goes only for more than keeping him saves
+    const s10 = { ...settings, keeper: { ...settings.keeper, keepersPerTeam: 10 } }, st = { ...state, settings: s10 }, k = buildKeeperCtx({ state: st, values, format: table.format, names }), q = solve(k), pl = { ctx: { ...k, vpd: q.vpd, factor: q.factor }, curve: q.curve, effRound: q.effRound, keeperTeam: q.keeperTeam }, over = { ...cx, settings: s10, state: st, season: 0, plan: pl };
+    const l = state.teams.flatMap(a => state.teams.flatMap(b => (a === b ? [] : pickDeals(a, b, over, { open: openPicks(a.teamId, picks, pl) }, 'sell')))); ok(k.K === 10 && l.length > 5 && l.every(d => d.next > 0), 'a player is never sold for less than keeping him saves', JSON.stringify([l.length, l.map(d => Math.round(d.next)).sort((x, y) => x - y).slice(0, 5)])); }
+  const A = state.teams[0], B = state.teams.find(t => pickDeals(A, t, cx, { open: openPicks(A.teamId, picks, plan) }, 'buy').length), O = { open: openPicks(A.teamId, picks, plan) }; ok(!pickDeals(A, B, cx, { open: [] }, 'buy').length && !pickDeals(A, B, cx, O, 'buy', () => ({ week: table.proj.weeks[0], started: () => false, spots: null })).length, "no picks to spare, or a week on whose lineups haven't been read: no deal");
+  // a price holds what keeping him saves; the finder counts it only for a team that would keep him (an early reader, Dec 31)
+  { const plain = { ...cx, plan: { ...plan, ctx: { ...plan.ctx } } }; let paper = 0;
+    for (const a of state.teams) for (const b of state.teams) if (a !== b) { for (const y of offers(b, table)) for (const o of openPicks(a.teamId, picks, plan)) { const g = evaluateTrade(men([y]), [o], plain); if (g.band === 'even' && !reallyKept(a.teamId, b.teamId, men([y]), [o], plain, FAIR_BANDS.even).fair) paper++; } }
+    ok(paper > 5, 'deals fair on paper only, for a keeper the team would not keep, exist here (none is shown: above)', paper);
+    // the swaps: every second team long at running back, the others at receiver, so that there is something to swap
+    const pool = { RB: [], WR: [] }, st = structuredClone(state); for (const x of state.teams) for (const id of x.roster) { const q = pool[table.byId.get(id)?.pos]; if (q) q.push(id); } for (const q of Object.values(pool)) q.sort((x, y) => table.byId.get(y).value - table.byId.get(x).value);
+    const lots = { RB: st.teams.map(() => []), WR: st.teams.map(() => []) }; for (const [pos, odd] of [['RB', 0], ['WR', 1]]) { const long = st.teams.map((_, i) => i).filter(i => i % 2 === odd), short = st.teams.map((_, i) => i).filter(i => i % 2 !== odd), n4 = 5 * long.length; pool[pos].forEach((id, i) => { const l = i < n4 ? long : short; lots[pos][l[i % l.length]].push(id); }); }
+    st.teams.forEach((x, i) => { x.roster = [...x.roster.filter(id => !['RB', 'WR'].includes(table.byId.get(id)?.pos)), ...lots.RB[i], ...lots.WR[i]]; });
+    const c2 = buildKeeperCtx({ state: st, values, format: table.format, names }), r2 = solve(c2), x2 = { ...cx, state: st, plan: { ctx: { ...c2, vpd: r2.vpd, factor: r2.factor }, curve: r2.curve, effRound: r2.effRound, keeperTeam: r2.keeperTeam } }, got = [], loose = [];
+    for (const a of st.teams) for (const b of st.teams) if (a !== b) { const x = bestSwap(a, b, x2), y = bestSwap(a, b, { ...x2, plan: null }); if (x) got.push(reallyKept(a.teamId, b.teamId, men(x.get), men(x.give), x2, FINDER.gap).fair); if (y) loose.push(reallyKept(a.teamId, b.teamId, men(y.get), men(y.give), x2, FINDER.gap).fair); }
+    ok(got.length > 10 && got.every(Boolean) && loose.some(x => !x), 'nor a swap: without the check some of these are', JSON.stringify([got.length, loose.length, loose.filter(x => !x).length]));
+    const t = state.teams[1], mine = [...r.kept].filter(id => r.keeperTeam.get(id) !== t.teamId).sort((x, y) => saves(y) - saves(x))[0], from = r.keeperTeam.get(mine), rd = r.effRound.get(mine), all = own(t.teamId).filter(p => p.round <= rd).map(p => ({ kind: 'pick', round: p.round, originalTeamId: p.originalTeamId })), full = reallyKept(t.teamId, from, men([mine]), [], cx, 0.05), gone = reallyKept(t.teamId, from, men([mine]), all, cx, 0.05);
+    ok(full.a > 0 && gone.a < full.a - 1 && full.b < 0 && reallyKept(t.teamId, from, men([mine]), [], { ...cx, keeper: false }, 0.05) === null, 'with his pick traded away a team gets less of what keeping him saves; no keeper league, no keepers', JSON.stringify([full, gone])); }
+  // a player the team would keep, in place of one it has (Fable, Dec 31): said when he's worth clearly less to it than the price counts
+  { const side = (t, l) => ({ teamId: t.teamId, items: men(l) }), move = (l, t) => men(l).map(x => ({ ...x, to: t.teamId })), off = []; let said = 0, quiet = 0, less = 0, freed = 0, lost = 0, eg = null;
+    for (const a of state.teams) for (const b of state.teams) if (a !== b) for (const y of offers(b, table)) {
+      const x = keeperChange(plan.ctx, plan.curve, move([y], a)).get(a.teamId), L = inPlaceOf([side(a, [y]), side(b, [])], cx), none = keeperChange(plan.ctx, plan.curve, []).get(a.teamId), real = Math.max(0, 0.8 * (x.after - x.before)), due = x.kept.includes(y) && saves(y) - real > 0.05 * evaluateTrade(men([y]), [], cx).totalA;
+      if (L.length !== +due || (due && !(L[0].team === a.teamId && L[0].in.join() === y && near(L[0].counted, saves(y), 1e-6) && near(L[0].real, real, 1e-6) && L[0].out.slice().sort().join() === none.kept.filter(id => !x.kept.includes(id)).sort().join()))) off.push([a.teamId, y, L, real]);
+      if (due) eg = [side(a, [y]), side(b, [])]; said += due; quiet += x.kept.includes(y) && !due; less += due && real < saves(y) / 2;
+      // ... and when one of its keepers goes the other way there's room for him again: without him the team is that much worse off
+      const z = none.kept.find(id => saves(id) > 0); if (due && z) { const M = inPlaceOf([side(a, [y]), side(b, [z])], cx), all = [...move([y], a), ...move([z], b)], w = keeperChange(plan.ctx, plan.curve, all).get(a.teamId), v = keeperChange(plan.ctx, plan.curve, move([z], b)).get(a.teamId), r2 = Math.max(0, 0.8 * (w.after - v.after)), d2 = w.kept.includes(y) && saves(y) - r2 > 0.05 * Math.max(...Object.values((({ totalA, totalB }) => ({ totalA, totalB }))(evaluateTrade(men([y]), men([z]), cx))));
+        const m = M.find(q => q.team === a.teamId); if (!!m !== d2 || (m && !near(m.real, r2, 1e-6))) off.push(['freed', a.teamId, y, z, m, r2]); if (d2) lost++; else freed++; } }
+    ok(!off.length && said > 10 && quiet > 3 && less > 3 && freed > 3, 'a keeper in place of another is worth the difference, and the calc says so', JSON.stringify([said, quiet, less, freed, lost, off[0]]));
+    ok(inPlaceOf(eg, cx).length === 1 && !inPlaceOf(eg, { ...cx, keeper: false }).length && !inPlaceOf(eg, { ...cx, plan: null }).length, 'no keeper league, nothing to say'); }
+  // no market value: his points part fades by itself, so the weeks aren't counted twice
+  { const f = table.rows.find(x => x.faded && x.value > 0), g = table.rows.find(x => !x.faded && x.market); ok(f && f.market === null && itemValue({ kind: 'player', id: f.id }, { ...cx, keeper: false }) === f.value && near(itemValue({ kind: 'player', id: g.id }, { ...cx, keeper: false }), g.value / 2) && table.rows.filter(x => ['K', 'DEF', 'DST'].includes(x.pos)).every(x => x.faded === (x.market === null)), "a kicker or defense: the weeks left count once", JSON.stringify([f?.name, f?.value])); }
+  // the lists: a buyer's by points now, one a team; a seller's by next season, each player once, with the team he helps most of those not on the list yet
+  const D = (id, now, next, teamId) => ({ get: [id], now, next, teamId }), l = [D('x', 1, 50, 'a'), D('x', 3, 40, 'b'), D('y', 2, 90, 'a'), D('z', 5, 10, 'c')]; ok(bestDeals(l, 'buy').map(d => d.now).join() === '5,3,2,1' && bestDeals(l, 'sell').map(d => d.get[0] + d.teamId).join() === 'ya,xb,zc' && bestDeals([D('x', 3, 50, 'a'), D('y', 2, 90, 'a'), D('x', 0.7, 50, 'b'), D('z', 5, 10, 'b'), D('z', 6, 10, 'a')], 'sell').map(d => d.get[0] + d.teamId).join() === 'ya,xb,za' && bestDeals([{ ...D('p', 9, 90, 'a') }, D('q', 5, 80, 'a'), D('q', 4, 10, 'b'), D('r', 3, 50, 'c')], 'sell').map(d => d.next).join() === '90,50,10' && bestDeals([...l, ...l.map(d => ({ ...d, get: [d.get[0] + '2'] }))], 'sell').length === FINDER.show, 'the lists shown: best first, five at most');
+  // an auction league pays in dollars
+  const auc = { ...state, draftType: 'auction', keeperHistory: { draftSeason: 2026, players: {} } }, k = buildKeeperCtx({ state: auc, values, format: table.format, names }), q = solve(k), ca = { ...cx, state: auc, plan: { ctx: { ...k, vpd: q.vpd, factor: q.factor }, curve: q.curve } }, m = n.sell; let dollars = 0;
+  for (const a of state.teams) for (const b of state.teams) if (a !== b) for (const d of pickDeals(a, b, ca, { open: [], most: 100 }, 'sell')) { dollars += d.pay[0].kind === 'dollars'; honest(a, b, d, 'sell', ca, []); }
+  ok(!bad.length && dollars === n.sell - m && dollars > 20, 'an auction league: dollars, at the same terms', JSON.stringify([dollars, bad[0]]));
 }
 
 // ---------- trade evaluation ----------
@@ -354,6 +419,12 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const o2 = playoffOdds(state, { sims: 2000 });
   ok(JSON.stringify(o.odds) === JSON.stringify(o2.odds), 'the same odds on every run (seeded)');
   ok(o.status === 'simulated', 'mid-season odds are simulated');
+  { // (Jan 1 2027) the chance of every place of the final table: what the dynasty page prices this year's firsts with
+    const all = Object.values(o.odds), N = state.teams.length, one = all.every(x => x.at.length === N && near(x.at.reduce((a, v) => a + v, 0), 1, 1e-9)), col = Array.from({ length: N }, (_, i) => all.reduce((a, x) => a + x.at[i], 0)), P6 = state.settings.playoffs;
+    ok(one && col.every(c => near(c, 1, 1e-9)) && all.some(x => x.at.filter(v => v > 0).length > 1), 'each team ends somewhere, each place has one team, and not every place is settled');
+    ok(all.every(x => near(x.at.reduce((a, v, i) => a + v * (i + 1), 0), x.avgSeed, 1e-9) && near(x.at.slice(0, P6.teams).reduce((a, v) => a + v, 0), x.playoff, 1e-9) && near(x.at.slice(0, P6.byes).reduce((a, v) => a + v, 0), x.bye, 1e-9)), 'its average is the average place, its first places the playoffs and the byes');
+    const end = { ...state, currentWeek: 15, bracket: null, settings: { ...state.settings, divisions: [] } }, f = playoffOdds(end), t = standings(end).map(x => x.team.teamId); ok(f.status === 'final' && t.every((id, i) => f.odds[id].at.every((v, j) => v === +(i === j))), 'the regular season over: its place in the final table, and no other', f.status);
+  }
   {
     // (Dec 24) the odds know who can play from here on: each team's projected lineup
     const T0 = standings(state)[6].team.teamId, flat = Object.fromEntries(state.teams.map(t => [t.teamId, 100])), up = { ...flat, [T0]: 140 }, down = { ...flat, [T0]: 60 }, P = s => playoffOdds({ ...state, currentWeek: 10, matchups: state.matchups.map(m => m) }, { sims: 2000, strength: s }).odds;
@@ -362,6 +433,21 @@ const table = buildValueTable({ ros, values, names, settings, state });
     ok(JSON.stringify(playoffOdds(state, { sims: 500, strength: { ...flat, [T0]: NaN } }).odds) === JSON.stringify(playoffOdds(state, { sims: 500 }).odds) && JSON.stringify(playoffOdds(state, { sims: 500, strength: null }).odds) === JSON.stringify(playoffOdds(state, { sims: 500 }).odds), 'without a projection for every team: past scores alone, as before');
     ok(STRENGTH.past > 0 && STRENGTH.now > 0 && projectedStrength(state, null) === null && projectedStrength(state, { inSeason: true, weeks: [16, 17], players: {} }) === null && projectedStrength(state, { inSeason: true, weeks: [14, 15], players: {} }) === null, 'no regular-season weeks left, no projections or an empty team: no strength');
     const some = projectedStrength(state, { inSeason: true, weeks: [13, 14, 15], players: Object.fromEntries(state.teams.flatMap(t => t.roster).map(id => [id, { pos: state.players[id]?.pos || 'RB', weekly: { 13: 10, 14: 20, 15: 1000 } }])) }); ok(some && Object.values(some).every(x => x > 0 && x < 500), 'only the regular-season weeks count', JSON.stringify(some));
+  }
+  { // (Dec 31) what a trade does to the chance of the playoffs: the same seasons, the rosters traded
+    const reg = { ...table.proj, weeks: [14, ...table.proj.weeks], players: Object.fromEntries(Object.entries(table.proj.players).map(([id, p]) => [id, { ...p, weekly: { ...p.weekly, 14: p.ppg } }])) };   // a regular-season week still to play
+    const base = playoffOdds(state, { strength: projectedStrength(state, reg) }), [from, to] = [...state.teams].sort((a, b) => Math.abs(base.odds[a.teamId].playoff - 0.5) - Math.abs(base.odds[b.teamId].playoff - 0.5)), star = from.roster.map(id => table.byId.get(id)).filter(r => r?.pos === 'RB').sort((a, b) => b.ppg - a.ppg)[0].id, id2 = to.roster.find(id => table.byId.get(id)?.pos === 'RB'), w = (o, t) => o.odds[t.teamId].playoff;
+    const x = tradeOdds(state, reg, new Map([[star, to.teamId]])), nobody = tradeOdds(state, reg, new Map()), back = tradeOdds(state, reg, new Map([[star, to.teamId], [id2, from.teamId]]));
+    ok(x && JSON.stringify(x.before.odds) === JSON.stringify(base.odds) && JSON.stringify(nobody.after.odds) === JSON.stringify(base.odds) && w(x.after, to) > w(x.before, to) && w(x.after, from) < w(x.before, from) && near(Object.values(x.after.odds).reduce((a, o) => a + o.playoff, 0), 6, 1e-9), 'a trade: the team that gets the back gains playoff chance, the one that gives him loses it, and six still get in', JSON.stringify([w(x.before, to), w(x.after, to), w(x.before, from), w(x.after, from)]));
+    ok(w(back.after, from) >= w(x.after, from) && state.teams.find(t => t.teamId === from.teamId).roster.includes(star), 'something back helps the giver, and the league itself is untouched');
+    { // the lineup's change counts in full: the same odds as strengths moved by (after - before) / STRENGTH.now, and further than a day later, when the odds weigh the new lineup like any other
+      const moved = { ...state, teams: state.teams.map(t => ({ ...t, roster: [...t.roster.filter(id => id !== star), ...(t.teamId === to.teamId ? [star] : [])] })) }, s0 = projectedStrength(state, reg), s1 = projectedStrength(moved, reg), day = playoffOdds(moved, { strength: s1 });
+      const full = playoffOdds(moved, { strength: Object.fromEntries(Object.keys(s0).map(id => [id, s0[id] + (s1[id] - s0[id]) / STRENGTH.now])) });
+      ok(TRADE_POINT === 1 && JSON.stringify(x.after.odds) === JSON.stringify(full.odds) && w(x.after, to) > w(day, to) && w(x.after, from) < w(day, from), "what a trade adds to the lineup counts point for point", JSON.stringify([w(day, to), w(x.after, to), w(day, from), w(x.after, from)]));
+    }
+    const hurt = { ...state, teams: state.teams.map(t => (t.teamId === from.teamId ? { ...t, roster: t.roster.filter(id => id !== star), ir: [...t.ir, star] } : t)) }; ok(JSON.stringify(tradeOdds(hurt, reg, new Map([[star, to.teamId]])).after.odds) === JSON.stringify(x.after.odds), 'a player on injured reserve leaves with the trade too');
+    ok(tradeOdds({ ...state, currentWeek: 15 }, reg, new Map([[star, to.teamId]])) === null && tradeOdds(state, null, new Map()) === null && tradeOdds({ ...state, matchups: state.matchups.filter(m => m.week < state.currentWeek) }, reg, new Map()) === null && tradeOdds(state, table.proj, new Map()) === null, 'the season over, no projections or no schedule: nothing said');
+    ok(pctTxt(0.999) === '>99%' && pctTxt(1, 'in') === '100%' && pctTxt(0.001) === '<1%' && pctTxt(0, 'out') === '0%' && pctTxt(null) === '—' && pctTxt(0.424) === '42%', 'a chance as the pages write it');
   }
   const pre = playoffOdds({ ...state, currentWeek: 0, matchups: [], teams: state.teams.map(t => ({ ...t, record: { wins: 0, losses: 0, ties: 0 }, pf: 0 })) });
   ok(pre.status === 'preseason' && !pre.final && Object.values(pre.odds).every(x => x.playoff === null), 'before Week 1: no odds, not called final');
@@ -372,7 +458,72 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const proj = buildProjections({ ros, settings, state });
   const pr = powerRankings(state, proj);
   ok(pr.rows.length === 10 && pr.playoffWeeks.join() === '15,16,17' && pr.rows.every(r => r.matrix.length === 3 && r.matrix.every(c => c.pts === null || Number.isFinite(c.pts))), 'power rankings with the weeks 15-17 matrix, numbers only');
-  ok(pr.rows.every((r, i) => i === 0 || pr.rows[i - 1].perWeek >= r.perWeek), 'power rankings sorted by projected lineup points');
+  ok(!pr.ranked && pr.rows.every((r, i) => i === 0 || pr.rows[i - 1].perWeek >= r.perWeek), 'no regular-season weeks left in the projections: sorted by the lineup, as before');
+  // (Jan 1 2027, lab J150) Week 4 to the end of the regular season: by what each team should score a week, worked out here a second way
+  const proj13 = { ...proj, weeks: [13, 14, ...proj.weeks], players: Object.fromEntries(Object.entries(proj.players).map(([id, p]) => [id, { ...p, weekly: { ...p.weekly, 13: p.weekly[proj.weeks[0]], 14: p.weekly[proj.weeks[1]] } }])) }, p13 = powerRankings(state, proj13);
+  const own = projectedStrength(state, proj13), ids = state.teams.map(t => t.teamId), avg = a => a.reduce((x, y) => x + y, 0) / a.length, got = Object.fromEntries(ids.map(id => [id, state.matchups.filter(m => m.teamId === id && m.week < state.currentWeek).map(m => m.points)]));
+  const all = avg(ids.flatMap(id => got[id])), pulled = Object.fromEntries(ids.map(id => [id, (got[id].reduce((x, y) => x + y, 0) + 4 * all) / (got[id].length + 4)])), lp = avg(Object.values(pulled)), lo = avg(Object.values(own)), want = id => lp + 0.5 * (pulled[id] - lp) + 0.57 * (own[id] - lo);
+  ok(p13.ranked && p13.rows.every(r => Math.abs(r.expected - want(r.team.teamId)) < 1e-9), 'power rankings: half the points so far, half the lineup, as the playoff odds have it', p13.rows.slice(0, 2).map(r => `${r.expected} ${want(r.team.teamId)}`).join('; '));
+  ok(p13.rows.every((r, i) => r.rank === i + 1 && (i === 0 || p13.rows[i - 1].expected >= r.expected)) && p13.rows.some((r, i) => i && p13.rows[i - 1].perWeek < r.perWeek), 'sorted by it, and not the same as by the lineup alone');
+  { // (Jan 1 2027, Fable) the Friday of Week 13: two NFL teams have played and have no game left in it. Nothing has happened to anybody's team, so nobody's number moves by more than the gap between a man's week and his usual number
+    const st = { ...state, currentWeek: 13 }, thu = { ...rosJson({ asof: 12 }), season: ros.season, byes: { [BYE_TEAM]: [16] } }, [t1, t2] = [...new Set(state.teams.flatMap(t => t.roster).map(id => thu.players[id]?.team).filter(Boolean))], cut = pred => ({ ...thu, players: Object.fromEntries(Object.entries(thu.players).map(([id, p]) => [id, pred(p.team) ? { ...p, games: p.games.filter(w => w !== 13) } : p])) });
+    const at = (r, byes) => { const pj = buildProjections({ ros: { ...r, byes: byes || r.byes }, settings, state: st }); return [pj, projectedStrength(st, pj), projectedStrength(st, pj, { had: false }), powerRankings(st, pj)]; }, [, s0, , r0] = at(thu), fri = cut(t => t === t1 || t === t2), [p1, s1, raw, r1] = at(fri), off = (a, b) => Math.max(...Object.keys(a).map(k => Math.abs(a[k] - b[k])));
+    ok(p1.weeks[0] === 13 && off(s0, s1) < 0.01 && off(s0, raw) > 2 && r1.rows.map(r => r.team.teamId).join() === r0.rows.map(r => r.team.teamId).join() && r1.ranked, "Friday: Thursday's players still count in how strong a team is, and the rankings stand", JSON.stringify([off(s0, s1), off(s0, raw)]));
+    // on a bye they count nothing that week: to the decimal what a team is worth when those men had no game in it (had 0) and the rest stand as they are (Fable, check 36: a gap over 2 let a bye counted for some of them through)
+    const [pbye, sb] = at(fri, { [BYE_TEAM]: [16], [t1]: [13], [t2]: [13] }), zeroed = projectedStrength(st, { ...p1, players: Object.fromEntries(Object.entries(p1.players).map(([id, p]) => [id, [t1, t2].includes(p.nflTeam) ? { ...p, had: 0 } : p])) });
+    ok(off(s0, sb) > 2 && off(sb, zeroed) < 1e-9 && Object.values(pbye.players).every(p => ![t1, t2].includes(p.nflTeam) || !p.had), 'on a bye they count nothing that week, as before', JSON.stringify([off(s0, sb), off(sb, zeroed)]));
+    const star = st.teams.flatMap(t => t.roster).find(id => fri.players[id]?.team === t1 && p1.players[id].perGame > 8); ok(star && p1.players[star].had > 0 && p1.players[star].weekly[13] === 0, 'his game is not put back into the week itself: lineups and trades still see nothing left to play');
+    { // (Fable's check 34) what this test used to let through
+      const off14 = r => ({ ...r, byes: { ...r.byes, [t1]: [14] }, players: Object.fromEntries(Object.entries(r.players).map(([id, p]) => [id, p.team === t1 ? { ...p, games: p.games.filter(w => w !== 14) } : p])) }), [, b0] = at(off14(thu)), [pb, b1, braw] = at(off14(fri));
+      ok(off(b0, b1) < 0.01 && off(b1, s1) > 1, 'a bye still to come counts nothing for a man who has played this week', JSON.stringify([off(b0, b1), off(b1, s1)]));
+      // no regular-season game left: this week's is played, next week is the bye. Whoever gets him gains nothing from now to the playoffs, and nobody else's chances move
+      const from = st.teams.find(t => t.roster.includes(star)), to = st.teams.find(t => t !== from), moves = new Map([[star, to.teamId]]), x = tradeOdds(st, pb, moves), J = o => JSON.stringify(o.odds), ready = tradeOdds(st, at(off14(thu))[0], moves);
+      ok(x && J(x.after) === J(x.before) && J(ready.after) !== J(ready.before), 'a trade for a man with no game left before the playoffs moves nothing on Friday, and did on Thursday morning');
+      ok(J(x.before) === J(playoffOdds(st, { strength: b1 })) && J(x.before) !== J(playoffOdds(st, { strength: braw })), 'the odds before the trade are the League tab\'s own, his played game in them');
+      const news = (day, last) => ({ depth: { updatedAt: day, inj: { [star]: ['Out', ''] } }, ...(last && { last }) }), one = (day, last) => buildProjections({ ros: { ...fri, lastGame: last ? { [t1]: last } : {} }, settings, state: st, news: news(day) }).players[star];
+      const fresh = one('2026-12-04'), old = one('2026-12-04', '2026-12-03'); ok(fresh.injury === 'Out' && old.injury === null && old.lastWeekTag === 'Out' && fresh.had === 0 && old.had === 0, 'a man who was ruled out did not have that game, also while the tag still stands from before it', JSON.stringify([fresh.had, old.had, old.lastWeekTag]));
+      for (const tag of ['IR', 'PUP', 'NFI', 'Sus', 'Doubtful', 'Questionable']) { const x = buildProjections({ ros: fri, settings, state: st, news: { depth: { updatedAt: '2026-12-04', inj: { [star]: [tag, ''] } } } }).players[star]; ok(tag === 'Questionable' ? x.had > 0 : x.had === 0, `${tag} and his team has played: ${tag === 'Questionable' ? 'he counts as having had that game' : 'he did not have it'}`, x.had); }
+      const kd = kdstJson({ asof: 12, season: ros.season }), K = r => { const pj = buildProjections({ ros: r, settings, state: st, kdst: kd }); return [pj, projectedStrength(st, pj)]; }, kt = Object.keys(kd.teams).find(t => st.teams.some(x => x.roster.includes(kd.teams[t].kicker))), kid = kd.teams[kt].kicker; kd.teams[kt].kicker = null; kd.teams[t1].kicker = kid;   // the made-up kickers sit on teams nobody else plays for
+      const [, k0] = K(thu), [pk, k1] = K(fri), mine = [pk.players[kid], pk.players[t1]];
+      ok(off(k0, k1) < 0.01 && mine.every(p => p && p.weekly[13] === 0 && p.weekly[14] > 0 && p.had > 0), "a kicker and a defense that have played: nothing left this week, and still in how strong their team is", JSON.stringify([off(k0, k1), mine.map(p => [p?.weekly[13], p?.had])]));
+      // the Rams go by LA in one file and LAR in the other: their kicker's played game is found all the same
+      const la = r => ({ ...r, players: Object.fromEntries(Object.entries(r.players).filter(([, p]) => p.team !== 'LAR').map(([id, p]) => [id, p.team === t1 ? { ...p, team: 'LA' } : p])) }), { [t1]: ram, ...others } = kd.teams, kr = buildProjections({ ros: la(fri), settings, state: st, kdst: { ...kd, teams: { ...others, LAR: ram } } }).players[kid];
+      ok(kr?.nflTeam === 'LAR' && kr.weekly[13] === 0 && kr.had > 0, "the Rams' kicker, LAR in his file and LA in the other, has had his game", JSON.stringify([kr?.nflTeam, kr?.weekly[13], kr?.had]));
+      const [pkb] = K({ ...fri, byes: { [BYE_TEAM]: [16], [t1]: [13] } }), idle = [pkb.players[kid], pkb.players[t1]]; ok(idle.every(p => p && !p.had), 'a kicker and a defense on their bye have had no game', JSON.stringify(idle.map(p => p?.had)));
+    }
+  }
+  const after = powerRankings({ ...state, currentWeek: 15 }, proj), soon = powerRankings(state, { ...proj13, early: true });
+  for (const [R, why] of [[after, 'in the playoffs'], [soon, 'in Weeks 1 to 3']]) ok(!R.ranked && R.rows.every((r, i) => r.expected === null && (i === 0 || R.rows[i - 1].perWeek >= r.perWeek)), `${why} it's the lineup's order, as before`);
+}
+
+// ---------- the numbers of Weeks 1 to 3 (Dec 31, ros.early; scripts/backtests/early_weeks/) ----------
+{
+  const st = { ...state, currentWeek: 3 }, r3 = { ...rosJson({ asof: 2 }), season: ros.season }, T = (r, extra = {}) => buildValueTable({ ros: r, values, names, settings, state: st, ...extra });
+  const none = T({ ...r3, season: r3.season - 1 }), soon = T({ ...r3, early: true }), full = T(r3), priced = none.rows.filter(r => r.market != null);
+  ok(!none.proj.inSeason && soon.proj.inSeason && soon.proj.early && !full.proj.early && soon.proj.weeks[0] === 3, 'early: a season on, marked as early; Week 3 is next');
+  ok(soon.pointsWeight === 0 && full.pointsWeight > 0.4 && priced.length > 100 && none.rows.every(r => soon.byId.get(r.id)?.value === r.value) && soon.rows.every(r => none.byId.has(r.id) || r.value === 0), "early: every trade value is the market's alone, as before there were projections");
+  ok(priced.filter(r => Math.abs(full.byId.get(r.id).value - r.value) > 1).length > 50 && priced.some(r => soon.byId.get(r.id).ppg > 0), 'the same file without the mark moves them: the test can fail');
+  // a man off the redraft list with a dynasty value: worth nothing this season, as before; from Week 4 it stands in for the market
+  const fmt = none.format, off = priced.find(r => soon.byId.get(r.id).ppg > 0).id, v2 = { ...values, formats: { ...values.formats, [fmt]: values.formats[fmt].filter(r => String(r[0]) !== off) }, dynasty: { ...values.dynasty, [fmt]: [...(values.dynasty?.[fmt] || []).filter(r => String(r[0]) !== off), [off, 6000]] } };
+  ok(T({ ...r3, early: true }, { values: v2 }).byId.get(off).value === 0 && T(r3, { values: v2 }).byId.get(off).value > 1000, 'early: no dynasty value in place of a missing market one');
+  // no market file before Week 4: no trade values at all, and the page says so (Fable, Dec 31: they were the early points alone, under a line saying the market's alone)
+  const bare = T({ ...r3, early: true }, { values: null }), late0 = T(r3, { values: null }), told = (r, t) => noteLines(dataStatus({ files: { ros: r, values: null }, proj: t.proj, state: st, clock: { live: true }, now: Date.parse(r.updated) || Date.now() }), ['values']).join();
+  ok(bare.rows.length > 50 && bare.rows.every(r => r.value === 0) && Math.round(late0.rows[0].value) === 10000, 'early and no market file: no values; from Week 4 the points alone, as before');
+  const two = t => t.rows.slice(0, 2).map(r => [{ kind: 'player', id: r.id }]), e0 = evaluateTrade(...two(bare), { table: bare, settings }), e1 = evaluateTrade(...two(late0), { table: late0, settings });
+  ok(e0.band === 'even' && /^No verdict/.test(nothingCounts(e0, false)) && /nobody here would be kept/.test(nothingCounts(e0, true)) && nothingCounts(e1, false) === null, 'and no verdict on a trade of nothing for nothing, where it said Fair');
+  ok(told({ ...r3, early: true }, bare).includes('no trade values here') && told(r3, late0).includes('projected points alone'), 'and the line above the table says which');
+  // later weeks keep the graded rate; next week's own number still counts for next week
+  const wr = Object.keys(r3.players).find(i => r3.players[i].pos === 'WR' && [3, 4].every(w => r3.players[i].games.includes(w))), news = { week: { season: r3.season, week: 3, p: { [wr]: [40] } } }, P = r => buildProjections({ ros: r, settings, state: st, news }).players[wr], e = P({ ...r3, early: true }), f = P(r3), rate = e.perGame * e.avail;
+  ok(e.weekly[3] === f.weekly[3] && e.weekly[3] > rate + 5 && near(e.weekly[4], rate, 1e-9) && f.weekly[4] > rate + 1, "early: a big number next week doesn't move the weeks after", `${e.weekly[4]} ${f.weekly[4]} ${rate}`);
+  // a man no NFL team employs: a share of his rate in every week left, 0 next week once Sleeper's list is in and he isn't on it
+  const off3 = id => i => (i === id ? { ...names(i), nflTeam: '' } : names(i)), G = T(r3, { names: off3(wr) }), g0 = full.proj.players[wr], g1 = G.proj.players[wr], other = Object.keys(r3.players).find(i => i !== wr && r3.players[i].pos === 'WR');
+  ok(NO_TEAM > 0 && NO_TEAM < 0.6 && near(g1.avail, g0.avail * NO_TEAM, 1e-9) && [3, 4, 5].every(w => near(g1.weekly[w], g0.perGame * g0.avail * NO_TEAM, 1e-9)) && near(g1.ppg, g0.ppg * NO_TEAM, 1e-9) && G.proj.players[other].ros === full.proj.players[other].ros, 'no NFL team: his share of the old number, nobody else moves');
+  const cols = ['rec_yd'], lines3 = { season: r3.season, weeks: { 3: { cols, p: { [other]: [90] } } } }, H = T(r3, { names: off3(wr), news: { sleeper: lines3 } }).proj.players[wr];
+  ok(H.weekly[3] === 0 && near(H.weekly[4], g0.perGame * g0.avail * NO_TEAM, 1e-9), "not on Sleeper's list for the week: 0 there, and his share after it (not cut twice)");
+  ok(T(r3, { names: i => (i === wr ? null : names(i)) }).proj.players[wr].avail === g0.avail, "a man the names file doesn't know isn't taken for one without a team");
+  ok(projectedStrength(st, soon.proj) === null && projectedStrength(st, full.proj) !== null, 'early: the playoff odds stay as they are without projections');
+  ok(noteLines(dataStatus({ files: { ros: { ...r3, season: r3.season - 1 } }, proj: none.proj, state: { ...st, currentWeek: 1 }, clock: { live: true }, now: Date.parse('2026-09-13T17:00Z') }), ['ros']).join() === 'No projections for this season yet: they start the morning after Week 1 is over.', 'Week 1: says when they start');
+  ok(noteLines(dataStatus({ files: { ros: { ...r3, season: r3.season - 1 } }, proj: none.proj, state: st, clock: { live: true }, now: Date.parse('2026-09-24T17:00Z') }), ['ros']).join().includes('or in Week 4'), "Week 3 and still none: it doesn't promise a morning that has gone by");
 }
 
 // ---------- next week: Sleeper blend, matchup model, injury tags (Dec 19, 21) ----------
@@ -428,6 +579,21 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const six6 = { pass_yd: 0.04, pass_td: 6, pass_int: -4 }, q6 = buildProjections({ ros, settings: { ...settings, scoring: { ...PPR, pass_td: 6 } }, state, news: { week: wkb, sleeper } });
   ok(Math.abs(q6.players[qb].weekly[w0] - (pts(qb, { ...PPR, pass_td: 6 }) + 0.6 * (21 - pts(qb, six6)))) < 1e-9, '6-point passing TD leagues use the 6-point QB number, in its own scoring');
   ok(B.players[te].weekly[w0] < 1 && B.players[te].next === 'sleeper-out', 'Sleeper has him under a point: our 9 does not count');
+  { // (Fable's check 37) the limits themselves: which tags keep a man out, from how many points a passing touchdown our 6-point number counts, fumbles lost, and Sleeper's one point
+    const on = (sc, news) => buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news }).players, tag = (t, sl) => on(PPR, { depth: { inj: { [wr]: [t, '', ''] }, out: {} }, ...(sl && { sleeper: { season: ros.season, weeks: { [w0]: { cols: ['rec_yd'], p: { [wr]: [sl] } } } } }) })[wr];
+    for (const t of ['IR', 'PUP', 'NFI', 'Sus', 'Out', 'Doubtful']) ok(tag(t).weekly[w0] === 0 && tag(t).next === 'out', `${t}: 0 next week`); ok(tag('Questionable').weekly[w0] > 0, 'Questionable: not 0');
+    for (const t of ['IR', 'PUP', 'NFI', 'Sus']) ok(near(tag(t, 62).weekly[w0], 6.2, 1e-9), `${t}, and Sleeper has him for 6.2 next week: he is back`); ok(['Out', 'Doubtful'].every(t => tag(t, 62).weekly[w0] === 0), 'ruled out for the week: 0 whatever Sleeper has');
+    ok(tag('IR', 9).weekly[w0] === 0 && near(tag('IR', 11).weekly[w0], 1.1, 1e-9), 'on IR: back from one point up, not under it');
+    const at = y => buildProjections({ ros, settings: { ...settings, scoring: PPR }, state, news: { week: { ...wkb, p: { [wr]: [20] } }, sleeper: { season: ros.season, weeks: { [w0]: { cols: ['rec_yd'], p: { [wr]: [y] } } } } } }).players[wr], low = at(9), up = at(11);
+    ok(low.next === 'sleeper-out' && near(low.weekly[w0], 0.9, 1e-9) && up.next === 'blend' && near(up.weekly[w0], 1.1 + 0.3 * (20 - 1.1), 1e-9), 'our number counts once Sleeper has him at a point, not under it', JSON.stringify([low.next, low.weekly[w0], up.next, up.weekly[w0]]));
+    for (const [td, mine] of [[4, 18], [4.5, 18], [5, 21], [6, 21]]) { const sc = { ...PPR, pass_td: td }, x = on(sc, { week: wkb, sleeper })[qb].weekly[w0], same = mine === 21 ? six6 : PPR; ok(near(x, pts(qb, sc) + 0.6 * (mine - pts(qb, same)), 1e-9), `${td} points a passing touchdown: our ${mine === 21 ? '6' : '4'}-point number`, x); }
+    // a fumble lost: in the rest-of-season rate, in Sleeper's line for the week, and in the two scorings our own numbers are in
+    const fl = ros.stats.indexOf('fum_lost'), rf = { ...ros, players: { ...ros.players, [rb]: { ...ros.players[rb], pg: ros.players[rb].pg.map((v, i) => (i === fl ? 0.25 : v)) } } }, rate = f => buildProjections({ ros: rf, settings: { ...settings, scoring: { ...PPR, fum_lost: f } }, state }).players[rb].perGame;
+    ok(fl >= 0 && near(rate(-2), rate(0) - 0.5, 1e-9) && near(rate(-3), rate(0) - 0.75, 1e-9), 'fumbles lost come off his points a game, at the league\'s price', JSON.stringify([rate(0), rate(-2), rate(-3)]));
+    const fc = ['pass_yd', 'pass_td', 'rec_yd', 'fum_lost'], fp = { [wr]: [0, 0, 90, 0.5], [qb]: [250, 2, 0, 0.5] }, fw = sc => on(sc, { week: wkb, sleeper: { season: ros.season, weeks: { [w0]: { cols: fc, p: fp } } } });
+    ok(near(fw(PPR)[wr].weekly[w0], 8 + 0.3 * (20 - 8), 1e-9) && near(fw({ ...PPR, fum_lost: 0 })[wr].weekly[w0], 9 + 0.3 * (20 - 8), 1e-9), 'and off next week\'s, in the league\'s scoring and in the one our number is in');
+    ok(near(fw({ ...PPR, pass_td: 6 })[qb].weekly[w0], 21 + 0.6 * (21 - 21), 1e-9) && near(fw(PPR)[qb].weekly[w0], 17 + 0.6 * (18 - 17), 1e-9), 'a quarterback\'s too, in both scorings', JSON.stringify([fw({ ...PPR, pass_td: 6 })[qb].weekly[w0], fw(PPR)[qb].weekly[w0]]));
+  }
   // (Dec 22) the learned mix: proj.json "m" = points to add to Sleeper's number (tests/site/check_models.mjs holds it to Proj on the Stats page)
   const mixed = { ...wkb, m: { [wr]: -1.4, [qb]: 2, [te]: 3 }, mix: { form: 'test' } }, X = (sc, wk2 = mixed) => buildProjections({ ros, settings: { ...settings, scoring: sc }, state, news: { week: wk2, sleeper } }).players;
   const M1 = X(settings.scoring), M2 = X({ ...settings.scoring, rec_fd: 1 }), M6 = X({ ...PPR, pass_td: 6 }), qk = Math.max(0.8, Math.min(1.6, pts(qb, six6) / pts(qb, PPR)));

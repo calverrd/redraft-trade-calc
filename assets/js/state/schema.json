@@ -752,7 +752,7 @@
     "keeperHistory": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Optional (Keepers tab). For rostered players in the latest completed draft: round, price, times kept (0-2, from that draft and the one before) and whether he was dropped and picked up again after it (a reset). A rostered player with no entry was not drafted (a waiver pickup).",
+      "description": "Optional (Keepers tab). For players in the latest completed draft: round, price, times kept (0-2, from that draft and the one before) and whether he was dropped after it (a reset: picked up again since, or on nobody's roster now). A player with no entry was not drafted (a waiver pickup).",
       "required": [
         "draftSeason",
         "players"
@@ -764,6 +764,14 @@
             "null"
           ],
           "minimum": 2000
+        },
+        "before": {
+          "type": "boolean",
+          "description": "False when the season before that draft couldn't be read, so a player kept two years running counts as kept once."
+        },
+        "moves": {
+          "type": "boolean",
+          "description": "Sleeper only: false when some weeks' pickups couldn't be read, so a drop may be missing."
         },
         "players": {
           "type": "object",

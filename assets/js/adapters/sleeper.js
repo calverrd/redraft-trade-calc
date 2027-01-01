@@ -2,7 +2,7 @@
 // Field meanings below are from Sleeper's API docs (docs.sleeper.com) unless a comment says otherwise.
 
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
-import { playoffRounds } from '../engines/vorp.js?v=fb6f62d6';
+import { playoffRounds } from '../engines/vorp.js?v=ceb150ad';
 
 const API = 'https://api.sleeper.app/v1';
 
@@ -302,27 +302,29 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
 }
 
 /**
- * Keeper history for the Keepers tab (ported from the old keeper page's baseClock inputs): for each rostered player
- * in the latest completed draft, his round, price, times kept (1 if kept in that draft, 2 if kept in the one before
+ * Keeper history for the Keepers tab (ported from the old keeper page's baseClock inputs): for each player
+ * in the latest completed draft (one nobody has now counts as dropped), his round, price, times kept (1 if kept in that draft, 2 if kept in the one before
  * too) and whether he was dropped and picked up again after it (a waiver / free-agent add after the draft resets his
  * cost; a later trade keeps the reset). Drafts: this league's, then up to two earlier seasons through
- * previous_league_id. Any request that fails just leaves that part out.
+ * previous_league_id. Any request that fails leaves that part out and says so: draftSeason null = no draft's prices, before false = that draft had keepers
+ * and the one before it isn't here (unreadable, or on another site: who was kept twice?), moves false = some weeks' pickups couldn't.
  */
 export async function sleeperKeeperHistory({ league, draft, picks, fetchJson, rostered, currentWeek }) {
   const drafts = [{ league, draft, picks }];
-  let prevId = league.previous_league_id;
+  let prevId = league.previous_league_id, moves = true;
   for (let i = 0; i < 2 && prevId && prevId !== '0'; i++) {
     try {
       const l = await fetchJson(`/league/${prevId}`);
-      if (!l || !l.draft_id) break;
-      const [d, p] = await Promise.all([fetchJson(`/draft/${l.draft_id}`), fetchJson(`/draft/${l.draft_id}/picks`).catch(() => [])]);
+      if (!l) throw new Error('no such league');
+      if (!l.draft_id) break;
+      const [d, p] = await Promise.all([fetchJson(`/draft/${l.draft_id}`), fetchJson(`/draft/${l.draft_id}/picks`)]);
       drafts.push({ league: l, draft: d, picks: p || [] });
       prevId = l.previous_league_id;
     } catch { break; }
   }
   const done = drafts.filter(x => x.draft && x.draft.status === 'complete');
   const d0 = done[0], d1 = done[1];
-  if (!d0) return { draftSeason: null, players: {} };
+  if (!d0?.picks?.length) return { draftSeason: null, players: {}, before: false, moves };
   const byPid = list => new Map((list || []).filter(p => p.player_id).map(p => [String(p.player_id), p]));
   const m0 = byPid(d0.picks), m1 = byPid(d1?.picks);
   // resets: waiver / free-agent adds after the latest completed draft, from that draft's own league (after the league
@@ -332,20 +334,21 @@ export async function sleeperKeeperHistory({ league, draft, picks, fetchJson, ro
     const start = num(d0.draft.start_time) || num(d0.draft.last_picked) || 0;
     const same = d0.league.league_id === league.league_id;
     const weeks = same ? Math.min(18, Math.max(1, currentWeek || 1)) : 18;
-    const tx = await Promise.all(Array.from({ length: weeks }, (_, i) => fetchJson(`/league/${d0.league.league_id}/transactions/${i + 1}`).catch(() => [])));
+    const tx = await Promise.all(Array.from({ length: weeks }, (_, i) => fetchJson(`/league/${d0.league.league_id}/transactions/${i + 1}`).catch(() => { moves = false; return []; })));
     for (const list of tx) for (const t of list || []) {
       if (t.status !== 'complete' || !t.adds) continue;
       if ((t.status_updated || t.created || 0) <= start) continue;
       if (t.type === 'waiver' || t.type === 'free_agent') for (const pid of Object.keys(t.adds)) reset.add(String(pid));
     }
   }
-  const players = {};
-  for (const pid of rostered) {
-    const p0 = m0.get(pid); if (!p0 || !(num(p0.round) >= 1)) continue;
+  const players = {}; let asked = false;
+  for (const [pid, p0] of m0) {
+    if (!(num(p0.round) >= 1)) continue;
+    if (p0.is_keeper) asked = true;
     const kept = p0.is_keeper ? (m1.get(pid)?.is_keeper ? 2 : 1) : 0;
-    players[pid] = { round: num(p0.round), amount: Math.max(0, num(p0.metadata?.amount)), kept, reset: reset.has(pid) };
+    players[pid] = { round: num(p0.round), amount: Math.max(0, num(p0.metadata?.amount)), kept, reset: reset.has(pid) || !rostered.has(pid) };
   }
-  return { draftSeason: parseInt(d0.league.season, 10) || null, players };
+  return { draftSeason: parseInt(d0.league.season, 10) || null, players, before: !asked || !!d1, moves };
 }
 
 /** Live-draft polling: every pick whose number isn't on the board yet is added, and a number that now has another player is corrected (CLAUDE.md schema

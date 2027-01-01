@@ -315,7 +315,7 @@ for (const width of [1280, 390]) {
   ok(listed.length > 10 && listed.every(n => !takenNames.has(n)), `${width}: Waivers lists only free agents (none rostered or on IR)`, listed.filter(n => takenNames.has(n)).slice(0, 3).join());
   const teamSel = page.locator('#view select[aria-label="Your team"]');
   await teamSel.selectOption(await teamSel.locator('option').last().getAttribute('value'));   // the weakest made-up roster
-  ok((await page.textContent('#view')).includes('Bids for your team') && /\d+% · \$\d+/.test(await page.textContent('#view')), `${width}: FAAB league shows bids as % and $`);
+  { const v = await page.textContent('#view'), cells = await page.locator('[data-paid] tbody td').allTextContents(); ok(v.includes('Who to bid on') && /You have \$\d+ of \$\d+ left/.test(v) && cells.length === 16 && cells.every((c, i) => (i % 4 ? /^\$\d+$/.test(c) : /^(QB|RB|WR|TE)$/.test(c))) && !/NaN|undefined|—/.test(cells.join()), `${width}: FAAB league: who to bid on, the money left, and what it took in other leagues`, cells.join()); }
   // (Dec 23) a full roster: every bid names somebody on that team to drop; the engine's own numbers are in check_moments_engine.mjs
   const lastTeam = st.teams.find(t => t.teamId === String(st.teams.length)) || st.teams.at(-1), spotsOf = st.settings.starterSlots.reduce((a, x) => a + x.count, 0) + st.settings.benchSlots, fullUp = lastTeam.roster.length >= spotsOf;
   const dropped = await page.locator('[data-drop]').evaluateAll(l => l.map(x => x.dataset.drop)), nBids = await page.locator('#view table').first().locator('tbody tr').count();

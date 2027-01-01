@@ -95,7 +95,7 @@ function report(label, state, warnings, leftOutRaw = []) {
         && ms.buy.every((x, i) => i === 0 || ms.buy[i - 1].valueGap >= x.valueGap) && ms.sell.every((x, i) => i === 0 || ms.sell[i - 1].valueGap <= x.valueGap), USAGE ? '' : 'no usage.json'],
       ['phase 3: K / DST streamers are listed in a league that starts them (Schedule Edge projections)', !t.proj.kdst || !t.proj.nextWeek || !state.settings.starterSlots.some(x => x.count > 0 && (x.eligible.includes('K') || x.eligible.includes('DST')))
         || wb.some(b => b.streamers.K.length + b.streamers.DST.length > 0), t.proj.kdst ? '' : 'no kdst.json for this season'],
-      ['phase 3: FAAB bids within 0-100% of the remaining budget', wb.every(b => b.bids.every(x => b.faab ? x.pct >= 0 && x.pct <= 100 && x.dollars <= b.remaining : x.pct === null)), '']);
+      ['phase 3: what other leagues paid only beside a FAAB league, money left never under 0', wb.every(b => b.remaining >= 0 && (b.faab ? !b.paid || b.paid.rows.length > 0 : b.paid === null)), '']);
     // Keepers tab on a keeper league
     if (state.mode === 'keeper') {
       const kc = buildKeeperCtx({ state, values: VALUES, format: marketFormat(state.settings), names: id => index.player(id) });

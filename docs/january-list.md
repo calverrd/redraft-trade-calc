@@ -12,8 +12,8 @@ Gemini's pass, and nothing goes up until the owner types "push".
 
 | # | What | On Dec 24 | Needed |
 | --- | --- | --- | --- |
-| 1 | The Trade Calc between a renewal and the draft | Open | Before the keeper league is renewed for 2027 |
-| 2 | Next season's values | Tested, passed. Not built | Right after Week 18: the experts' new draft list has come between Jan 10 and 27 |
+| 1 | The Trade Calc between a renewal and the draft | Built Dec 31, held (`docs/reports/keeper-calc.md`) | Before the keeper league is renewed for 2027 |
+| 2 | Next season's values | Built Dec 31 for one-QB leagues, held (`docs/reports/keeper-calc.md`, point 10; checked again as J121). Superflex: open | Right after Week 18: the experts' new draft list has come between Jan 10 and 27 |
 | 3 | Auction prices | One-QB: live. Superflex and keeper auctions: tested, passed, not built | Before August 2027 |
 | 4 | Projections for Weeks 1 to 3 | Tested, passed. Held for the summer | Before September 2027 |
 | 5 | First downs at the real rate | Live here, not on the dynasty site | |
@@ -41,7 +41,7 @@ can't be kept, so he'd be worth nothing to anybody then, and he'd show 10,374. N
 finding; Gemini agrees that it can wait.)
 
 **2. Next season's values.** Next year = 0.6 x redraft + 0.4 x dynasty value (`keeper.js` `VALUE_BLEND`), set by judgement. In the owner's one-QB league it puts quarterbacks 11 places too high on average (Brock Purdy
-39th, not 107th). Tested, passed in two steps: now, 0.2 / 0.8 for the order and the usual August places for the price; from late January, the experts' new draft list. Early each January the feed shows last season's list
+by far the most). Tested, passed in two steps: now, 0.2 / 0.8 for the order and the usual August places for the price; from late January, the experts' new draft list. Early each January the feed shows last season's list
 again, so the switch needs a guard. Superflex is a judgement call. The weekly copies of FantasyCalc's values (`scripts/snapshot_values.py`) are for checking this too.
 
 **3. Auction prices from real auctions** (F-A1, F-U9). The formula spreads the money by value over replacement to the power 1.2 (`auction.js` `ALPHA`), a hand-set number. Tested on 2026's real Sleeper auctions, with
@@ -57,14 +57,14 @@ prices that only knew 2022-2025:
 In keeper auctions the curve misses by $3.41, the formula by $6.58, and Flat should be the default there, not Top-Heavy. One-QB missed one part of its own rule: the top 12 went for $3.40 more each than the curve says,
 and the limit was $3. The night work has its own curve for one-QB leagues (`marketDollars`). Keep one version. The audits' smaller test (17 and 89 auctions) pointed the same way.
 
-**4. Projections for Weeks 1 to 3** (F-B4, F-B8, F-S3). The rest-of-season model starts in Week 4 (`build_ros.py` `MIN_WEEK`), so until then Cheat Sheet, Waivers and lineups have no numbers. Tested, passed: this week's
-number on the Stats page already works in those weeks, and for the rest of the season the experts' ranks alone miss by 3.35, his average so far by 4.06, his draft price by 3.65. To carry into the build:
+**4. Projections for Weeks 1 to 3** (F-B4, F-B8, F-S3). **Tested and built Dec 31, 2026 (J124); held, live by September 2027.** The site's own model trained on those weeks, with his August draft place (and the experts' place once
+the week's list is out), misses by 3.26 points a game against 3.50 for the draft place, better in nine of nine seasons (4.06 for points so far, a weak rival: see the plan); on a Tuesday, before the injury report, 3.30. Plan, result and what the pages do:
+`scripts/backtests/early_weeks/PLAN.md`. Left over:
 
-- A fallback when Sleeper's line for the week is 0. A player on a bye or out can't be scaled up from 0.
-- Trade values stay on the market alone until Week 4.
-- `build_sleeper_week.py` goes on asking Sleeper for last season's Week 18 until the first Week 4 build, because it takes season and week from the old rest-of-season file.
-- The night work had a version too (`early_ros.py`), taken out for the summer. It found nothing gained on season averages after Weeks 1 to 3 of 2026; "Upgrade tests" found a gain that season (3.25 against 3.72). Find
-  out why before either goes in.
+- Trade values, the trade finder, the calc's record and the playoff odds don't use these numbers before Week 4: none of them was tested that early.
+- The weights are fit through Week 15 of 2026; `weights.py` is run again in the spring refit.
+- `build_sleeper_week.py` goes on asking Sleeper for last season's Week 18 until the first build of a season (now the morning after Week 1), because it takes season and week from the old rest-of-season file.
+- A player with no game yet still has no rest-of-season number, as later in the season: 2 to 7 of the first ten rounds' 120 picks a year.
 
 **5. First downs at the real rate. Both sites.** Sleeper sends a tenth of the projected yards for every player, every season since 2018; really it's about half that (a back's rushes 2.6 a game against 5.0). In the owner's
 redraft league, a point a first down, best lineups read 221 points in Week 16 where real rates say 193. The night work replaces them, long plays and yardage bonuses too (`engines/extras.js`), and takes out the sentence
@@ -84,7 +84,7 @@ than 0.05, by 0.34 at most. One build for both, or a daily check that they match
 
 **10. Expert ranks in the weekly number. Both sites** (F-U3). Doubles that model's gain over Sleeper (squared error -0.276 against -0.136). Off on the owner's choice, and it needs FantasyPros' permission first.
 
-**11. Untested ideas.** Sleeper's own projection for two weeks out (gradable from the weekly copies in 2027); waiver bids from real bids (`scripts/backtests/faab_bids`). Playoff odds from rosters instead of points
+**11. Untested ideas.** Sleeper's own projection for two weeks out (gradable from the weekly copies in 2027); waiver bids from real bids: done Dec 31, 2026 (J126, `scripts/backtests/faab_bids`: a price from what a man adds does no better than a plain table of what leagues paid, so the table is on the page and the 4% is gone; J128, `scripts/backtests/crowd`: how many leagues pick a man up says too little beyond our own number, so nothing was added). Playoff odds from rosters instead of points
 scored are live, from the night work.
 
 **12. The weather shares. Both sites.** In January the dynasty site refits them and looks at heat by itself (its J45). Copy `wx.py` and `weather-effect.json` here then (`docs/reports/weather.md`).
@@ -97,10 +97,12 @@ skipped Fable's read of it; five checks to do before building are near its end. 
 
 ## Bugs that are left, and why
 
+- **Players without an NFL team still got projected points** (found and mended Dec 31, held; J125, `scripts/backtests/no_team/`). The rest-of-season file keeps the last team a man played for, so one who has been cut was projected at his old
+  chance of playing (14 of them on Dec 31), and Waivers could name one ("QB · FA"). Now he gets 31% of it. The dynasty site's Cheat Sheet has them at 0 already.
 - **Dark mode never turns on.** The styles are there, nothing sets the class. Follow the phone, or a switch? The owner's pick, and every tab needs a look first.
 - **ESPN:** a pick traded there shows its old owner until it's made. ESPN couldn't be reached to see what it sends. (The trade deadline is read since the night work.)
 - **Kickers** (Dec 24, tab audit): the league pages take a team's kicker from its last game, Stats takes the one Sleeper projects. On Dec 24 they differed for two teams.
-- **Minimum bids** (Dec 24, tab audit): Waivers can say "$0" in a league whose lowest bid is $1; `waiver_bid_min` isn't read.
+- **Minimum bids** (Dec 24, tab audit): Waivers can say "$0" in a league whose lowest bid is $1; `waiver_bid_min` isn't read. (Dec 31: the page names no bid any more, but the table of other leagues' prices can still say $0.)
 
 ## Never seen live yet
 

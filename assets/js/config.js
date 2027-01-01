@@ -5,6 +5,7 @@ export const ESPN_WORKER_URL = '';
 export const PLAYERS_URL = './data/players.json';
 export const ROS_URL = './data/projections_ros.json';
 export const VALUES_URL = './data/values_redraft.json';
+export const NEXT_URL = './data/preseason/next_season.json';   // where each position usually goes in August, and from February our own order of the coming drafts (scripts/preseason/next_season.py)
 export const USAGE_URL = './data/usage.json';
 export const KDST_URL = './data/kdst.json';
 export const WEEK_PROJ_URL = './data/proj.json';      // next week's matchup projections (scripts/proj/build_proj.py)

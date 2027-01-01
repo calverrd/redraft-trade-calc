@@ -1,0 +1,8 @@
+each winter's draft lists against our own order of that winter (rank correlation, the list's top 100)
+   2021  last summer's 0.74 0.70 0.73 0.71 0.75 | new 0.93 0.91 0.91 0.92 0.93
+   2022  last summer's 0.68 0.69 | new 0.89 0.88 0.88 0.88 0.88 0.88 0.87 0.87
+   2023  last summer's 0.66 0.66 0.66 0.66 | new 0.86 0.86 0.87 0.90 0.91
+   2024  last summer's 0.59 0.59 | new 0.80 0.83 0.83 0.82 0.82 0.83 0.82
+   2025  last summer's 0.60 0.60 | new 0.88 0.88 0.87 0.88 0.88 0.88 0.88 0.88
+   2026  last summer's 0.71 0.71 0.71 | new 0.88 0.88 0.88 0.88 0.88 0.88 0.88
+   last summer's: 0.592 to 0.754 (18); new: 0.798 to 0.930 (40)

@@ -2,18 +2,16 @@
 // toggle. Weekly = the best lineup for next week (start / sit). ROS = power rankings from each roster's projected
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=1294c4b3';
-import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds } from '../engines/leagueMath.js?v=24a9a919';
+import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=aacbb8dc';
+import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds, pctTxt } from '../engines/leagueMath.js?v=0788ef03';
 import { teamWeek, lineupMoves, lateFlex, MOVE_MIN } from '../engines/lineup.js?v=2f55d2d9';
-import { timeText } from '../engines/freshness.js?v=3667a64f';
+import { timeText } from '../engines/freshness.js?v=bf483296';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';
-import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=fb6f62d6';
-import { notes } from './chart.js?v=f1a301f9';
+import { fantasyWeeks, weekSource, weatherText } from '../engines/vorp.js?v=ceb150ad';
+import { notes } from './chart.js?v=50af3883';
 
 const VIEW = 'rtc_league_view';
 const WEEK_FILES = ['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock'];   // what this week's points come from (model.js notes); both views have them
-// 100% and 0% only once nothing left can change it (settled: 'in' / 'out'); every simulated season agreeing isn't enough
-const pctTxt = (x, settled) => (x == null ? '—' : settled === 'in' ? '100%' : settled === 'out' ? '0%' : x >= 0.995 ? '>99%' : x < 0.005 ? '<1%' : `${Math.round(x * 100)}%`);
 const cell = (t, c = '') => h('td', { class: `py-1 pr-2 ${c}` }, t);
 const head = (t, c = '', title) => h('th', { class: `py-1 pr-2 font-semibold ${c}`, title }, t);
 const tableBox = (headRow, rows) => h('div', { class: 'overflow-x-auto', style: 'overflow-x:auto;max-width:100%' }, h('table', { class: 'w-full text-sm' },
@@ -108,7 +106,7 @@ export async function renderDash(el) {
     const t = state.teams.find(x => x.teamId === team);
     if (over || (proj.inSeason && (!w || w > fw.end))) return plain(state.currentWeek > 18 ? 'The season is over. No fantasy weeks left.' : 'No fantasy weeks left this season.');
     if (state.currentWeek < 1) return plain("The season hasn't started, so there are no lineups yet.");
-    if (!proj.inSeason) return h('div', {}, warnings(m.notes(['ros', 'league'])), plain('No lineups until there are projections.'));   // Weeks 1-3, or the file didn't load
+    if (!proj.inSeason) return h('div', {}, warnings(m.notes(['ros', 'league'])), plain('No lineups until there are projections.'));   // Week 1, or the file didn't load
     // once a game has kicked off: starters who've started keep their spot and real points, nobody else who has can go in (engines/lineup.js)
     const live = m.progress(w), pts = id => { const p = proj.players[id]; return p ? { pos: p.pos, value: p.weekly[w] || 0 } : null; };
     const mine = live?.of(team), blind = !!live && !mine.spots;   // blind: games are on, and this team's lineup hasn't been read
@@ -155,13 +153,13 @@ export async function renderDash(el) {
     return h('div', {},
       warnings([...m.notes(over || state.currentWeek < 1 ? ['league'] : WEEK_FILES), ...(pr.unread ? [`Week ${pr.unread} isn't counted here: ${m.progress(pr.unread).known ? "some starters' points" : 'its lineups'} haven't been read.`] : [])]),
       h('h3', { class: 'font-semibold' }, 'Power rankings'),
-      h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Each roster's best lineup, projected for every remaining fantasy week (${pr.weeks.join(', ') || 'none'}). Playoff weeks show actual points once played.${on.length ? ` Week ${on.join(' and ')} isn't over: points so far, plus the best lineup from players still to play.` : ''}`),
-      tableBox([head('#', 'text-right'), head('Team'), head('W-L', 'text-right hidden sm:table-cell'), head('Proj / wk', 'text-right'),
+      h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${pr.ranked ? `Ranked by what each team should score a week the rest of the way: about half its points so far, half the best lineup it can field now.${pr.playoffWeeks.length ? ' The playoff weeks are that lineup, projected.' : ''}` : `Each roster's best lineup, projected for every remaining fantasy week (${pr.weeks.join(', ') || 'none'}). Playoff weeks show actual points once played.`}${on.length ? ` Week ${on.join(' and ')} isn't over: points so far, plus the best lineup from players still to play.` : ''}`),
+      tableBox([head('#', 'text-right'), head('Team'), head('W-L', 'text-right hidden sm:table-cell'), ...(pr.ranked ? [head('Exp / wk', 'text-right')] : []), head('Proj / wk', `text-right ${pr.ranked ? 'hidden sm:table-cell' : ''}`),
         ...pr.playoffWeeks.map(w => head(`Wk ${w}`, 'text-right'))],
       pr.rows.map(r => h('tr', { class: `border-t border-slate-100 dark:border-slate-800 ${r.team.teamId === team ? 'bg-sky-50 dark:bg-sky-950' : ''}` },
         cell(r.rank, 'text-right tabular-nums text-slate-500'), cell(r.team.name, 'font-medium'),
         cell(`${r.team.record.wins}-${r.team.record.losses}`, 'text-right tabular-nums hidden sm:table-cell'),
-        cell(pr.weeks.length ? fmt(r.perWeek, 1) : '—', 'text-right tabular-nums font-semibold'),
+        ...(pr.ranked ? [cell(fmt(r.expected, 1), 'text-right tabular-nums font-semibold')] : []), cell(pr.weeks.length ? fmt(r.perWeek, 1) : '—', `text-right tabular-nums ${pr.ranked ? 'hidden sm:table-cell' : 'font-semibold'}`),
         ...r.matrix.map(c => cell(c.pts == null ? '—' : fmt(c.pts, 1), `text-right tabular-nums ${c.actual ? '' : 'text-slate-500'}`))))));
   }
 

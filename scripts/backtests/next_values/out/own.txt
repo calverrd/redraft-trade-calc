@@ -1,0 +1,22 @@
+J156: 7 winters (2019 to 2025), the August after each; top 120 by any of the three, rookies left out; 12 teams, one QB, PPR, $200; miss in dollars a player
+
+our own order of late January -> averaged with the experts' new list
+   2020  players 134  $5.26 -> $4.40
+   2021  players 132  $5.37 -> $4.78
+   2022  players 131  $5.92 -> $4.87
+   2023  players 128  $6.47 -> $5.46
+   2024  players 130  $5.61 -> $4.35
+   2025  players 127  $4.58 -> $3.41
+   2026  players 132  $4.90 -> $4.65
+   mean $5.45 -> $4.56: -0.88 [95% -1.10, -0.62], lower in 7 of 7
+   PASS (needs the range below 0 and 6 of 7)
+
+a reading, decides nothing: the experts' list alone -> the average
+   2020  players 131  $4.14 -> $4.47
+   2021  players 133  $4.39 -> $4.75
+   2022  players 133  $4.71 -> $4.80
+   2023  players 128  $5.57 -> $5.45
+   2024  players 128  $4.21 -> $4.41
+   2025  players 126  $3.76 -> $3.44
+   2026  players 135  $4.99 -> $4.56
+   mean $4.54 -> $4.56: 0.02 [95% -0.20, 0.22], lower in 3 of 7

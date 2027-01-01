@@ -1,9 +1,9 @@
 // Trade Chart: every player's blended redraft value for the synced league (or default 12-team PPR settings), tiered,
 // with overall and position rank, 30-day market trend and rest-of-season points per game.
 import { h, ACC, warnings, searchKey, nearestName } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=1294c4b3';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=aacbb8dc';
 import { kdstScoringText, kdstStarted } from '../engines/kdst.js?v=8740fb5e';
-import { tiers } from '../engines/trade.js?v=745e9356';
+import { tiers } from '../engines/trade.js?v=87eb766b';
 import { scoringName } from '../engines/extras.js?v=4c0430c8';
 
 const POS = ['All', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
@@ -93,7 +93,8 @@ export function notes({ table, ros, values, state }) {
   const lines = [];
   if (ros && table.proj.inSeason) lines.push(`Projections through ${table.proj.overWeek ? `week ${table.proj.overWeek}'s finished games` : `week ${ros.asofWeek}`} (${new Date(ros.updated).toLocaleDateString()}); the fantasy season's remaining weeks: ${table.proj.weeks.join(', ') || 'none'}.`);
   else lines.push(`No rest-of-season projections ${ros ? 'for this season yet' : 'here'}: values are the market alone.`);
-  if (ros?.consensus?.used && table.proj.inSeason) lines.push(`Rest-of-season projections: our model blended with FantasyPros' expert consensus rank (${ros.consensus.date}, via DynastyProcess) and injury status.`);
+  if (table.proj.early) lines.push(`Weeks 1 to 3: our model with each player's August draft position${ros.consensus?.used ? `, or FantasyPros' expert consensus rank (${ros.consensus.date}, via DynastyProcess) once this week's is out,` : ''} and injury status. Values are the market alone until Week 4 begins.`);
+  else if (ros?.consensus?.used && table.proj.inSeason) lines.push(`Rest-of-season projections: our model blended with FantasyPros' expert consensus rank (${ros.consensus.date}, via DynastyProcess) and injury status.`);
   if (ros?.provisional?.length) lines.push(`${ros.provisional.join(', ')} projections are provisional (they missed the holdout test on points).`);
   if (table.proj.extras.length) lines.push(`Points for ${table.proj.extras.map(scoringName).join(', ')}: worked out from each player's projected yards, catches, carries and touchdowns, by what players at his position got from them in 2021-2025.`);
   if (table.proj.unprojected.length) lines.push(`Not in the projections: your scoring's points for ${table.proj.unprojected.map(scoringName).join(', ')}.`);

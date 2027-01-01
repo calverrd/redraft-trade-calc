@@ -29,7 +29,7 @@ PROJ_URL = ("https://api.sleeper.com/projections/nfl/{s}/{w}?season_type=regular
 POS = {"QB", "RB", "WR", "TE", "K", "DEF"}
 STAT_KEYS = ["pass_att", "pass_cmp", "pass_yd", "pass_td", "pass_int", "pass_2pt", "rush_att", "rush_yd", "rush_td",
              "rush_2pt", "rec_tgt", "rec", "rec_yd", "rec_td", "rec_2pt", "fum_lost", "pts_ppr", "pts_half_ppr"]
-LAST_WEEK = 18
+LAST_WEEK = 18   # the regular season's last week, since 2021
 UA = {"User-Agent": "redraft-trade-calc snapshot (github.com/calverrd/redraft-trade-calc)"}
 
 

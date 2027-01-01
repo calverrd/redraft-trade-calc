@@ -272,14 +272,14 @@ export function buildSeason(ROOT, FIX, M) {
   const daily = t => cronTimes(cronLines(ROOT, 'build-data.yml')[0], t - 3 * DAY, t).filter(x => x + DAILY_LATE <= t).at(-1) + DAILY_LATE;
   const refreshes = (from, t) => cronLines(ROOT, 'week-refresh.yml').flatMap(c => cronTimes(c, from, t)).filter(x => x + REFRESH_LATE <= t).sort((a, b) => a - b).at(-1);
   const clock = B => { let k = 0, asof = 0; for (let w = 1; w <= 18; w++) { if (games(w).some(g => done(g, B))) k = w; if (weekDone(w, B) && asof === w - 1) asof = w; } return { k, asof }; };
-  // build_ros.py writes from Week 4 (three weeks finished and a game of the fourth) until Week 18's first final; after that the last file stays
-  const rosBuild = B => { for (let x = B, i = 0; i < 400 && x > KO[0].ko - DAY; i++, x -= DAY) { const c = clock(x); if (c.k >= 4 && c.k < 18) return x; if (c.k < 4) return null; } return null; };
+  // build_ros.py writes from the morning after Week 1 is over (marked early until a game of the fourth) until Week 18's first final; after that the last file stays
+  const rosBuild = B => { for (let x = B, i = 0; i < 400 && x > KO[0].ko - DAY; i++, x -= DAY) { const c = clock(x); if (c.k < 18) return c.k >= 4 || c.asof >= 1 ? x : null; } return null; };
   const nf = t => NFLV[t] || t;
   function rosAt(B) {
     const x = rosBuild(B); if (!x) return { ...ros0, season: season - 1, asofWeek: 17, statsThroughWeek: 17, updated: iso(Date.UTC(season, 0, 8, 9, 50)), byes: Object.fromEntries(TEAMS.map(t => [nf(t), []])), players: Object.fromEntries(Object.entries(ros0.players).map(([i, p]) => [i, { ...p, games: [18] }])) };
     const { k, asof } = clock(x), left = {}, byes = {}, last = {};
     TEAMS.forEach(t => { left[nf(t)] = []; byes[nf(t)] = []; for (let w = asof + 1; w <= 18; w++) { const g = gameOf(w, t); if (!g) byes[nf(t)].push(w); else if (!done(g, x)) left[nf(t)].push(w); } for (let w = 1; w <= 18; w++) { const g = gameOf(w, t); if (g && done(g, x)) last[nf(t)] = g.date; } });
-    return { ...ros0, season, updated: iso(x), asofWeek: asof, statsThroughWeek: k, byes, lastGame: last, consensus: { ...ros0.consensus, date: iso(x - 3 * DAY).slice(0, 10) }, players: Object.fromEntries(Object.entries(ros0.players).map(([i, p]) => [i, { ...p, games: left[p.team] || [] }])) };
+    return { ...ros0, ...(k < 4 ? { early: true } : {}), season, updated: iso(x), asofWeek: asof, statsThroughWeek: k, byes, lastGame: last, consensus: { ...ros0.consensus, date: iso(x - 3 * DAY).slice(0, 10) }, players: Object.fromEntries(Object.entries(ros0.players).map(([i, p]) => [i, { ...p, games: left[p.team] || [] }])) };
   }
   const swWeeks = Object.keys(sw0.weeks).sort((a, b) => a - b);
   function lineTable(w, i, t) { const b = sw0.weeks[swWeeks[Math.min(i, swWeeks.length - 1)]]; return { cols: b.cols, p: Object.fromEntries(Object.entries(b.p).filter(([id]) => gameOf(w, tmOf(id)) && !(w === W && t >= outFrom(id)))) }; }

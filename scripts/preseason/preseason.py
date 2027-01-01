@@ -46,6 +46,11 @@ norm = lambda n: re.sub(r'[^a-z]', '', re.sub(r'\b(jr|sr|ii|iii|iv|v)\b\.?', '',
 
 # one code per franchise: Sleeper's LAR, older spellings and moved teams -> the stats files' current codes
 TEAM = {'LAR': 'LA', 'JAC': 'JAX', 'ARZ': 'ARI', 'BLT': 'BAL', 'CLV': 'CLE', 'HST': 'HOU', 'SL': 'LA', 'STL': 'LA', 'SD': 'LAC', 'OAK': 'LV'}
+def position_of(p):
+    """A Sleeper player's position in a fantasy draft. Sleeper lists a two-way man by his defensive spot (Travis Hunter: DB, and DB or WR for fantasy), so the board and the fit had dropped him.
+    Fullbacks stay out, as before: Sleeper counts 107 of them as running backs for fantasy, and the ones with a price go after pick 240 (Fable, Dec 31)."""
+    return p.get('position') if p.get('position') in (*POS, 'FB') else next((x for x in p.get('fantasy_positions') or [] if x in POS), p.get('position'))
+
 team_code = lambda t: TEAM.get(t, t) if t else t
 
 def ppr(r, c, rec=1.0):

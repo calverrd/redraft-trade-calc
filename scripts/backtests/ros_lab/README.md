@@ -100,10 +100,10 @@ baseline; nothing goes on the site from this run.
 
 - **Stat-level model** (each stat per game: pass att / yd / TD / INT, carries, rush yd / TD, targets, receptions, rec
   yd / TD, fumbles lost, 2-pt), by position, from season-to-date, last-4 and prior-season rates, expected stats
-  (ffopportunity), team volume, target / carry / pass shares, and first downs per game (Heath's 1D idea, in place of
+  (ffopportunity), team volume, target / carry / pass shares, and first downs per game (an analyst's idea, in place of
   per-route data). Availability from a separate model. Scored per format. Ridge, boosting, and their 50/50 average.
 - **Strength of schedule** at 0, half and full strength: almost no effect (small gains at WR and RB on ranking, small
-  losses at QB and TE). That matches Subvertadown's finding that schedule strength is a tiebreaker at best. Not used.
+  losses at QB and TE). That matches the streaming site's finding that schedule strength is a tiebreaker at best. Not used.
 - **Ridge + boosting average** beat either alone on error at every position (the weekly model uses the same 50/50 mix).
 
 ## The Sleeper comparison is not valid (yet)

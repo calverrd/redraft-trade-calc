@@ -1,0 +1,183 @@
+// The draft guide, on the Pre-Season tab beside the full board: targets, avoids, late-round names, each position by itself, who should be
+// there at each of your picks, what changed since the last weekly edition, and one page to print. (owner, Dec 30 2026: "i want targets,
+// busts, and late round dart throws"; "an evolving draft guide over the summer")
+// Nothing is worked out here. Calls, odds and lists: engines/preseason.js and editions.js. My picks and the sheet: engines/plan.js. How the calls
+// have done: data/preseason_model.json. What each part of the draft has bought: data/preseason/positions.json, copied out of two filed lab runs.
+import { h } from './dom.js?v=f1d33c6b';
+import { tiers, QB_TE, TARGET_ROUNDS, fitFor } from '../engines/preseason.js?v=bdb68c3c';
+import { myPicks, sheet, SHEET } from '../engines/plan.js?v=5836c682';
+import { boardGrid } from '../engines/draft.js?v=18598c66';
+import { editionFor, editionLog, closeCalls, words, nextDay } from '../engines/editions.js?v=aef78a42';
+
+const TABS = [['target', 'Targets'], ['avoid', 'Avoids'], ['dart', 'Late round'], ['pos', 'Positions'], ['picks', 'My picks'], ['news', 'What changed'], ['sheet', 'Print']];
+const NAME = { QB: ['Quarterbacks', 'quarterback'], RB: ['Running backs', 'running back'], WR: ['Receivers', 'receiver'], TE: ['Tight ends', 'tight end'] };
+const ON = { target: ['● ', 'Target', 'up'], avoid: ['▼ ', 'Avoid', 'dn'], dart: ['', 'Late round', ''] };
+/** The model's eleven signals in a reader's words (scripts/preseason/fit_model.py names them). */
+export const SIGNAL = { expert: 'Experts rank him above his price', targets: 'Big share of his team’s targets', hands: 'High catch rate', moved: 'On a new team', finish: 'Finished last season hot', prime: 'In years 3 to 5', td_rate: 'High touchdown rate last year', missed: 'Missed games last year', rushing: 'Lots of rushing points', chains: 'Many first downs per route', receiving: 'Lots of receiving work' };
+const TIERED = { QB: 18, RB: 40, WR: 40, TE: 18 };   // display: names in a position's tier list (hand-set, no source: docs/reports/preseason-model.md, "The guide page"). Tiers are cut among as many as the sheet prints (plan.js SHEET)
+const SPOT_KEY = 'rtc_guide_spot';
+const G = { tab: 'target', pos: 'QB', spot: null, open: new Set(), shut: new Set() };  // what's open, kept while the page is
+
+const pc = x => `${Math.round(100 * x)}%`, odds = x => (x >= 0.995 ? '99%+' : x < 0.005 ? '<1%' : pc(x));
+const sg = (v, d = 1) => { const a = Math.abs(v).toFixed(d); return Number(a) === 0 ? a : `${v > 0 ? '+' : '−'}${a}`; };
+const day = (d, long) => new Date(`${d}T12:00`).toLocaleDateString('en-US', { weekday: long ? 'long' : undefined, month: 'long', day: 'numeric' });
+const cap = s => s[0].toUpperCase() + s.slice(1);
+const B = t => h('strong', {}, t);
+const mark = (pos, small) => h('span', { class: `gd-mk${small ? ' s' : ''}`, style: `--c:var(--gd-${pos})`, 'aria-hidden': small ? null : 'true' }, pos);
+const inj = r => (r.inj || r.out ? [' ', h('span', { class: 'gd-pl dn', 'data-inj': '1' }, r.inj || 'out Week 1')] : []);
+const card = (title, ...kids) => h('section', { class: 'gd-card' }, title ? h('h3', {}, title) : null, ...kids);
+const say = (title, ...p) => h('section', { class: 'gd-card gd-say' }, h('h3', {}, title), h('p', {}, ...p));
+const strip = (label, items, on, pick, attr) => h('div', { class: 'gd-strip', role: 'group', 'aria-label': label }, ...items.map(([k, t]) => h('button', { type: 'button', 'aria-pressed': String(k === on), [attr]: k, onclick: () => pick(k) }, t)));
+/** What a set plan did against taking the best man left, in words. diff: points a week (data/preseason_model.json, plans). Under 0.15 reads "made no difference": hand-set, no source (the eleven plans' own errors run from 0.3 to 0.7, so none of them is clear of nothing). */
+const did = diff => (Math.abs(diff) < 0.15 ? 'made no difference' : `${diff > 0 ? 'gained' : 'cost'} ${Math.abs(diff).toFixed(1)} points a week`);
+
+/** x: {season, look, N, sf, ranked, lists, kept (Map id -> team), board, model, facts, totals, fmtLine, state, mine, next: () => the next draft of a keeper league,
+ *  now: editions.js boardNow's answer (ranked, lists, eds and what has happened since), file: the editions file, first: the day they start, curves, settings, today, changes: () => the board's own weekly changes, toBoard} */
+export function guide(x) {
+  const root = h('div', { class: 'gd', 'data-guide': String(x.season) }), out = h('div', { class: 'gd-out' });
+  const tabs = TABS.filter(([k]) => (k !== 'news' || !x.look) && (k !== 'pos' || x.facts)); if (!tabs.some(([k]) => k === G.tab)) G.tab = 'target';
+  const { N, ranked, lists, kept, facts, totals: T } = x, round = p => Math.ceil(p / N), at = p => { const n = Math.max(1, Math.round(p)), r = round(n); return `${r}.${String(n - (r - 1) * N).padStart(2, '0')}`; };
+  const tier = new Map(); for (const p of QB_TE) for (const [id, t] of tiers(ranked.filter(r => r.pos === p), Math.round(SHEET[p] * N / 12))) tier.set(id, t);
+  const on = k => ranked.filter(r => lists.get(r.id) === k && !kept.has(r.id)), keptOn = k => ranked.filter(r => lists.get(r.id) === k && kept.has(r.id)).length;
+
+  // ---------- one man, on Targets, Avoids or Late round ----------
+  const MAIN = { target: ['beat', 'beats his price'], avoid: ['flop', 'flops'], dart: ['start', 'becomes a starter'] };
+  const RIGHT = { target: r => r.vs_price > 0, avoid: r => r.vs_price < 0, dart: r => !!r.starter };
+  function man(r, k) {
+    const [f, b] = [r.flop, r.beat], mid = Math.max(0, 1 - f - b), w = Math.max(1, Math.round(r.adjAdp)), far = Math.abs(r.price - r.adjAdp) >= N - 0.01;
+    const signs = (r.reasons || []).map(t => ({ t: t.replace(/\s*[▲▼]/, ''), up: t.includes('▲'), dn: t.includes('▼') })).filter(s => s.up || s.dn).slice(0, 4);
+    const flip = k === 'target' ? (w === 1 ? ['Worth the ', B('first pick'), ' of the draft.'] : far ? ['Worth taking up to a round early, from about ', B(`pick ${w}`), '. We never go further than that.'] : ['Worth taking from about ', B(`pick ${w}`), '. If he climbs past that, leave him.'])
+      : k === 'avoid' ? (far ? ['Wait a full round, until about ', B(`pick ${w}`), '. We never move anyone further than that.'] : ['Wait until about ', B(`pick ${w}`), '. Before that, let someone else take him.']) : null;
+    const went = x.look && Number.isFinite(r.vs_price) ? RIGHT[k](r) : null, id = `${k}:${r.id}`;
+    return h('details', { class: 'gd-man', 'data-man': r.id, 'data-list': k, open: G.open.has(id) || null, ontoggle: e => { G.open[e.currentTarget.open ? 'add' : 'delete'](id); } },
+      h('summary', {}, mark(r.pos, 1), h('div', { class: 'gd-nm' }, h('b', {}, r.name, ...inj(r)), h('span', { class: 'gd-q' }, k === 'dart' ? `${r.team || 'FA'}, goes at ${Math.max(1, Math.round(r.price))}` : `${r.team || 'FA'}, goes at ${Math.max(1, Math.round(r.price))}, worth ${w}`)),
+        h('div', { class: 'gd-bar', 'aria-hidden': 'true' }, ...(k === 'dart' ? [h('i', { class: 'st', style: `width:${r.start * 100}%` }), h('i', { class: 'mid', style: `width:${100 - r.start * 100}%` })] : [h('i', { class: 'lo', style: `width:${f * 100}%` }), h('i', { class: 'mid', style: `width:${mid * 100}%` }), h('i', { class: 'hi', style: `width:${b * 100}%` })])),
+        h('div', { class: 'gd-big' }, h('b', { 'data-main': '1' }, pc(r[MAIN[k][0]])), went === null ? null : h('span', { class: went ? 'gd-up' : 'gd-dn' }, went ? '✓ right' : '✗ wrong'))),
+      h('div', { class: 'gd-more' },
+        h('p', { class: 'gd-q' }, `${NAME[r.pos][1][0].toUpperCase()}${NAME[r.pos][1].slice(1)}, ${[r.team || 'FA', r.rookie ? 'rookie' : r.age].filter(Boolean).join(', ')}. Goes at ${at(r.price)}${k === 'dart' ? '' : `, worth ${at(w)}`}. Flops ${pc(f)}, close to his price ${pc(mid)}, beats it ${pc(b)}.`),
+        h('div', { class: 'gd-pills' }, ...(signs.length ? signs.map(s => h('span', { class: `gd-pl ${s.up ? 'up' : 'dn'}` }, `${s.up ? '▲' : '▼'} ${s.t}`)) : [h('span', { class: 'gd-q' }, 'No strong sign either way: his odds come from his price.')])),
+        flip ? h('p', { class: 'gd-flip' }, ...flip) : null,
+        went === null ? null : h('p', { class: 'gd-flip', 'data-went': went ? '1' : '0' }, h('span', { class: went ? 'gd-up' : 'gd-dn' }, went ? '✓ Right. ' : '✗ Wrong. '), k === 'dart' ? (went ? 'He became a weekly starter. ' : 'He didn’t become a weekly starter. ') : '', r.gp ? `${sg(r.vs_price)} points a week against his price, ${r.gp} game${r.gp === 1 ? '' : 's'}.` : 'He didn’t play.')));
+  }
+  const men = (title, rows, k) => h('section', { class: 'gd-card gd-list' }, h('div', { class: 'gd-lh' }, h('h3', {}, title), h('span', { class: 'gd-q' }, MAIN[k][1])), rows.length && k !== 'dart' ? h('p', { class: 'gd-kl', 'data-key': '1' }, h('i', { class: 'lo' }), 'flops', h('i', { class: 'mid' }), 'close to his price', h('i', { class: 'hi' }), 'beats it') : null, ...(rows.length ? rows.map(r => man(r, k)) : [h('p', { class: 'gd-q' }, 'Nobody.')]));
+  const H = (t, ...more) => h('h3', { class: 'gd-sec' }, t, ...more);
+  const byRounds = k => { const rows = on(k).sort((a, b) => (k === 'target' ? b.beat - a.beat : b.flop - a.flop)), early = r => round(r.price) <= 5, n = keptOn(k);
+    return [h('div', { class: 'gd-lists' }, men('Rounds 1 to 5', rows.filter(early), k), men(`Rounds 6 to ${TARGET_ROUNDS}`, rows.filter(r => !early(r)), k)), n ? h('p', { class: 'gd-q', 'data-kept-note': '1' }, `${n} more ${n === 1 ? 'is' : 'are'} kept in your league.`) : null]; };
+  const span = `${T.from} to ${T.to}`, usual = T.typical.beat / (T.typical.n || 1), nT = T.target_early.n + T.target_mid.n, nA = T.avoid_early.n + T.avoid_mid.n;
+
+  // ---------- your picks: the synced league's own when it has them, else a spot in a snake draft ----------
+  const kd = x.settings.starterSlots.filter(s => ['K', 'DST'].includes(s.slot)).reduce((a, s) => a + s.count, 0);
+  function league() {
+    const s = x.state; if (!s || s.draftType === 'auction' || !x.mine) return null;
+    const cur = s.season === x.season, plan = cur ? null : x.next(); if (!cur && plan?.season !== x.season) return null;
+    const { grid } = boardGrid({ rounds: s.draft.rounds || 15, numTeams: N, slotToTeam: cur ? s.draft.slotToTeam : plan.slotToTeam, picks: cur ? s.draft.picks.filter(p => p.isKeeper) : [], planned: cur ? [] : plan.kept,
+      traded: (s.tradedPicks || []).filter(t => t.season === x.season), order: s.draft.order, reversalRound: s.draft.reversalRound });
+    const all = grid.flat(), used = new Set(all.filter(c => c.keeper || c.planned).map(c => c.pickNo)), cells = all.filter(c => c.ownerId === x.mine && !used.has(c.pickNo)).map(c => ({ round: c.round, no: c.pickNo }));
+    return cells.length ? { cells, used, set: cur || plan.orderSet } : null;
+  }
+  const own = league(), rounds = Math.max(1, (x.state?.draft?.rounds || 15) - kd);
+  const saved = () => { try { const n = Number(localStorage.getItem(SPOT_KEY)); return Number.isInteger(n) && n >= 1 && n <= N ? n : null; } catch { return null; } };
+  const spot = () => (G.spot === 'own' && own ? 'own' : Number.isInteger(G.spot) && G.spot <= N ? G.spot : own ? 'own' : saved() || Math.min(N, 5));
+  const free = ranked.filter(r => !kept.has(r.id));
+  const picksFor = s => (s === 'own' ? myPicks(free, lists, { numTeams: N, cells: own.cells.filter(c => c.round <= rounds), used: own.used }) : myPicks(free, lists, { spot: s, numTeams: N, rounds, order: x.state?.draft?.order === 'linear' ? 'linear' : 'snake', reversalRound: x.state?.draft?.reversalRound || 0 }));
+  const spots = then => h('div', { class: 'gd-spots', role: 'group', 'aria-label': 'Your spot' }, own ? h('button', { type: 'button', class: 'own', 'data-spot': 'own', 'aria-pressed': String(spot() === 'own'), onclick: () => { G.spot = 'own'; then(); } }, 'My league') : null,
+    ...Array.from({ length: N }, (_, i) => h('button', { type: 'button', 'data-spot': String(i + 1), 'aria-pressed': String(spot() === i + 1), onclick: () => { G.spot = i + 1; try { localStorage.setItem(SPOT_KEY, String(i + 1)); } catch { /* not remembered */ } then(); } }, String(i + 1))));
+
+  function pick(p) {
+    const nm = q => h('span', {}, h('b', {}, q.r.name), ` (${q.r.pos})`, ...inj(q.r)), list = (a, f) => a.flatMap((q, i) => [i ? ', ' : '', f(q)]), top = p.cost.length ? Math.max(...p.cost.map(c => c.lost)) : 0;
+    const line = (key, ...kids) => h('p', { class: 'gd-sub', 'data-line': key }, ...kids);
+    const id = `r${p.round}${p.nth ? `.${p.nth}` : ''}`, tg = p.there.filter(q => lists.get(q.r.id) === 'target'), rest = p.there.filter(q => !tg.includes(q) && lists.get(q.r.id) !== 'avoid'), best = [...new Set([p.there[0], ...tg, ...rest].filter(Boolean))].slice(0, 3), few = p.there.filter(q => best.includes(q));
+    const inside = [[p.slip, p.over.slip, 'who may slip to you'], [p.leave, p.over.leave, 'to leave']].map(([a, m, t]) => [a.length + m, t]).filter(a => a[0]).map(([n, t]) => `${n} ${t}`);
+    const and = m => (m ? ` and ${m} more` : '');
+    return h('details', { class: 'gd-card gd-rd', 'data-round': String(p.round), 'data-no': String(p.no), open: (G.open.has(id) || (p.round <= 3 && !G.shut.has(id))) || null, ontoggle: e => { const o = e.currentTarget.open; G.open[o ? 'add' : 'delete'](id); G.shut[o ? 'delete' : 'add'](id); } },
+      h('summary', {}, h('div', { class: 'gd-pkh' }, h('h3', {}, `Round ${p.round}, pick ${p.no}`), h('span', { class: 'gd-q' }, p.next ? `you pick again at ${p.next}` : 'your last pick')),
+        h('p', { class: 'gd-few', 'data-few': '1' }, ...few.flatMap((q, i) => [i ? ', ' : '', h('span', { class: lists.get(q.r.id) === 'target' ? 'gd-tg' : '' }, `${lists.get(q.r.id) === 'target' ? '● ' : ''}${q.r.name}`), ` ${odds(q.now)}`, ...inj(q.r)]), p.there.length > few.length ? ` and ${p.there.length - few.length} more` : '', inside.length ? h('span', { class: 'gd-in', 'data-inside': '1' }, `Also: ${inside.join(', ')}`) : null)),
+      h('div', { class: 'gd-pr hd' }, h('span', {}), h('span', {}, 'Should be there'), h('span', { class: 'c' }, 'Our call'), h('span', {}, 'This pick'), h('span', { class: 'r' }, p.next ? 'Next' : '')),
+      ...p.there.map(q => { const l = lists.get(q.r.id); return h('div', { class: 'gd-pr', 'data-there': q.r.id }, mark(q.r.pos, 1), h('div', { class: 'n' }, q.r.name, ...inj(q.r), h('small', {}, `about pick ${Math.max(1, Math.round(q.r.price))}`)),
+        h('span', { class: `gd-tag ${l ? ON[l][2] : 'none'}` }, l ? ON[l][1] : 'Fair price'), h('div', { class: 'gd-od' }, h('b', {}, odds(q.now)), h('i', { 'aria-hidden': 'true' }, h('u', { style: `width:${q.now * 100}%` }))), h('span', { class: 'r' }, q.then === null ? '' : odds(q.then))); }),
+      p.slip.length ? line('slip', 'Take him if he slips to you: ', ...list(p.slip, q => h('span', {}, nm(q), ` ${pc(q.now)}`)), and(p.over.slip)) : null,
+      p.wait.length ? line('wait', 'Targets worth this pick who can wait a round: ', ...list(p.wait, nm)) : null,
+      p.more ? line('more', `And ${p.more} more ${p.more === 1 ? 'target' : 'targets'} should be there.`) : null,
+      p.leave.length ? line('leave', 'Let someone else take: ', ...list(p.leave, nm), and(p.over.leave)) : null,
+      p.hurt.length ? line('hurt', 'Out for Week 1, so not in the list: ', ...list(p.hurt, q => h('span', {}, h('b', {}, q.r.name), ` (${q.r.pos})`)), and(p.over.hurt)) : null,
+      p.cost.length ? h('div', { class: 'gd-sub' }, `Points a week you give up by waiting until pick ${p.next}`, h('div', { class: 'gd-wc' }, ...p.cost.map(w => h('span', { class: w.lost === top ? 'hot' : '' }, w.pos, h('b', {}, Math.max(0, w.lost).toFixed(1)))))) : null);
+  }
+
+  // ---------- the tabs ----------
+  const V = {
+    target: () => [say('Players we like more than their price', 'Our targets beat their price ', B(pc(T.rate.target)), ` of the time in ${span} (${nT} players). A typical player did ${pc(usual)} of the time. That means more points a week than players drafted there usually score. We never move a player more than one round from his price.`), ...byRounds('target')],
+    avoid: () => [say('Players who cost too much', 'These came up short of their price ', B(pc(T.rate.avoid)), ` of the time in ${span} (${nA} players). A typical player did ${pc(1 - usual)} of the time. A flop is at least two points a week under his price.`,
+      ...(facts ? [' ', B(`${Math.round(facts.flop.avoid)}%`), ` of them flopped, against ${Math.round(facts.flop.all)}% of everyone in rounds 1 to ${TARGET_ROUNDS}.`] : []), ' We tried to build a separate bust list from age, injuries, workload and touchdowns, and it did no better than this one.'), ...byRounds('avoid')],
+    dart: () => [say('Dart throws for the last rounds', B('No proven edge here.'), ` ${pc(T.rate.dart)} of our late picks became starters, against ${pc(T.dart.byAdp / (T.dart.n || 1))} for simply taking the next player in draft order. We’ve tried four ways to beat that and none did. Use this as a list of names, not a ranking, and drop these players first when a better free agent shows up.`),
+      h('div', { class: 'gd-lists' }, ...QB_TE.map(p => men(NAME[p][0], on('dart').filter(r => r.pos === p).sort((a, b) => b.start - a.start), 'dart')))],
+    pos: () => position(G.pos),
+    picks: () => { const s = spot(), P = picksFor(s), first = P.findIndex(p => p.late), seen = {}; P.forEach(p => { p.nth = seen[p.round] || 0; seen[p.round] = p.nth + 1; });
+      return [say('Who should be there at each of your picks', '“This pick” is the chance, before the draft starts, that he lasts to it. “Next” is the same for your pick after it. Once you’re drafting, the Draft tab has the live ones. A round names five players at most, and two at a position unless more are targets. ', B('This isn’t a script.'), ' We tested set plans, such as backs first or waiting on a quarterback, and none was clearly better than taking the best player left.'),
+        x.state?.draftType === 'auction' ? h('p', { class: 'gd-q', 'data-auction': '1' }, 'Your league drafts by auction. This is for a snake draft: the Draft tab has your prices.') : null,
+        card('Your spot', spots(() => go('picks')), s === 'own' ? h('p', { class: 'gd-q', 'data-own': '1' }, `Your own picks${own.used.size ? `, with ${own.used.size} keepers off the board` : ''}${own.set ? '' : '. No draft order is set yet, so this goes by last season’s record'}.`) : null),
+        s !== 'own' && kept.size ? h('p', { class: 'gd-q', 'data-kept-note': '1' }, `The ${kept.size} players your league keeps are left out, but the picks they use up aren’t. My league counts both.`) : null,
+        h('div', { class: 'gd-pks' }, ...P.flatMap((p, i) => [i === first ? h('p', { class: 'gd-q gd-late', 'data-late': '1' }, B('From here on nobody has shown an edge over plain draft order, us included'), ' (tested on picks 121 to 200 of 12-team drafts). Take the next name you like, and drop him first when a better free agent shows up.') : null, pick(p)].filter(Boolean))), kd ? h('p', { class: 'gd-q' }, `Your last ${kd === 1 ? 'pick is' : `${kd} picks are`} left for a kicker or a defense.`) : null]; },
+    news: () => (x.now.eds.length ? news() : [say(x.first ? `The first weekly update comes ${day(x.first, 1)}` : 'Weekly updates start in the middle of July', 'From the middle of July the lists change once a week, every Saturday, and one last time the day before the season. Every change stays here with its date and reason. Until then the lists move every morning with the prices.'), x.changes(), summer()]),
+    sheet: () => { const S = sheet(ranked.filter(r => !kept.has(r.id)), lists, tier, N), cut = (p, a, b) => { const rows = S[p].slice(a, b); return rows.length ? [h('h4', {}, `${NAME[p][0]}${a ? ', continued' : ''}`), ...rows.map((r, i) => h('div', { class: `gd-sr ${r.list}${r.line && i ? ' nt' : ''}`, 'data-sheet': r.r.id }, h('span', {}, String(r.n)), h('span', {}, `${r.list && r.list !== 'dart' ? ON[r.list][0] : ''}${r.r.name}${r.r.inj || r.r.out ? ` (${r.r.inj || 'out'})` : ''}`), h('span', {}, String(Math.max(1, Math.round(r.r.price))))))] : []; };
+      const col = Math.ceil(Math.max(S.RB.length, S.WR.length) * 2 / 3);
+      return [h('div', { class: 'gd-nopr' }, say('One page for draft day', 'Cross names off as they go. A line starts a new tier. Your picks come from My picks.'), h('button', { type: 'button', class: 'gd-go', 'data-print': '1', onclick: () => window.print() }, 'Print this page')),
+        h('div', { class: 'gd-sheet', 'data-sheet-page': '1' }, h('h2', {}, `Draft sheet ${x.season}`), h('p', { class: 'sq' }, `${x.fmtLine}. In our order, with the pick he usually goes at. ● is a target, ▼ costs too much, and a line starts a new tier. Prices from ${x.priced}.`),
+          h('div', { class: 'gd-cols' }, h('div', {}, ...cut('QB', 0, 99), ...cut('TE', 0, 99)), h('div', {}, ...cut('RB', 0, col)), h('div', {}, ...cut('WR', 0, col)), h('div', {}, ...cut('WR', col, 199), ...cut('RB', col, 199))),
+          h('div', { class: 'gd-mine' }, ...picksFor(spot()).map(p => h('div', {}, h('b', {}, `Rd ${p.round}`), ` pick ${p.no}`))))]; },
+  };
+
+  // ---------- one position by itself ----------
+  function position(p) {
+    const F = facts.pos[p], b = F.parts, plan = k => Object.values(x.model.plans).map(P => P.find(q => q.key === k)?.diff ?? 0), W = v => v.toFixed(1), shapes = ['a 12-team league', 'a 10-team one with half a point a catch and three flex spots'];
+    const tested = k => { const [a, c] = plan(k), [u, v] = [did(a), did(c)]; return u === v ? `${u} in ${shapes[0]} or ${shapes[1]}` : `${u} in ${shapes[0]} and ${v} in ${shapes[1]}`; };
+    const words1 = { QB: [B('The first few stand apart, then it flattens.'), ` Rounds 1 and 2 bought ${W(b[0].ppw)} points a week over a waiver quarterback. Rounds 3 and 4 bought ${W(b[1].ppw)} and rounds 5 to 7 bought ${W(b[2].ppw)}. In our draft tests, waiting for round 6 ${tested('qb6')}.`],
+      RB: [B('The most points early, and the most busts.'), ` Backs from rounds 1 and 2 gave ${W(b[0].ppw)} points a week over a waiver back, but ${b[0].flop}% of them flopped, the most of any position. Late ones rarely pay: ${b[4].starter}% became weekly starters. In our draft tests, one back in round 1 and no more until round 6 ${tested('hero_rb')}. Both are too small to be sure of.`],
+      WR: [B('The steadiest early pick.'), ` ${b[0].starter}% of receivers from rounds 1 and 2 were weekly starters, against ${facts.pos.RB.parts[0].starter}% of backs. ${b[2].starter}% of those from rounds 5 to 7 still were. But in our draft tests, taking one in each of rounds 1 to 3 ${tested('wr3')}.`],
+      TE: [B('The middle buys little extra.'), ` Rounds 5 to 7 bought ${W(b[2].ppw)} points a week over a waiver tight end, and rounds 8 to 10 bought ${W(b[3].ppw)}. In our draft tests, planning on one in round 6 ${tested('te6')}. Waiting until round 10 ${tested('te10')}.`] }[p];
+    const mx = Math.max(...QB_TE.flatMap(q => facts.pos[q].parts.map(r => r.ppw))), C = F.calls, share = (a, n) => Math.round(100 * a / n), row = (t, v, cls = '') => h('div', { class: 'gd-ln' }, h('span', { class: cls }, t), h('span', {}, v));
+    const weight = Object.entries(fitFor(x.model.models, x.season).w[p]).map(([k, v]) => { const i = v.reduce((m, y, j) => (Math.abs(y) > Math.abs(v[m]) ? j : m), 0); return [k, v[i], i]; }).sort((a, c) => Math.abs(c[1]) - Math.abs(a[1])).slice(0, 5);
+    const short = (title, k, head, f) => { const rows = on(k).filter(r => r.pos === p).sort((a, c) => a.price - c.price); return card(title, h('div', { class: 'gd-l3 hd' }, h('span', {}), h('span', {}, 'Pick'), h('span', {}, head)), ...(rows.length ? rows.map(r => h('div', { class: 'gd-l3', 'data-short': r.id }, h('span', {}, r.name, ...inj(r)), h('span', {}, String(Math.max(1, Math.round(r.price)))), h('span', {}, pc(f(r))))) : [h('p', {}, 'None this year.')])); };
+    let t = 0; const list = [];
+    for (const r of ranked.filter(q => q.pos === p && !kept.has(q.id)).slice(0, TIERED[p])) { const l = lists.get(r.id); if (tier.get(r.id) !== t) { t = tier.get(r.id); list.push(h('div', { class: 'gd-tn' }, `Tier ${t}`)); }
+      list.push(h('div', { class: 'gd-tp' }, h('span', { class: l === 'target' ? 'gd-tg' : l === 'avoid' ? 'gd-dn' : '' }, `${l && l !== 'dart' ? ON[l][0] : ''}${r.name}`, ...inj(r)), h('span', {}, String(Math.max(1, Math.round(r.price)))))); }
+    return [strip('Position', QB_TE.map(q => [q, q]), p, q => { G.pos = q; go('pos'); }, 'data-gpos'), say(NAME[p][0], ...words1),
+      card('What each part of the draft has bought', h('p', {}, `Points a week over a waiver ${NAME[p][1]}, ${facts.from} to ${facts.to}. 12 teams, PPR, one quarterback.`),
+        h('div', { class: 'gd-bars' }, ...b.flatMap(q => [h('span', { class: 'lb' }, cap(q.part)), h('span', { class: 'bk' }, h('i', { 'aria-hidden': 'true', style: `width:${Math.max(0, q.ppw) / mx * 82}%` }), h('b', {}, sg(q.ppw)))])),
+        h('table', { class: 'gd-tb part' }, h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'sr-only' }, 'Part of the draft')), ...['Weekly starter', `Top ${p === 'QB' || p === 'TE' ? 5 : 12}`, 'Flopped', 'Missed 4+ games'].map(c => h('th', {}, c)))), h('tbody', {}, ...b.map(q => h('tr', {}, h('th', { scope: 'row' }, cap(q.part)), ...[q.starter, q.top, q.flop, q.missed].map(v => h('td', {}, `${v}%`))))))),
+      h('div', { class: 'gd-two' }, card('What waiting two rounds costs', ...F.wait.map(w => row(`From pick ${w[0]}`, `${W(w[1])} points a week`))),
+        card('Why early ones flop', h('p', {}, B(`${F.flops.pct}%`), ` of those from rounds 1 to 5 flopped (${F.flops.n} of ${F.flops.of}). ${F.flops.missed}% of the flops missed 4 or more games. The other ${100 - F.flops.missed}% played and scored too little.`)),
+        card('How our calls have done', h('p', {}, 'Targets beat their price ', B(`${C.target} of ${C.targets}`), ` times (${share(C.target, C.targets)}%; everyone in rounds 1 to 10, ${share(C.typical, C.everyone)}%). Avoids fell short `, B(`${C.avoid} of ${C.avoids}`), ` (${share(C.avoid, C.avoids)}%). ${p === 'TE' ? 'That is too few to tell if our tight end calls work. ' : ''}No position’s calls are clearly better or worse than the others’. Most of these seasons helped pick our signals, so expect a little less from a new one.`)),
+        card('What moves our calls most', ...weight.map(k => row(`${k[1] > 0 ? '▲' : '▼'} ${SIGNAL[k[0]] || k[0]}`, ['rounds 1-5', 'rounds 6-10', 'round 11 on'][k[2]])))),
+      h('div', { class: 'gd-two' }, short('Targets', 'target', 'Beats it', r => r.beat), short('Avoids', 'avoid', 'Flops', r => r.flop), short('Late round', 'dart', 'Starts', r => r.start)),
+      card('Tiers', h('p', {}, 'A new tier starts where the points drop. In our draft tests, picking by tiers did no better than taking the next player in order. ', h('span', { class: 'gd-tg' }, '● Target'), '  ', h('span', { class: 'gd-dn' }, '▼ Avoid')), h('div', { class: `gd-tiers ${p === 'QB' || p === 'TE' ? 'two' : ''}` }, ...list))];
+  }
+
+  // ---------- the weekly editions ----------
+  function news() {
+    const all = x.now.eds.map(e => editionFor(e, x.curves, x.settings)), log = editionLog(x.now.eds, x.curves, x.settings), nx = nextDay(x.file, x.today), cc = closeCalls(all[all.length - 1]), S = x.now.since;
+    const cls = c => (c.list === 'dart' ? '' : (c.list === 'target') === c.joined ? 'up' : 'dn'), line = (r, badge, k, why) => h('div', { class: 'gd-row' }, mark(r.pos, 1), h('div', { class: 'gd-nm' }, h('div', { class: 'gd-hd' }, h('b', {}, r.name), badge ? h('span', { class: `gd-pl ${k}` }, badge) : null), h('span', { class: 'gd-q' }, why)));
+    const edition = l => [H(day(l.due), h('span', { class: 'gd-q' }, ` update ${l.no}${l.first ? ', the first of the summer' : ''}`)), h('div', { 'data-edition': String(l.no) }, ...(l.first ? [h('p', { class: 'gd-q' }, `${l.sizes[0]} targets, ${l.sizes[1]} avoids and ${l.sizes[2]} late-round names to start from.`)] : l.changes.length ? l.changes.map(c => { const w = words(c); return line(c, w.head, cls(c), w.why); }) : [h('p', { class: 'gd-q' }, 'Nobody joined or left a list.')]))];
+    const li = rows => (rows.length ? rows.map(r => h('div', { class: 'gd-ln' }, h('span', {}, r.name), h('span', {}, `${r.pos}, pick ${Math.max(1, Math.round(r.price))}`))) : [h('p', {}, 'Nobody.')]), TEAM = t => t || 'no team';
+    const since = [...S.out.map(r => line(r, r.inj, 'dn', r.list ? 'Off his list at once.' : 'Hurt or suspended since the update.')), ...S.gone.map(r => line(r, 'Gone', 'dn', 'Nobody drafts him any more.')), ...S.team.map(r => line(r, 'New team', '', `From ${TEAM(r.fromTeam)} to ${TEAM(r.team)}.`)), ...S.moved.map(r => line(r, r.price < r.from ? 'Price up' : 'Price down', r.price < r.from ? 'up' : 'dn', `From pick ${Math.round(r.from)} to ${Math.round(r.price)}.`)), ...S.fresh.map(r => line(r, 'New', '', `Now drafted, about pick ${Math.round(r.price)}. We have no call on him until the next update.`))];
+    return [say(`Updated ${day(log[0].due, 1)}.${nx ? ` Next update ${day(nx, 1)}.` : ' That was the last one.'}`, 'From the middle of July the lists change once a week, every Saturday, and one last time the day before the season. Prices, injuries and team changes update every morning. Every change stays here with its date and reason. ', B('July’s lists are untested.'), ' Our record is of the lists on the day before the season.'),
+      since.length ? H('Since the update') : null, since.length ? h('div', { 'data-since': '1' }, ...since) : null, ...edition(log[0]),
+      H('Close calls'), h('div', { class: 'gd-two', 'data-close': '1' }, card('Barely a target', ...li(cc.target.on)), card('Almost a target', ...li(cc.target.off)), card('Barely an avoid', ...li(cc.avoid.on)), card('Almost an avoid', ...li(cc.avoid.off))),
+      h('p', { class: 'gd-q' }, 'About 1 in 6 of the names in these boxes switched sides the next week, over seven summers of expert ranks.'), ...log.slice(1).flatMap(edition), summer()];
+  }
+  function summer() {
+    const s = facts?.summer; if (!s) return null;
+    return card('Summer moves mean something', h('p', {}, `In each of the seven summers from ${s.from} to ${s.to}, the more the experts raised a player between June and kickoff, the better he tended to do against his draft price.`),
+      h('table', { class: 'gd-tb' }, h('thead', {}, h('tr', {}, ...['His place at his position', 'Players', 'Beat his price', 'Flopped'].map(t => h('th', {}, t)))), h('tbody', {}, ...[['up', '▲ Up a third or more'], ['mid', 'In between'], ['down', '▼ Down a quarter or more']].map(([k, t]) => h('tr', {}, h('th', { scope: 'row' }, t), h('td', {}, s[k].n.toLocaleString('en-US')), h('td', {}, `${Math.round(s[k].beat)}%`), h('td', {}, `${Math.round(s[k].flop)}%`))))),
+      h('p', { class: 'gd-q' }, 'That is the whole summer’s move, read at kickoff. We haven’t tested a move partway through, so in July treat it as a hint.'));
+  }
+
+  let bar;
+  function go(k) {
+    G.tab = k; const b = strip('Draft guide', tabs, k, go, 'data-gtab'); if (bar) bar.replaceWith(b); bar = b; out.replaceChildren(...V[k]().flat().filter(Boolean));
+    const o = b.querySelector('[aria-pressed="true"]'); if (o) b.scrollLeft = o.offsetLeft - b.offsetLeft - 40;
+  }
+  root.append(h('div', { class: 'gd-top' }, h('div', {}, h('h2', {}, `Draft guide ${x.season}${x.look ? ', looking back' : ''}`), h('p', { class: 'gd-q' }, `${x.fmtLine}. Prices from ${x.priced}.`))));
+  bar = h('div', {}); root.append(bar, out, h('p', { class: 'gd-q gd-nopr gd-foot' }, 'How the calls did season by season, and every player: ', h('button', { type: 'button', class: 'gd-link', onclick: x.toBoard }, 'Full board'), '.'));
+  go(G.tab); requestAnimationFrame(() => { const o = bar.querySelector('[aria-pressed="true"]'); if (o) bar.scrollLeft = o.offsetLeft - bar.offsetLeft - 40; });
+  return root;
+}

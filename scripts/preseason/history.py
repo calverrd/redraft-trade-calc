@@ -2,8 +2,8 @@
 rank and last season as they stood at kickoff, and what he then scored each week. Used by fit_model.py.
 
 Sources, all public; the raw files stay out of the repo (--raw is a folder laid out like this):
-  adp/adp_ppr_{2012..2019}.csv     FantasyPros consensus PPR ADP at kickoff (github.com/dvazquez25/Fantasy-Football-Analysis,
-                                   data/raw/adp). 2020 on is Sleeper's own PPR ADP, frozen at kickoff; the two agree
+  adp/adp_ppr_{2012..2020}.csv     FantasyPros consensus PPR ADP at kickoff (github.com/dvazquez25/Fantasy-Football-Analysis,
+                                   data/raw/adp). 2021 on is Sleeper's own PPR ADP, frozen at kickoff; the two agree
                                    0.97-0.99 in the years both exist
   fp_rankings_history.rda          FantasyPros preseason position ranks, 2012-2019 used (github.com/ffverse/ffsimulator, data/)
   db_fpecr.parquet, db_playerids.csv  FantasyPros' PPR draft ranks 2020 on, and player ids (github.com/dynastyprocess/data, files/)
@@ -21,11 +21,14 @@ have their full price, and players out before the season (Andrew Luck 2019) are 
 """
 import json, os, re, urllib.request
 from collections import defaultdict
-from preseason import POS, norm, season_totals, team_code, waiver_levels, add_places, results
+from preseason import POS, position_of, norm, season_totals, team_code, waiver_levels, add_places, results
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-SEASONS = range(2012, 2027)
-SLEEPER_FROM = 2020
+SEASONS = range(2012, 2027)   # 2012: the first summer the consensus ADP files above have; each season's inputs are the one before
+SLEEPER_FROM = 2020   # the first summer read from Sleeper's own feed; the consensus files before it (see above)
+# (Dec 31, 2026) Sleeper's feed for 2020 has no draft position (999) for 21 of the 140 men the consensus file has in its top 150, the first pick (Christian McCaffrey)
+# among them, so they were in no list, no price curve and no grade. That summer comes from the consensus file, as the years before it do. 2021 to 2025 lack 0 to 1.
+CONSENSUS = {2020}
 SLEEPER = 'https://api.sleeper.com/projections/nfl/{y}?season_type=regular&position%5B%5D=QB&position%5B%5D=RB&position%5B%5D=WR&position%5B%5D=TE&order_by=adp_ppr'
 # Week 1 kickoffs (nflverse schedules): the expert ranks used are the newest in the 14 days before
 KICKOFF = {2020: '2020-09-10', 2021: '2021-09-09', 2022: '2022-09-08', 2023: '2023-09-07', 2024: '2024-09-05', 2025: '2025-09-04', 2026: '2026-09-09'}
@@ -36,7 +39,7 @@ STATUS_FROM = 2016    # nflverse's Week 1 roster status is the end-of-season one
 ALIAS = {'trentonrichardson': ['trentrichardson'], 'chrisbeaniewells': ['beaniewells', 'chriswells'], 'stevejohnson': ['steviejohnson'], 'timwright': ['timothywright'],
          'williamfuller': ['willfuller'], 'robertkelley': ['robkelley'], 'mitchelltrubisky': ['mitchtrubisky'], 'nyheimmillerhines': ['nyheimhines'],
          'robbieanderson': ['robbyanderson', 'robbiechosen', 'chosenanderson'], 'robbyanderson': ['robbieanderson', 'robbiechosen', 'chosenanderson'],
-         'marquisebrown': ['hollywoodbrown'], 'jeffwilson': ['jefferywilson', 'jeffrywilson'], 'benwatson': ['benjaminwatson'], 'scottmiller': ['scottymiller'],
+         'marquisebrown': ['hollywoodbrown'], 'hollywoodbrown': ['marquisebrown'], 'jeffwilson': ['jefferywilson', 'jeffrywilson'], 'benwatson': ['benjaminwatson'], 'scottmiller': ['scottymiller'],
          'ptwalker': ['phillipwalker'], 'demetriusthomas': ['demaryiusthomas'], 'ceceliashorts': ['cecilshorts'], 'zachertz': ['zacharyertz'],
          'christophergodwin': ['chrisgodwin'], 'dukejohnson': ['randyjohnson'], 'joshcribbs': ['joshuacribbs'], 'chrisherndon': ['christopherherndon'],
          'kennygainwell': ['kennethgainwell'], 'camskattebo': ['cameronskattebo'], 'camward': ['cameronward']}
@@ -124,13 +127,13 @@ def build(raw, stats_dir, cache):
     for y in SEASONS:
         prev, cur, R = totals[y - 1], totals[y], Rosters(f'{raw}/rosters/rw_{y}.csv')
         drafted = {}
-        if y < SLEEPER_FROM:
+        if y < SLEEPER_FROM or y in CONSENSUS:
             for name, pos, adp in old_adp(f'{raw}/adp/adp_ppr_{y}.csv'):
                 g = R.match(norm(name), pos, prev, cur) or f'x_{norm(name)}_{pos}'
                 drafted.setdefault(g, dict(id=g, name=name, pos=pos, adp=adp))
         else:
             for x in get_json(SLEEPER.format(y=y), f'{cache}/adp{y}.json'):
-                st = x.get('stats') or {}; i = sp.get(x['player_id'], {}); pos = i.get('position')
+                st = x.get('stats') or {}; i = sp.get(x['player_id'], {}); pos = position_of(i)
                 if pos not in POS or not st.get('adp_ppr') or st['adp_ppr'] >= 400: continue
                 name = i.get('full_name') or f"{i.get('first_name', '')} {i.get('last_name', '')}".strip()
                 g = (i.get('gsis_id') or '').strip() or sl2g.get(x['player_id']) or R.match(norm(name), pos, prev, cur) or f'x_{norm(name)}_{pos}'

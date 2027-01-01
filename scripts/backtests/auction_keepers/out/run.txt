@@ -1,0 +1,16 @@
+J120: 8 summers (2019-2026), one 12-team $200 auction keeper league, top 120 by ADP less those kept; target: what each went for
+2019  players 111  kept 9  inflation 1.05  miss: line $5.79  room $3.99
+2020  players 102  kept 18  inflation 1.04  miss: line $5.36  room $4.56
+2021  players 102  kept 18  inflation 1.13  miss: line $5.52  room $4.88
+2022  players 102  kept 18  inflation 1.17  miss: line $5.48  room $4.88
+2023  players 100  kept 20  inflation 1.13  miss: line $5.62  room $4.63
+2024  players 101  kept 19  inflation 1.14  miss: line $5.91  room $4.80
+2025  players 101  kept 19  inflation 1.10  miss: line $5.34  room $3.96
+2026  players 99  kept 21  inflation 1.09  miss: line $5.67  room $4.06
+A. mean miss line $5.59, room $4.47; difference -1.12 [97.5% -1.45, -0.80], better in 8 of 8
+B. calls right: line 865 of 941, room 876 of 941 (worth keeping after all: 102 of 941)
+PASS: the room's prices go in
+   open players 1-12: line says $-7.3 too much, room $0.2 (n 96)
+   open players 13-36: line says $-0.8 too much, room $0.5 (n 192)
+   open players 37-72: line says $3.2 too much, room $0.2 (n 288)
+   open players 73-120: line says $1.6 too much, room $0.1 (n 242)

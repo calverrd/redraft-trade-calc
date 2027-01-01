@@ -28,6 +28,6 @@ The first on the list did +1.7 (floor +0.8) and the fifth +0.9 (floor +0.8). A f
 - Any one swap helped only 55 to 58% of the time, and both sides in one of five.
 - 2025's site files were rebuilt from models trained on earlier seasons, but a few weights in the last step were fit on 2021-2025.
 - Rosters are frozen after the swap, so a side left short isn't credited with a pickup.
-- Keeper value isn't counted. The trade deadline isn't known to the site.
+- Keeper value wasn't counted in this test. (Since Dec 31 the finder counts it in a keeper league, and has deals with next season's picks: docs/reports/keeper-calc.md, point 13. Neither is tested here.)
 
 Files: `swaps.mjs` -> `grade.py`; `../season_replay/league.py` works out what a roster scored.

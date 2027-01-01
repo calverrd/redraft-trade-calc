@@ -63,7 +63,7 @@ The shuffles can't see the picking of signals. The all-65 floor above covers tha
 | Avoids, rounds 6-10 | -0.8 | 9 of 11 | 35% | -0.8, 36% |
 | Everyone in rounds 1-10 | 0 | | 46% | 47% |
 
-Since 2020 the prices are Sleeper's own, as on the board. Before, they are FantasyPros' consensus, which was probably easier to beat. The lists hold up in both; Avoids in rounds 1-5 are the weakest of the four.
+Since 2020 the prices are Sleeper's own, as on the board (after the spring refit: since 2021, as 2020 then comes from the consensus file; `SLEEPER_FROM` in `preseason.js` and the two recent lines have to move with it). Before, they are FantasyPros' consensus, which was probably easier to beat. The lists hold up in both; Avoids in rounds 1-5 are the weakest of the four.
 
 **Odds, said and then happened (2012-2025, each season left out of the fit):** flop 15% → 15%, 24% → 26%, 39% → 37%. Beat his price 34% → 39%, 58% → 53%: a little too sure at the ends.
 
@@ -199,6 +199,37 @@ Four things would have gone wrong on the way and are fixed (Dec 22):
 | One-round cap | Half a round to no cap scored about the same on average; one round was steadiest in the 10-team shape |
 | Simulator: 18% noise, 5 games of prior, 200 drafts a slot, position limits | Judgement; the noise and prior were varied as above |
 | Expert ranks from June 1; injury tags from August 1 | When draft ranks appear; Sleeper's tags are last season's until camp |
+
+## Summer 2020's draft positions (Dec 31, 2026; goes in with the spring refit)
+
+Sleeper's 2020 feed has no draft position for 21 of that summer's top 150, Christian McCaffrey (the first pick) among them, so they were in no list, no price curve and no grade. `history.py` now takes 2020 from the consensus file. A rehearsal of the
+whole refit, before and after (2016-2026, each season called from earlier ones):
+
+| | As it was | 2020 whole |
+|---|---|---|
+| Targets that beat their price | 141 of 245 (58%) | 142 of 247 (57%) |
+| Avoids that fell short | 149 of 244 (61%) | 151 of 247 (61%) |
+| Darts that became starters | 42 of 176 (24%), by draft position 44 | 43 of 176 (24%), by draft position 46 |
+| The board's order against draft position, 12-team PPR | +1.7 a week, better in 7 of 11 | +1.9, better in 8 of 11 |
+| The same, 10-team half PPR with 3 flex | +1.5, better in 8 of 11 | +1.7, better in 8 of 11 |
+
+Nothing the page says changes. `data/preseason_model.json` is as it was until the refit.
+
+## The experts' ranks come out at the spring refit (planned Jan 1, 2027)
+
+The owner wants no expert's rank in a public repo, nor a number that hangs on one. The guide hardly needs them.
+
+What they are worth, on the same seasons with 2020 whole (2016-2026, each season called from earlier ones). A reading, not a test: no form was picked from it.
+
+| | With the experts | Without |
+|---|---|---|
+| Targets that beat their price | 142 of 247 (57.5%) | 143 of 247 (57.9%) |
+| Avoids that fell short | 151 of 247 (61.1%) | 151 of 247 (61.1%) |
+| Darts that became starters | 43 of 176 (24.4%) | 43 of 176 (24.4%) |
+| The order against draft position, 12-team PPR | +1.9 a week, better in 8 of 11 | +1.8, better in 7 of 11 |
+| The same, 10-team half PPR with 3 flex | +1.7, better in 8 of 11 | +1.7, better in 7 of 11 |
+
+At the refit: take `expert` out of `SIGNALS` in `preseason.py`, fit again, drop the download of the experts' draft list from `build_preseason.py`, and rebuild the 2026 look-back. Until then none goes in: the experts join a year's calls only from June 1, and the board up now has none in it (`basis.experts` is false). If the refit slips past May, take them out of the daily build first.
 
 ## Data and code
 

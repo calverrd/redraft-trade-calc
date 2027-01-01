@@ -76,6 +76,7 @@ VALUE = dict(seasons="2020-2025", unit="ktc", up_6w=4, up_6m=9, up_beat=69, up_b
              hot_6w=4, hot_6m=7, hot_beat=70, hot_n=198, cold_6w=-2, cold_6m=-7, cold_beat=39, cold_n=216,
              down_6w=-1, down_6m=-1, down_beat=45, hot_ctl_less=66, hot_extra=0.6,
              dp=dict(up_6w=20, up_6m=42, up_back_6w=31, up_back_n=38, hot_6w=8, hot_6m=16, cold_6w=-8, down_6w=-4, down_6m=0))
+# how much of a rise or fall in expected points carries on (fit on 2016-2022, tested on 2023-2025) and how the lists turned out: the dynasty site's NUMBERS N39, N36 and N40
 KEEP = dict(up=0.46, down=0.58)
 GRADED = dict(seasons="2016-2025", up_n=1119, up_kept=44, up_beat=54, up_base=33, down_n=1043, down_kept=53, down_under=63, down_bust=47, field_base=35, field_bust=40,
               hot_n=1019, hot_back=71, hot_less=72, cold_n=1003, cold_closed=21, cold_more=50, mae=dict(up=[3.59, 3.96], down=[3.54, 4.03]),

@@ -52,7 +52,7 @@ FIRST = 1999
 # Sleeper scores it, "rf" for the Role Forecast) and, for two-way players and fourth-down stops, its Dec 23 one (5db8d2b); otherwise unchanged but for the parts marked "this site".
 FIRST = int(os.environ.get("STATS_FIRST", FIRST))
 POS = ("QB", "RB", "WR", "TE")
-MAX_DROP = 0.15
+MAX_DROP = 0.15   # a season's file with 15% fewer players than the one it replaces isn't written: a safety floor by judgement (the dynasty site's NUMBERS N76)
 MIN_FINAL = int(os.environ.get("STATS_MIN_FINAL", "400"))   # players a completed season must have (tests lower it)
 TEAM = {"OAK": "LV", "LVR": "LV", "SD": "LAC", "SDG": "LAC", "STL": "LA", "LAR": "LA", "JAC": "JAX"}
 REL = "https://github.com/nflverse/nflverse-data/releases/download"

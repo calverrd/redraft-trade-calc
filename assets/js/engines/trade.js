@@ -4,9 +4,10 @@
 // the league's own scoring and slots). VORP is put on FantasyCalc's scale first: it's multiplied so the players above
 // replacement add up to the same total as the same number of FantasyCalc's top players.
 // Next-year assets (keeper mode) are priced from next year's draft market, which is FantasyCalc's redraft values.
-import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=fb6f62d6';
+import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=ceb150ad';
 import { rosLineupPoints } from './lineup.js?v=2f55d2d9';
-import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, legalRound, VALUE_BLEND, planSeason, planningOwnDraft } from './keeper.js?v=aff17af0';
+import { nextSeasonValues } from './nextSeason.js?v=3a0b2eab';
+import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, pricesOf, keeperMinimum, legalRound, VALUE_BLEND, planSeason, planningOwnDraft, pickWorth, goesFor } from './keeper.js?v=7d983b54';
 
 // Blend weight on the market value (the rest goes to scaled VORP). Chosen as an even split, then backtested Dec 21, 2026
 // (2021-2025, FantasyPros' rest-of-season rank standing in for the market; docs/reports/accuracy.md): how well the blend
@@ -55,7 +56,7 @@ export function marketFormat(settings) {
  * Every value is a finite number: a player with neither a market value nor a projection isn't in the table.
  */
 export function buildValueTable({ ros, values, names = () => null, settings, state = null, kdst = null, news = null, clock = null }) {
-  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '', posOf: id => names(id)?.pos || '', kdst, news, clock });
+  const proj = buildProjections({ ros, settings, state, nflTeamOf: id => names(id)?.nflTeam || '', posOf: id => names(id)?.pos || '', noTeam: id => names(id)?.nflTeam === '', kdst, news, clock });
   const v = computeVorp(proj, settings);
   const fmt = marketFormat(settings);
   const market = new Map();
@@ -71,13 +72,17 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
   const owner = new Map();
   for (const t of state?.teams || []) for (const id of [...t.roster, ...t.ir]) owner.set(id, t.teamId);
 
-  const wP = pointsWeight(proj.weeks?.length ?? 0, fantasyWeeks(settings).end);
-  // next season (keeper leagues): the Keepers tab's next-year value, VALUE_BLEND.y1 of FantasyCalc redraft and dynasty
-  // (a missing dynasty value: the redraft one stands in, as there); used for keeper surplus and next year's picks
+  // (Dec 31) after Weeks 1 to 3 the values stay the market's alone, as when there were no projections yet: how much the early ones should count in a trade hasn't been tested
+  const wP = proj.early ? 0 : pointsWeight(proj.weeks?.length ?? 0, fantasyWeeks(settings).end);
+  // next season (keeper leagues): the Keepers tab's next-year value: engines/nextSeason.js in one-QB leagues, else VALUE_BLEND.y1 of FantasyCalc redraft
+  // and dynasty (a missing dynasty value: the redraft one stands in, as there); used for keeper surplus and next year's picks
   const nextYear = new Map();
   const dyn = new Map((values?.dynasty?.[fmt] || []).filter(r => r[1] > 0).map(r => [String(r[0]), r[1]]));
   for (const [id, m] of market) nextYear.set(id, VALUE_BLEND.y1.r * m.value + VALUE_BLEND.y1.d * (dyn.get(id) ?? m.value));
   for (const [id, d] of dyn) if (!nextYear.has(id)) nextYear.set(id, d);   // dynasty only (e.g. injured now): his dynasty value
+  const ahead = nextSeasonValues([...nextYear.keys()].map(id => ({ id, pos: (state?.players?.[id] || names(id))?.pos, vr: market.get(id)?.value || 0, vd: dyn.get(id) || 0 })), values?.next,
+    { format: fmt, season: state && !planningOwnDraft(state) ? planSeason(state) : null, dynasty: dyn.size > 0 });
+  if (ahead) for (const [id, v] of ahead) nextYear.set(id, v);
 
   // dynasty-only players (no redraft value now, e.g. injured) are in the table too, so the Trade Calc can trade them
   const ids = new Set([...Object.keys(proj.players), ...market.keys(), ...dyn.keys()]);
@@ -96,15 +101,17 @@ export function buildValueTable({ ros, values, names = () => null, settings, sta
     // so the value is the points part alone at its own weight: wP x scaled. Still VORP-only (the spec's fallback), with
     // no new constant: half the scaled points in Week 1, fading to about 6% with two weeks left.
     const d = dyn.get(id), skill = ['QB', 'RB', 'WR', 'TE'].includes(p?.pos || info?.pos);
-    const mv = m ? m.value : (skill && d ? d : null);
-    // (with no market file at all, e.g. FantasyCalc down, there's nothing to weigh against: points alone, full scale)
-    const value = market.size === 0 ? (scaled ?? 0) : mv != null && p ? (1 - wP) * mv + wP * scaled : mv != null ? (m ? m.value : 0) : wP * scaled;
+    const mv = m ? m.value : (skill && d && !proj.early ? d : null);
+    // (with no market file at all, e.g. FantasyCalc down, there's nothing to weigh against: points alone, full scale. Not before Week 4: the early points count for
+    // nothing in a trade value, so there are no values then, as the page says; Fable, Dec 31)
+    const value = market.size === 0 ? (proj.early ? 0 : scaled ?? 0) : mv != null && p ? (1 - wP) * mv + wP * scaled : mv != null ? (m ? m.value : 0) : wP * scaled;
     rows.push({
       id, name: info?.name || id, pos: posn,
       nflTeam: today ? today.nflTeam || '' : p?.nflTeam || '',   // (Dec 24, tab audit) the team he's on today, '' = none: it was the last one he played for, so 50 players had the wrong team beside their name
       value: round1(value), market: m?.value ?? null, trend: m?.trend ?? null,
       vorp: p ? v.vorp[id] : null, scaledVorp: scaled, ros: p?.ros ?? null, ppg: p?.ppg ?? null, source: p?.source || 'market',
       range: p?.range || null, owner: owner.get(id) || null,
+      faded: market.size > 0 && mv == null,   // no market value: his points part alone, which already fades with the weeks left (a keeper league's seasonLeft isn't counted on top)
       nowTeam: info?.nflTeam || p?.nflTeam || ''   // his team on Sleeper's player list today (the projection's can be the last one he played for): which game locks him
     });
   }
@@ -172,18 +179,16 @@ export function nextYearPicks(state, rounds) {
  *  round earlier; rule.dollarIncrease, default +$5); the rest is the Keepers tab's league rules (engines/keeper.js
  *  DEFAULT_RULES: the owner's two keeper leagues, Dec 19): a snake keeper never costs later than round minRoundCost (9),
  *  an undrafted (waiver) player counts as drafted in waiverRound (10), so he costs a 9th; Round 1 draftees can't be kept;
- *  an auction waiver add costs waiverDollars ($15; an RB waiverDollarsRB, $20); a player already kept maxKeepYears
- *  times can't be kept again (keeper history, where the league has it). keepable false = no keeper value. */
-export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction, rules = KEEPER_LEAGUE_RULES }) {
-  const pick = state?.draft?.picks?.find(p => p.playerId === id);
-  const hist = state?.keeperHistory || null;
-  const clock = hist ? baseClock(id, hist, rules)
-    : pick ? { R: pick.round, kept: 0, source: 'drafted', amount: pick.amount ?? null } : { R: rules.waiverRound, kept: 0, source: 'waiver', amount: null };
+ *  in an auction nobody costs less than waiverDollars ($15; an RB waiverDollarsRB, $20), and a waiver add costs that; a player already kept maxKeepYears
+ *  times can't be kept again (keeper history, where the league has it). keepable false = no keeper value. pos: his position, for one on nobody's roster (the
+ *  league's own player list may not have him; a back was charged $15). */
+export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction, rules = KEEPER_LEAGUE_RULES, pos = null }) {
+  const clock = baseClock(id, pricesOf(state), rules);
   const drafted = clock.source !== 'waiver' && clock.source !== 'reset';   // a dropped and re-added player counts as a waiver add
   const yearsLeft = clock.kept < rules.maxKeepYears;
   if (auction) {
-    const pos = state?.players?.[id]?.pos || '';
-    const cost = drafted && clock.amount != null ? clock.amount + rule.dollarIncrease : (pos === 'RB' ? rules.waiverDollarsRB : rules.waiverDollars);
+    const least = keeperMinimum(rules, pos || state?.players?.[id]?.pos || '') ?? 0;
+    const cost = drafted && clock.amount != null ? Math.max(clock.amount + rule.dollarIncrease, least) : least;
     return { costType: 'dollars', cost, drafted, keepable: yearsLeft };
   }
   const cost = Math.max(1, Math.min(clock.R + rule.roundOffset, rules.minRoundCost));
@@ -192,33 +197,48 @@ export function keeperCost({ id, state, rule = KEEPER_RULE_DEFAULT, auction, rul
 
 /** Keeper surplus: next year's market value minus what keeping him costs, discounted for the year's wait; never below
  *  zero (a player who costs more than he's worth just isn't kept). plan: the Keepers tab's {ctx, curve} for this league (see pickRank), if there is one:
- *  then his value and the price of his round, or of a dollar, are that tab's. */
+ *  then his value and the price of his round are that tab's; in an auction it's what he'd go for (goes) less what he costs, at that tab's worth of a dollar. */
 export function keeperSurplus({ id, table, state, settings, vals, vpd, rule, rules, discount = FUTURE_DISCOUNT.default, slot, plan = null }) {
   const m = plan?.ctx.byId.get(id)?.vy1 ?? table.nextYear?.get(id) ?? table.market.get(id)?.value ?? 0;   // next season's value (the Keepers tab's blend)
   const auction = (state?.draftType || 'snake') === 'auction';
-  const c = keeperCost({ id, state, rule, auction, ...(rules ? { rules } : {}) });
+  const c = keeperCost({ id, state, rule, auction, pos: table.byId?.get(id)?.pos, ...(rules ? { rules } : {}) });
+  if (auction && plan?.ctx.room) { const goes = goesFor(id, plan.ctx), v = plan.ctx.vpd; return { ...c, goes, value: c.keepable === false ? 0 : Math.max(0, goes - c.cost) * v * (1 - discount), costValue: c.cost * v }; }
   const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
-  const costValue = auction ? c.cost * (plan?.ctx.vpd ?? vpd) : plan ? plan.curve.roundAvg[c.cost] ?? 0 : at(vals, pickRank(c.cost, slot ?? (n + 1) / 2, n, k));
+  const costValue = auction ? c.cost * vpd : plan ? plan.curve.roundAvg[c.cost] ?? 0 : at(vals, pickRank(c.cost, slot ?? (n + 1) / 2, n, k));
   return { ...c, value: c.keepable === false ? 0 : Math.max(0, m - costValue) * (1 - discount), costValue };
 }
 
-/** The Trade Calc's keeper badge text for a keeperSurplus result. */
-export function keeperBadge(ks, aOrd = n => `Rd ${n}`) {   // aOrd: "a 9th" / "an 8th"
+/** The Trade Calc's keeper badge text for a keeperSurplus result. goes: the round he'd go in in a full draft, nobody kept (0: past its last round; null: not said). now: the round he'd cost the
+ *  team that has him today, when its own pick of his round is gone or another keeper uses it (the Keepers tab's `effRound`); the value beside it is at his own round, what he'd cost a team with that pick. */
+export function keeperBadge(ks, aOrd = n => `Rd ${n}`, goes = null, now = null) {   // aOrd: "a 9th" / "an 8th"
   if (ks.keepable === false) return "keeper: can't be kept";
-  return `keeper ${ks.value > 0 ? `+${Math.round(ks.value).toLocaleString()}` : '+0'} · costs ${ks.costType === 'dollars' ? `$${ks.cost}` : aOrd(ks.cost)}`;
+  const where = ks.costType === 'dollars' ? (ks.goes == null ? '' : `, goes for about $${Math.round(ks.goes)}`) : goes == null ? '' : goes ? `, goes in ${aOrd(goes).replace(/^an? /, 'the ')} of a full draft` : ', undrafted in a full draft';
+  return `keeper ${ks.value > 0 ? `+${Math.round(ks.value).toLocaleString()}` : '+0'} · costs ${ks.costType === 'dollars' ? `$${ks.cost}` : aOrd(ks.cost)}${now && ks.costType !== 'dollars' && now !== ks.cost ? ` (${aOrd(now)} where he is now)` : ''}${where}`;
 }
 
 // ---------- evaluating a trade ----------
+
+/** The league as it is once its draft has been held somewhere else than on Sleeper or ESPN, which goes on calling it still to come: the plan is for next
+ *  season's keepers, and a player counts with his season again. */
+export const draftedElsewhere = state => ({ ...state, draft: { ...state.draft, status: 'complete' } });
+
+/** How much of the fantasy season is still to be played, this week counted: 1 before it starts, 0 once it's over. In a keeper league a player's season counts by it (ctx.season), because
+ *  next season's picks bring a whole one. (Dec 31, 2026, J123: over 78 weeks of 2020-2025 the 100 best players brought, from the week on, 1.05 times that share of what picks of the same price
+ *  bring over a season: 0.93 in Week 1, 1.04 in Week 10, 1.15 in Week 14; scripts/backtests/pick_season/. Until then he counted whole all year. The picks' discount for the year's wait comes on top of
+ *  this and isn't part of that test.) */
+export const seasonLeft = (table, settings) => { const end = fantasyWeeks(settings).end; return end > 0 ? Math.max(0, Math.min(1, (table.proj?.weeks?.length ?? 0) / end)) : 1; };
 
 /** items: [{kind: 'player', id} | {kind: 'pick', round, slot?, originalTeamId} | {kind: 'dollars', amount}] */
 export function itemValue(item, ctx) {
   const { table, settings, discount, keeper, vals, vpd, rule, state, plan = null } = ctx;
   const n = settings.numTeams, k = settings.keeper?.keepersPerTeam || 0;
-  if (item.kind === 'pick' && plan) return (plan.curve.roundAvg[item.round] ?? 0) * (1 - (discount ?? FUTURE_DISCOUNT.default));   // his round's average: which slot it will be isn't known
+  if (item.kind === 'pick' && plan) return pickWorth(plan.ctx, plan.curve, item.round, item.originalTeamId) * (1 - (discount ?? FUTURE_DISCOUNT.default));   // its own spot once the order is set; before, its round's average
   if (item.kind === 'pick') return pickValue({ round: item.round, slot: item.slot ?? (n + 1) / 2, numTeams: n, keepersPerTeam: k, vals, discount });
   if (item.kind === 'dollars') return dollarValue({ dollars: item.amount, vpd: plan?.ctx.vpd ?? vpd, discount });
   const r = table.byId.get(item.id);
-  const base = r ? r.value : 0;
+  // the league is renewed and hasn't drafted (ctx.unkept): he's a team's own only if he's kept, so his season isn't theirs to trade and only what keeping him
+  // saves counts (January list item 1; before Dec 31 a man nobody can keep showed his whole season, 10,374 for the best back)
+  const base = r && !(keeper && ctx.unkept) ? r.value * (r.faded ? 1 : ctx.season ?? 1) : 0;
   return keeper ? base + keeperSurplus({ id: item.id, table, state, settings, vals, vpd, rule, rules: ctx.rules, discount, plan }).value : base;
 }
 
@@ -262,9 +282,12 @@ export function valueAdjustment(aVals, bVals, strength, vmax) {
   return { rawA, rawB, adjA, adjB };
 }
 
+/** What to say when neither side adds up to anything, or null: "Fair" would call any trade level when no value is known (Fable, Dec 31: no market file before Week 4). */
+export const nothingCounts = (e, unkept) => e.totalA || e.totalB ? null : unkept ? 'Neither side gets anything that counts: nobody here would be kept.' : 'No verdict: nobody in this trade has a value here.';
+
 export function evaluateTrade(sideA, sideB, ctx) {
   const a = sideA.map(i => itemValue(i, ctx)), b = sideB.map(i => itemValue(i, ctx));
-  const adj = valueAdjustment(a, b, ctx.strength, ctx.table?.rows?.[0]?.value);
+  const adj = valueAdjustment(a, b, ctx.strength, (ctx.table?.rows?.[0]?.value ?? 0) * (ctx.season ?? 1));
   const rawA = a.reduce((x, y) => x + y, 0), rawB = b.reduce((x, y) => x + y, 0);
   const A = rawA + adj.adjA, B = rawB + adj.adjB;
   const gap = Math.max(A, B) > 0 ? (A - B) / Math.max(A, B) : 0;

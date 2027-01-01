@@ -1,0 +1,21 @@
+J157. Training from 2016, projected 2018-2025, graded 2021-2025 (five seasons: the ranks' archive starts in October 2020), PPR, weeks left through Week 17
+
+Tuesday: 5760 rows of 496 men, 2021-2025. Points a team game left, the miss: before 3.748, as it stands 3.743, refitted 3.749, his points a game so far by itself 4.571
+  as it stands against before: -0.0045 [-0.0150, +0.0063] | 2021 -0.032 2022 +0.005 2023 -0.008 2024 +0.008 2025 +0.005
+  refitted against before: +0.0010 [-0.0110, +0.0129] | 2021 -0.009 2022 +0.002 2023 -0.001 2024 +0.010 2025 +0.003
+  as it stands against refitted: -0.0055 [-0.0132, +0.0024] | 2021 -0.024 2022 +0.003 2023 -0.007 2024 -0.002 2025 +0.002
+  the page's rule, 5760 of them: 3.899
+  before against the page: 3.748, -0.151 [-0.222, -0.086], -3.9% | 2021 +0.1% 2022 -5.1% 2023 -4.6% 2024 -7.4% 2025 -2.1% | QB -0.217 RB -0.176 TE -0.064 WR -0.140
+  as it stands against the page: 3.743, -0.156 [-0.226, -0.090], -4.0% | 2021 -0.8% 2022 -5.0% 2023 -4.8% 2024 -7.2% 2025 -2.0% | QB -0.218 RB -0.175 TE -0.068 WR -0.150
+  refitted against the page: 3.749, -0.150 [-0.219, -0.085], -3.9% | 2021 -0.2% 2022 -5.0% 2023 -4.7% 2024 -7.1% 2025 -2.0% | QB -0.221 RB -0.174 TE -0.063 WR -0.137
+
+weekend: 5760 rows of 496 men, 2021-2025. Points a team game left, the miss: before 3.543, as it stands 3.538, refitted 3.545, his points a game so far by itself 4.571
+  as it stands against before: -0.0050 [-0.0137, +0.0040] | 2021 -0.022 2022 -0.006 2023 -0.008 2024 +0.009 2025 +0.003
+  refitted against before: +0.0013 [-0.0091, +0.0117] | 2021 -0.008 2022 -0.003 2023 +0.001 2024 +0.015 2025 +0.002
+  as it stands against refitted: -0.0063 [-0.0133, +0.0006] | 2021 -0.014 2022 -0.003 2023 -0.010 2024 -0.006 2025 +0.001
+  the page's rule, 5760 of them: 3.760
+  before against the page: 3.543, -0.216 [-0.299, -0.137], -5.8% | 2021 -1.5% 2022 -6.9% 2023 -7.3% 2024 -9.6% 2025 -3.0% | QB -0.345 RB -0.217 TE -0.117 WR -0.203
+  as it stands against the page: 3.538, -0.221 [-0.304, -0.142], -5.9% | 2021 -2.1% 2022 -7.0% 2023 -7.5% 2024 -9.4% 2025 -2.9% | QB -0.349 RB -0.218 TE -0.120 WR -0.213
+  refitted against the page: 3.545, -0.215 [-0.296, -0.137], -5.7% | 2021 -1.8% 2022 -7.0% 2023 -7.3% 2024 -9.3% 2025 -2.9% | QB -0.354 RB -0.217 TE -0.106 WR -0.200
+
+-> THE MENDS STAY, THE WEIGHTS WAIT FOR THE REFIT WITH 2026

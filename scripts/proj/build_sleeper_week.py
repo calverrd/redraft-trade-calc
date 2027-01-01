@@ -25,7 +25,7 @@ from datetime import datetime, timezone
 
 URL = "https://api.sleeper.com/projections/nfl/{s}/{w}?season_type=regular&position[]=QB&position[]=RB&position[]=WR&position[]=TE"
 POS = {"QB", "RB", "WR", "TE"}
-LAST_WEEK = 18
+LAST_WEEK = 18   # the regular season's last week, since 2021
 # a normal week has 400+ projected players (407 in Week 15 of 2026); a six-team bye week still has over 300
 MIN_PLAYERS = 200
 # not stats: draft position, Sleeper's own point totals, games

@@ -21,6 +21,8 @@ jobs:
       - run: node tests/engines/check_phase3.mjs
       - run: node tests/engines/check_phase4.mjs
       - run: node tests/engines/check_preseason.mjs
+      - run: node tests/engines/check_editions.mjs
+      - run: node tests/engines/check_plan.mjs
       - run: node tests/engines/check_availability.mjs
       - run: node tests/engines/check_keepers.mjs
       - run: node tests/engines/check_moments_engine.mjs
@@ -41,6 +43,7 @@ jobs:
       - run: node scripts/build_edges.mjs "$RUNNER_TEMP/edges.json"   # the daily build runs stats.html's script outside a browser: it must still load when the page gains something new
       - run: python3 tests/report/test_report_redraft.py
       - run: python3 tests/preseason/test_preseason.py
+      - run: python3 tests/preseason/test_editions.py
   # (Dec 22, owner: "Normal audits read the site on an ordinary day") every tab at 69 moments of a season (games on, playoff weeks, ties, odd leagues),
   # with 54 kinds of missing or old data, and at phone width for 14 of them. About 20 minutes in all, so its own job in two halves; free on a public repo.
   moments:

@@ -1,0 +1,36 @@
+J121: experts' lists of 7 winters (2019 to 2025) against the August draft places after them; top 120 by any of the three, rookies left out; 12 teams, one QB, PPR, $200, nobody kept; miss in dollars a player
+
+1. next August, said in December
+   2020  players 136  $6.29 -> $5.48
+   2021  players 146  $5.84 -> $5.54
+   2022  players 138  $7.05 -> $5.73
+   2023  players 136  $6.45 -> $6.32
+   2024  players 137  $5.50 -> $5.48
+   2025  players 134  $5.27 -> $4.87
+   2026  players 139  $5.70 -> $5.07
+   mean $6.01 -> $5.50: -0.51 [98.3% -0.91, -0.18], lower in 7 of 7 (needs 6): PASS
+   places too high (+), before -> after: QB -6 -> -8  RB -5 -> -3  WR -5 -> -3  TE -9 -> -8
+
+2. next August, said in late January: 1's form against the experts' new draft list
+   2020  players 136  $5.18 -> $4.00
+   2021  players 138  $5.14 -> $4.26
+   2022  players 137  $5.58 -> $4.59
+   2023  players 129  $6.39 -> $5.53
+   2024  players 131  $5.63 -> $4.13
+   2025  players 129  $4.44 -> $3.69
+   2026  players 137  $4.72 -> $4.92
+   mean $5.30 -> $4.45: -0.85 [98.3% -1.23, -0.36], lower in 6 of 7 (needs 6): PASS
+   places too high (+), before -> after: QB -8 -> -7  RB -3 -> -4  WR -3 -> 1  TE -7 -> -13
+
+3. the August after next, said in December
+   2021  players 165  $9.81 -> $9.89
+   2022  players 159  $9.90 -> $10.00
+   2023  players 160  $9.35 -> $9.43
+   2024  players 155  $9.90 -> $10.32
+   2025  players 150  $10.18 -> $10.08
+   2026  players 159  $8.01 -> $7.98
+   mean $9.52 -> $9.62: 0.09 [98.3% -0.04, 0.26], lower in 2 of 6 (needs 5): FAIL
+   places too high (+), before -> after: QB -29 -> -37  RB -41 -> -38  WR -32 -> -33  TE -43 -> -41
+
+The league's auctions, December's price against what each man went for the next August (7 summers): miss $7.71 -> $7.05 (lower in 5); keep him or not, right 849 -> 859 of 941
+   the league doesn't go against question 1

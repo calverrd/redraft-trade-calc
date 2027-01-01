@@ -17,8 +17,7 @@ VORP, the trade calculator, the trade chart and the League page's ROS view all r
 
 ## Influences, and what we take from each
 
-**Sean Koerner** (Action Network; FantasyPros' most accurate in-season ranker in 2015-2017 and 2023, four-time most
-accurate projections per the Fantasy Sports Trade Association):
+**A public ranker** (among the most accurate in-season rankers of the last ten years):
 - Projects each player **week by week**, with strength of schedule built into each week, then adds the weeks up. He
   reports both the rest of season and the fantasy-playoff weeks, and says those values can double as trade values.
 - His values remove bye-week noise, and he groups players into tiers; he warns that two players ranked close together
@@ -28,21 +27,20 @@ accurate projections per the Fantasy Sports Trade Association):
   every week.
 - Takeaway: stat-level, week-by-week, checked against the market, with ranges and tiers.
 
-**The Fantasy Footballers** (Andy Holloway, Jason Moore, Mike Wright; top-25 FantasyPros finishes most years
-2016-2020, after which they stopped submitting):
+**A podcast's three rankers:**
 - Their rankings are analyst-made rather than a published model, built around **usage** (how much and how a player is
   used), and the site publishes a **consensus of the three** plus each one's own rank.
 - Takeaway: usage drives everything, and averaging several independent views beats any single one. For us that means
   blending our model with Sleeper's projections, and grading against FantasyPros' consensus.
 
-**A paid 2026 draft guide** (Late-Round Fantasy Football). Its license allows personal use only, so none of its text,
+**Guide A** (paid, 2026). Its license allows personal use only, so none of its text,
 numbers or derived data go in this public repo; only general principles that are standard in the field:
 - Regression to the mean, especially for touchdowns and red-zone volume; rushing production is steadier than passing.
 - A projection is the middle of a range; upside cases (a backup whose starter gets hurt) matter for value.
 - Team environment (how much a whole offense scores) shapes every player in it.
 
-**Scott Barrett** (Fantasy Points; subscriber article, so principles only, no rankings or player names here):
-- **"Exodia" = upside relative to cost.** A must-get player is one whose league-winning ceiling is mispriced by
+**Guide B** (a subscriber article, so principles only, no rankings or player names here):
+- **Upside relative to cost.** A must-get player is one whose league-winning ceiling is mispriced by
   multiple rounds; the same player taken rounds earlier is only "a slight value." So the signal is our ceiling vs the
   market's price, not our median alone, and it should be read against the league's own platform price (he finds
   ESPN, Sleeper and Yahoo! prices differ enough to change the targets).
@@ -57,7 +55,7 @@ numbers or derived data go in this public repo; only general principles that are
 - **League scoring changes everything.** A single unusual scoring rule (points per carry, 6-point passing TDs, TE
   premium) can make a different player the best value.
 
-**Ryan Heath** (Fantasy Points; subscriber article, principles only):
+**Guide C** (a subscriber article, principles only):
 - Judges players by **points against expected points** (FPG vs XFP/G): a player scoring far above his expected points
   is due to fall back, one far below is due to rise. The model's expected-stat inputs (ffopportunity) do this.
 - Per-route usage (targets per route run, first downs per route run) as the stats that find league-winners; drops
@@ -65,7 +63,7 @@ numbers or derived data go in this public repo; only general principles that are
 - Draft ideas for Phase 4: game your own platform's ADP ("will he still be there at my next pick"), and don't stack too
   many players likely to start the season slowly.
 
-**Subvertadown** (subvertadown.com; new individual RB / WR / TE models in 2026, alongside long-running QB, K and D/ST
+**The streaming site** (new individual RB / WR / TE models in 2026, alongside long-running QB, K and D/ST
 models):
 - Tested strength of schedule with week-ahead models over 11 seasons: forecast-vs-actual correlations around 0.20 per
   week (TE about 0.15), and team defenses' points allowed carry over year to year only weakly (0.30 vs RB, 0.24 vs WR,
@@ -94,7 +92,7 @@ models):
    every league.
 6. **Ranges.** Simulate each remaining week from the model's own historical misses (by position and role) to get the
    10 / 50 / 90 percentiles of the ROS total.
-7. **Use what Barrett's ideas need** (Phase 2 for the projection pieces, Phases 3-4 for the boards):
+7. **Use what guide B's ideas need** (Phase 2 for the projection pieces, Phases 3-4 for the boards):
    - a **playoff-weighted value** next to plain ROS points: the league's playoff weeks count extra, and how much
      depends on the share of teams that make the playoffs (`settings.playoffs.teams` / `numTeams`);
    - **replacement level from the league's real free agents** once a league is synced (the best available player at
@@ -102,7 +100,7 @@ models):
    - **a weekly curve, not just a total**, so the site can see a player whose projected weeks rise (a buy window)
      or fall (a sell window);
    - **a ceiling-vs-price signal** (90th percentile against FantasyCalc value, or ADP on the league's own platform
-     in draft season) for "Exodia"-style targets;
+     in draft season) for targets whose ceiling is mispriced;
    - **contingent value for backups**: the projection if the starter misses time, weighted by that chance.
 8. **Blend.** Mix with Sleeper's weekly projections for the remaining weeks (re-scored per league), with weights fit in
    the backtest, as the weekly model already does.

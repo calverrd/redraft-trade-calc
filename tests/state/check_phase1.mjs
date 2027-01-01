@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { readEspnSeason, withEarlierSeason } from '../../assets/js/state/earlierSeason.js';
 import { execFileSync } from 'node:child_process';
 import Ajv from 'ajv';
 import { validate, unresolvedIds, save, load, clear, assertNoCredentials, STORAGE_KEY, SCHEMA_VERSION } from '../../assets/js/state/leagueState.js';
@@ -96,6 +97,7 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     b['/league/700000000000000001'] = { league_id: '700000000000000001', season: '2025', draft_id: '700000000000000002', previous_league_id: null };
     b['/draft/700000000000000002'] = { draft_id: '700000000000000002', status: 'complete' };
     b['/draft/700000000000000002/picks'] = [{ player_id: keeperPid, round: 2, roster_id: 1, is_keeper: true }];
+    for (let w = 1; w <= 18; w++) b[`/league/${L}/transactions/${w}`] ||= [];
     b[`/league/${L}/transactions/3`] = [{ status: 'complete', type: 'free_agent', adds: { [resetPid]: 2 }, status_updated: 2000 }, { status: 'complete', type: 'waiver', adds: { [earlyPid]: 3 }, status_updated: 500 }];
     const r = await syncSleeper(L, { fetchJson: F.stubFetchJson(b), index, now: NOW });
     const kh = r.state.keeperHistory;
@@ -103,9 +105,15 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     ok(kh && kh.draftSeason === 2026 && kh.players[keeperPid].kept === 2 && kh.players[keeperPid].round === 1, 'keeper history: kept in this draft and the one before = kept twice');
     ok(kh.players[resetPid].reset === true && kh.players[resetPid].kept === 0 && kh.players[earlyPid].reset === false, 'keeper history: a free-agent add after the draft resets; one before it does not');
     const rostered = new Set(r.state.teams.flatMap(t => [...t.roster, ...t.ir]));
-    ok(Object.keys(kh.players).every(id => rostered.has(id)) && !kh.players['8888'], 'keeper history: rostered players only');
+    // (Dec 31, an early reader) one drafted and on nobody's roster now is in it too, as dropped: the Trade Calc can be asked what he'd cost whoever picks him up
+    const free = Object.entries(kh.players).filter(([id]) => !rostered.has(id)); ok(free.length > 0 && free.every(([, x]) => x.reset) && Object.entries(kh.players).some(([id, x]) => rostered.has(id) && !x.reset), 'keeper history: a drafted player nobody has now counts as dropped', free.length);
+    ok(kh.before === true && kh.moves === true, 'keeper history: all of it read, and it says so');
+    // a read that fails is said: last season's draft, some weeks' pickups
+    const broke = async (...gone) => { const x = JSON.parse(JSON.stringify(b)); for (const k of gone) delete x[k]; return (await syncSleeper(L, { fetchJson: F.stubFetchJson(x), index, now: NOW })).state; };
+    for (const [k, what] of [['/league/700000000000000001', 'league'], ['/draft/700000000000000002', 'draft'], ['/draft/700000000000000002/picks', 'picks']]) { const x = (await broke(k)).keeperHistory; ok(x.before === false && x.players[keeperPid].kept === 1 && x.draftSeason === 2026, `keeper history: last season's ${what} can't be read: kept counts from this season, and it says so`); }
+    const part = await broke(`/league/${L}/transactions/3`); ok(part.keeperHistory.moves === false && part.keeperHistory.players[resetPid].reset === false && bothValid(part, 'sleeper moves'), "keeper history: a week's pickups can't be read: it says so");
     const plain = await syncSleeper(L, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index, now: NOW });
-    ok(plain.state.keeperHistory.players[keeperPid].kept === 1, 'keeper history: kept this season only = kept once');
+    ok(plain.state.keeperHistory.players[keeperPid].kept === 1 && plain.state.keeperHistory.before === false, 'keeper history: kept this season only = kept once; keepers in the first season Sleeper has came from somewhere else, so it says that the one before is missing');
     // renewed for next season: this league's draft hasn't happened; the completed one (and its transactions) is last season's
     const nb = F.sleeperBodies();
     const prevL = '700000000000000005', prevD = '700000000000000006';
@@ -117,6 +125,7 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     nb[`/league/${prevL}/transactions/12`] = [{ status: 'complete', type: 'waiver', adds: { [resetPid]: 2 }, status_updated: 5000 }];
     const rn = await syncSleeper(L, { fetchJson: F.stubFetchJson(nb), index, now: NOW });
     ok(rn.state.keeperHistory.draftSeason === 2026 && rn.state.keeperHistory.players[resetPid]?.reset === true, 'keeper history after renewal: last season\'s draft and its transactions (a reset there counts)');
+    for (const gone of [`/league/${prevL}`, `/draft/${prevD}`, `/draft/${prevD}/picks`]) { const x = JSON.parse(JSON.stringify(nb)); delete x[gone]; const y = (await syncSleeper(L, { fetchJson: F.stubFetchJson(x), index, now: NOW })).state; ok(y.keeperHistory.draftSeason === null && !Object.keys(y.keeperHistory.players).length && bothValid(y, 'renewed, unread'), `keeper history after renewal: ${gone.split('/').slice(1, 2)}${gone.endsWith('picks') ? ' picks' : ''} of last season can't be read: no draft's prices, not a made-up empty one`); }
     const red = await syncSleeper(L, { fetchJson: F.stubFetchJson(Object.assign(F.sleeperBodies(), { [`/league/${L}`]: { ...F.sleeperBodies()[`/league/${L}`], settings: { ...F.sleeperBodies()[`/league/${L}`].settings, type: 0 } } })), index, now: NOW });   // max_keepers stays 1, as Sleeper sends for real redraft leagues (Dec 23)
     ok(red.state.mode === 'redraft' && !('keeperHistory' in red.state), 'redraft league: no keeper history');
   }
@@ -218,7 +227,52 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     const kh = state.keeperHistory;
     const keeperPick = state.draft.picks.find(p => p.isKeeper);
     ok(kh && kh.draftSeason === 2026 && kh.players[keeperPick.playerId].kept === 1 && kh.players[keeperPick.playerId].amount === keeperPick.amount, 'espn: keeper history from this season\'s draft (keepers kept once, auction prices)');
-    ok(Object.values(kh.players).every(x => x.reset === false), 'espn: drops / re-adds unknown, never marked');
+    const has = new Set(state.teams.flatMap(t => [...t.roster, ...t.ir])); ok(Object.entries(kh.players).every(([id, x]) => x.reset === !has.has(id)) && Object.values(kh.players).some(x => !x.reset) && kh.before === false, 'espn: no pickup marked, none said; last season not read, and the state says so');
+    // (Dec 31) last season's draft: a keeper then and now has been kept twice; a keeper only then, or only now, hasn't
+    const last = () => F.espnRaw({ season: 2025 }), k2 = clone(raw), l2 = last();   // both have teams 1 and 2's first men as keepers
+    l2.draftDetail.picks[1].keeper = false; l2.draftDetail.picks[2].keeper = true;
+    const ids = state.draft.picks.map(p => p.playerId), two = espnToState(k2, { index, now: NOW, past: [l2] }).state;
+    ok([2, 1, 0].every((n, i) => two.keeperHistory.players[ids[i]].kept === n) && two.keeperHistory.before === true && bothValid(two, 'espn past'), 'espn: kept in both drafts = twice, in this one only = once, in last season\'s only = not', JSON.stringify(ids.slice(0, 3).map(i => two.keeperHistory.players[i])));
+    // picked up after the draft: ESPN's own word on how his team got him
+    const adds = clone(raw); adds.teams[2].roster.entries[0].acquisitionType = 'ADD'; adds.teams[3].roster.entries[0].acquisitionType = 'TRADE'; adds.teams[4].roster.entries[0].acquisitionType = 'DRAFT';
+    const ad = espnToState(adds, { index, now: NOW }).state.keeperHistory.players;
+    ok([true, false, false].every((x, i) => ad[ids[i + 2]].reset === x), 'espn: a drafted player somebody picked up later is marked (ADD), a traded or drafted one isn\'t');
+    // (Dec 31, an early reader) dropped and on nobody's roster: his price is still known
+    const gone = clone(raw), g1 = gone.teams[5].roster.entries.shift(), gp = espnToState(gone, { index, now: NOW }).state, gh = gp.keeperHistory.players[index.sleeperFromEspn(String(g1.playerId))]; ok(gh?.reset === true && gh.amount === gone.draftDetail.picks.find(p => p.playerId === g1.playerId).bidAmount && bothValid(gp, 'espn dropped'), 'espn: a drafted player on nobody\'s roster now: dropped, his price kept', JSON.stringify(gh));
+    // renewed for next season, not drafted yet: the prices are last season's
+    const next = clone(raw); next.seasonId = 2027; next.scoringPeriodId = 0; next.draftDetail = { drafted: false, inProgress: false, picks: [] };
+    ok(espnToState(clone(next), { index, now: NOW }).state.keeperHistory === undefined, 'espn: renewed, nothing read of last season: no prices (as before)');
+    const rn = espnToState(clone(next), { index, now: NOW, past: [adds, l2] }).state;
+    ok(rn.keeperHistory.draftSeason === 2026 && rn.keeperHistory.players[ids[0]].amount === 40 && rn.keeperHistory.players[ids[0]].kept === 2 && rn.keeperHistory.players[ids[2]].reset === true && bothValid(rn, 'espn renewed'), 'espn: renewed: last season\'s prices, years kept and pickups');
+    const early = clone(next); early.draftDetail.picks = [{ overallPickNumber: 1, roundId: 1, teamId: 1, playerId: raw.draftDetail.picks[0].playerId, keeper: true, bidAmount: 45 }];
+    ok(espnToState(early, { index, now: NOW, past: [adds, l2] }).state.keeperHistory.draftSeason === 2026, 'espn: keepers entered before the draft don\'t pass for a draft');
+    const zero = clone(raw); zero.draftDetail.picks[0].roundId = 0; zero.draftDetail.picks[0].overallPickNumber = 0;
+    ok(espnToState(zero, { index, now: NOW }).state.keeperHistory.players[ids[0]]?.amount === 40, 'espn: an auction keeper with no round of his own keeps his price');
+    // the sync asks for what it needs and no more
+    const ask = async (first, bad = []) => { const seen = []; const r = await syncEspn(F.ESPN_LEAGUE, first.seasonId, { index, now: NOW, fetchFn: async url => { const y = Number(url.match(/seasons\/(\d+)/)[1]); if (!url.includes('scoringPeriodId')) seen.push(`${y}:${url.split('?')[1].replaceAll('view=', '')}`);
+      return bad.includes(y) ? { ok: false, status: 404 } : { ok: true, status: 200, json: async () => (y === first.seasonId ? clone(first) : F.espnRaw({ season: y })) }; } }); return { seen: seen.slice(1), kh: r.state.keeperHistory, warnings: r.warnings }; };
+    const plain = clone(raw); plain.draftDetail.picks.forEach(p => { p.keeper = false; });
+    const redraft = clone(raw); redraft.settings.draftSettings.keeperCount = 0;
+    const [a, b, c, d, e] = [await ask(raw), await ask(plain), await ask(redraft), await ask(next), await ask(raw, [2025])];
+    ok(a.seen.join() === '2025:mDraftDetail&mRoster' && a.kh.players[ids[0]].kept === 2, 'espn sync: this season\'s keepers: last season\'s draft too', a.seen.join());
+    ok(b.seen.length === 0 && b.kh.before === true && c.seen.length === 0 && c.kh === undefined, 'espn sync: no keepers this season, or no keeper league: nothing more asked', b.seen.concat(c.seen).join());
+    ok(d.seen.map(x => x.slice(0, 4)).join() === '2026,2025' && d.kh.draftSeason === 2026 && d.kh.players[ids[0]].kept === 2, 'espn sync: renewed: the last two drafts', d.seen.join());
+    ok(e.kh.players[ids[0]].kept === 1 && e.kh.before === false, 'espn sync: last season can\'t be read: the sync goes on, kept counts from this season and the state says so');
+  }
+  { // (Dec 31, the owner: "the auction keeper has been on espn but I believe will be transitioning over to sleeper as well") last season's prices brought along
+    const e25 = F.espnRaw({ season: 2025 }), e26 = clone(raw); e25.draftDetail.picks[1].keeper = false; e26.teams[5].roster.entries.shift();
+    const web = (miss = []) => { const seen = []; return { seen, fetchFn: async url => { const y = Number(url.match(/seasons\/(\d+)/)[1]); seen.push(y); return miss.includes(y) ? { ok: false, status: 401 } : { ok: true, status: 200, json: async () => clone(y === 2026 ? e26 : e25) }; } }; };
+    const w = web(), e = await readEspnSeason('9000001', 2026, { index, fetchFn: w.fetchFn }), direct = espnToState(clone(e26), { index, now: NOW, past: [e25] }).state, h = direct.keeperHistory;
+    ok(w.seen.join() === '2026,2025' && e.auction && e.season === 2026 && e.before && Object.keys(e.players).length === Object.keys(h.players).filter(x => !x.startsWith('espn:')).length && Object.entries(e.players).every(([id, p]) => JSON.stringify(p) === JSON.stringify(h.players[id])) && Object.values(e.players).some(p => p.reset), 'espn season for a moved league: the prices, years kept and drops a sync of it has', Object.keys(e.players).length);
+    const cold = await readEspnSeason('9000001', 2026, { index, fetchFn: web([2025]).fetchFn }); ok(cold.before === false && Object.values(cold.players).every(p => p.kept < 2), '... the season before it unreadable: said');
+    let said = ''; try { await readEspnSeason('9000001', 2026, { index, fetchFn: web([2026]).fetchFn }); } catch (x) { said = x.message; } ok(/private/.test(said), '... a private league: an error that says so', said);
+    const none = clone(e26); none.draftDetail = { drafted: false, picks: [] }; said = ''; try { await readEspnSeason('1', 2026, { index, fetchFn: async () => ({ ok: true, status: 200, json: async () => clone(none) }) }); } catch (x) { said = x.message; } ok(/no 2026 draft/.test(said), '... no draft that season: an error, nothing saved', said);
+    const now = { ...direct, platform: 'sleeper', season: 2027, draftType: 'auction', keeperHistory: { draftSeason: null, players: {}, before: false, moves: true } }, on = withEarlierSeason(now, e);
+    ok(on.keeperHistory.draftSeason === 2026 && on.keeperHistory.players === e.players && bothValid(on, 'moved league') && now.keeperHistory.draftSeason === null, 'moved, not drafted yet: that season\'s prices are the league\'s');
+    const once = Object.keys(e.players).find(id => e.players[id].kept === 1), twice = Object.keys(e.players).find(id => e.players[id].kept === 2), nope = Object.keys(e.players).find(id => e.players[id].kept === 0);
+    const y27 = { ...now, keeperHistory: { draftSeason: 2027, before: false, moves: true, players: Object.fromEntries([once, twice, nope].map(id => [id, { round: 1, amount: 33, kept: 1, reset: false }])) } }, z = withEarlierSeason(y27, e).keeperHistory;
+    ok(once && twice && nope && [2, 2, 1].every((k, i) => z.players[[once, twice, nope][i]].kept === k) && z.players[once].amount === 33 && z.before === true, 'drafted there since: kept in both = twice, by this season\'s price');
+    ok([null, { ...e, auction: false }].every(x => withEarlierSeason(now, x) === now) && withEarlierSeason({ ...y27, keeperHistory: { ...y27.keeperHistory, draftSeason: 2028 } }, e).keeperHistory.players[once].kept === 1 && withEarlierSeason({ ...now, mode: 'redraft' }, e).keeperHistory.draftSeason === null && withEarlierSeason({ ...now, season: 2026 }, e).keeperHistory.draftSeason === null, 'nothing read, the other kind of draft, two seasons on, a redraft league, the same season: the league as it is');
   }
   ok(state.settings.scoring.rec === 1 && state.settings.scoring.bonus_rec_te === 0.5 && state.settings.scoring.pass_yd === 0.04, 'espn: scoring mapped, TE premium as bonus_rec_te 0.5');
   ok(warnings.some(w => /stat ids 80/.test(w)), 'espn: unmapped scoring rule reported');
@@ -265,8 +319,8 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   const calls = [];
   const fetchFn = async (url, opts) => { calls.push({ url, opts }); return { ok: true, status: 200, json: async () => F.espnRaw() }; };
   const { state } = await syncEspn(F.ESPN_LEAGUE, 2026, { index, creds: { espn_s2: S2, swid: SWID }, workerUrl: 'https://proxy.example.workers.dev', fetchFn, now: NOW });
-  ok(calls.length === 14 && calls.every(c => c.url === 'https://proxy.example.workers.dev' && c.opts.method === 'POST'), 'private ESPN: the league plus 13 past weeks, every request to the Worker');
-  ok(calls.slice(1).every((c, i) => JSON.parse(c.opts.body).scoringPeriodId === i + 1 && JSON.parse(c.opts.body).views.join() === 'mMatchupScore,mScoreboard'), 'private ESPN: past weeks asked for one scoring week each');
+  ok(calls.length === 15 && calls.every(c => c.url === 'https://proxy.example.workers.dev' && c.opts.method === 'POST') && JSON.parse(calls[14].opts.body).season === 2025, 'private ESPN: the league, 13 past weeks and last season\'s draft, every request to the Worker');
+  ok(calls.slice(1, 14).every((c, i) => JSON.parse(c.opts.body).scoringPeriodId === i + 1 && JSON.parse(c.opts.body).views.join() === 'mMatchupScore,mScoreboard'), 'private ESPN: past weeks asked for one scoring week each');
   const sent = JSON.parse(calls[0].opts.body);
   ok(sent.espn_s2 === S2 && sent.swid === SWID && sent.views.length === 5, 'private ESPN: cookies go only in the Worker request body');
   const store = F.memoryStorage();
@@ -282,7 +336,7 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   // public league: direct GET, no cookies anywhere
   const pub = [];
   await syncEspn(F.ESPN_LEAGUE, 2026, { index, fetchFn: async (url, opts) => { pub.push({ url, opts }); return { ok: true, status: 200, json: async () => F.espnRaw() }; } });
-  ok(pub.length === 14 && pub.slice(1).every((c, i) => c.url.endsWith(`view=mMatchupScore&view=mScoreboard&scoringPeriodId=${i + 1}`) && !c.opts) && pub[0].url.startsWith('https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/9000001?view=mSettings') && !pub[0].opts, 'public ESPN: direct GET with the five views, then one GET per past week, no options');
+  ok(pub.length === 15 && pub.slice(1, 14).every((c, i) => c.url.endsWith(`view=mMatchupScore&view=mScoreboard&scoringPeriodId=${i + 1}`) && !c.opts) && pub[0].url.startsWith('https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/9000001?view=mSettings') && !pub[0].opts, 'public ESPN: direct GET with the five views, then one GET per past week, no options');
   let e401 = '';
   try { await syncEspn(F.ESPN_LEAGUE, 2026, { index, fetchFn: async () => ({ ok: false, status: 401 }) }); } catch (e) { e401 = e.message; }
   ok(/private/.test(e401), 'public ESPN: a 401 says the league is private');

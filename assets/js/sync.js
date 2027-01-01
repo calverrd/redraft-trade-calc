@@ -1,9 +1,9 @@
 // Reading a league and saving it: one path for the League tab's Sync button and for any tab that finds the saved league too old to give advice from.
 import { validate, unresolvedIds, save, load } from './state/leagueState.js?v=23d65e3d';
-import { syncSleeper } from './adapters/sleeper.js?v=8ed7c772';
-import { syncEspn } from './adapters/espn.js?v=74a8f475';
+import { syncSleeper } from './adapters/sleeper.js?v=7b3353af';
+import { syncEspn } from './adapters/espn.js?v=103d6ae0';
 import { playedSince } from './engines/gameClock.js?v=a6614dfd';
-import { ESPN_WORKER_URL } from './config.js?v=f57e15f9';
+import { ESPN_WORKER_URL } from './config.js?v=80027ecf';
 
 let schemaP = null;
 // no-cache: asked for again each visit, so new code never checks a league against an old copy of the schema (Pages caches files for 10 minutes)

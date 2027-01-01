@@ -1,10 +1,10 @@
 // Cheat Sheet (owner, Dec 19): every position side by side, ranked by this league's projections, rest of season or one
 // week, with each player marked as yours (blue ✓), the compared team's or a free agent (green +), or another team's.
 import { h, segBtn as btn, segGroup as group, teamSelect, warnings, injuryMark } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=1294c4b3';
-import { weekSource } from '../engines/vorp.js?v=fb6f62d6';
+import { getModel, fmt, myTeam, setMyTeam, teamName } from '../model.js?v=aacbb8dc';
+import { weekSource } from '../engines/vorp.js?v=ceb150ad';
 import { kdstScoringText, kdstStarted } from '../engines/kdst.js?v=8740fb5e';
-import { timeText } from '../engines/freshness.js?v=3667a64f';
+import { timeText } from '../engines/freshness.js?v=bf483296';
 import { cheatSheet, CHEAT_POS } from '../engines/cheatsheet.js?v=55046137';
 
 const S = { mode: 'ros', week: null, vs: 'free', hide: false, pos: 'All' };
@@ -20,7 +20,7 @@ export async function render(el) {
   try { m = await getModel(); } catch (e) { status.textContent = `Couldn't load the player data (${e.message}). Try again in a moment.`; status.className = 'text-sm text-red-600'; return; }
   status.remove();
   const { state, table } = m;
-  const early = m.notes(['ros']).length > 0 && !table.proj.inSeason;   // Weeks 1-3, or the file didn't load: weeks are left, projections aren't there
+  const early = m.notes(['ros']).length > 0 && !table.proj.inSeason;   // Week 1, or the file didn't load: weeks are left, projections aren't there
   if (!early && !(table.proj.inSeason && table.proj.weeks.length)) { el.append(h('p', { class: 'text-sm', 'data-cheat-empty': '1' }, state && state.currentWeek < 1 ? "The season hasn't started. The Pre-Season tab has the rankings for your draft." : 'No fantasy weeks left to project this season. The Pre-Season tab has next season\'s rankings.')); return; }
   const warn = warnings(m.notes(['league', 'ros', 'sleeper', 'week', 'kdst', 'depth', 'clock']));
   if (warn) el.append(warn);

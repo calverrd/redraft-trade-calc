@@ -7,8 +7,8 @@
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
 import { mapEspnScoring } from './scoringMap.js?v=a370b127';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=8ed7c772';
-import { playoffRounds } from '../engines/vorp.js?v=fb6f62d6';
+import { playoffByes } from './sleeper.js?v=7b3353af';
+import { playoffRounds } from '../engines/vorp.js?v=ceb150ad';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];
@@ -74,8 +74,31 @@ export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetc
   return r.json();
 }
 
-/** Pure: raw ESPN league JSON -> { state, warnings }. */
-export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
+// what the keeper prices need of an earlier season: its draft, and its last rosters for who was dropped and picked up again
+export const PAST_VIEWS = ['mDraftDetail', 'mRoster'];
+const hasDrafted = r => !!(r?.draftDetail?.drafted || r?.draftDetail?.inProgress);
+/** Keeper history (the Keepers tab and the Trade Calc) from ESPN's own records. reads: raw league reads, newest season first. The latest season that has drafted gives
+ *  each drafted player's price (one nobody has now counts as dropped: whoever wants him has to pick him up) and whether he was a keeper; the season before it, whether he was one then too (kept twice, a league's limit); that season's rosters,
+ *  whether somebody picked him up after the draft (acquisitionType ADD: he was dropped). A trade after such a pickup hides it (TRADE).
+ *  Until Dec 31 only this season's draft was read: a player kept two years running counted as kept once, no drop was known, and a league renewed for next season had
+ *  no prices at all until it drafted again. before: could the season before be read when it mattered? */
+export function espnKeeperHistory(reads, { rostered, idOf, auction }) {
+  const at = reads.findIndex(hasDrafted), d0 = at < 0 ? reads.find(r => r?.draftDetail?.picks?.length) : reads[at];
+  if (!d0) return null;
+  const d1 = reads[reads.indexOf(d0) + 1] || null, wasKept = new Set((d1?.draftDetail?.picks || []).filter(p => p.keeper).map(p => String(p.playerId)));
+  const added = new Set((d0.teams || []).flatMap(t => t.roster?.entries || []).filter(e => e.acquisitionType === 'ADD').map(e => String(e.playerId)));
+  const players = {}; let asked = false;
+  for (const p of d0.draftDetail.picks || []) {
+    const id = p.playerId == null ? null : idOf(String(p.playerId)), round = auction ? Math.max(1, num(p.roundId)) : num(p.roundId);   // an auction has no real rounds
+    if (!id || round < 1) continue;
+    if (p.keeper) asked = true;
+    players[id] = { round, amount: Math.max(0, num(p.bidAmount)), kept: p.keeper ? (wasKept.has(String(p.playerId)) ? 2 : 1) : 0, reset: added.has(String(p.playerId)) || !rostered.has(id) };
+  }
+  return { draftSeason: num(d0.seasonId), players, before: !asked || !!d1 };
+}
+
+/** Pure: raw ESPN league JSON -> { state, warnings }. past: the season(s) before it, newest first, for a keeper league's prices. */
+export function espnToState(raw, { index, now = new Date(), weeks = {}, past = [] }) {
   const warnings = [];
   const s = raw.settings || {};
   const season = num(raw.seasonId);
@@ -254,13 +277,11 @@ export function espnToState(raw, { index, now = new Date(), weeks = {} }) {
     },
     ...(lineups ? { lineups } : {}), ...(bracket ? { bracket } : {})
   };
-  // Keepers tab: this season's draft only (ESPN's league read has no earlier drafts or drop / re-add history), so
-  // "times kept" is 1 for this season's keepers and resets aren't known
-  if (state.mode === 'keeper' && (dd.drafted || picks.length)) {
+  // Keepers tab and Trade Calc: what each rostered player cost, how often he's been kept, whether he was dropped since
+  if (state.mode === 'keeper') {
     const rostered = new Set(state.teams.flatMap(t => [...t.roster, ...t.ir]));
-    const kp = {};
-    for (const p of picks) if (rostered.has(p.playerId) && p.round >= 1) kp[p.playerId] = { round: p.round, amount: Math.max(0, p.amount), kept: p.isKeeper ? 1 : 0, reset: false };
-    state.keeperHistory = { draftSeason: season, players: kp };
+    const kh = espnKeeperHistory([raw, ...past], { rostered, idOf: eid => index.sleeperFromEspn(eid) || `espn:${eid}`, auction: draftType === 'auction' });
+    if (kh) state.keeperHistory = kh;
   }
   return { state, warnings, leftOut };
 }
@@ -279,8 +300,19 @@ export async function syncEspn(leagueId, season, { index, creds, workerUrl, fetc
   }
   const weeks = {}, missed = [];
   list.forEach((w, i) => { if (got[i]) weeks[w] = got[i]; else missed.push(w); });
-  const out = espnToState(raw, { index, now, weeks });
+  const out = espnToState(raw, { index, now, weeks, past: await pastDrafts(raw, leagueId, season, { creds, workerUrl, fetchFn }) });
   if (missed.length) out.warnings.push(`Week(s) ${missed.join(', ')} couldn't be read, so their lineups are missing (kicker and defense values use the other weeks)`);
+  return out;
+}
+
+/** The earlier seasons a keeper league's prices need, newest first: one read when this season has drafted with keepers (who was one last year too?); before this season's
+ *  draft, last season's (the prices), and the one before it if last season had keepers. A read that fails ends the list: the sync goes on with what it has. */
+async function pastDrafts(raw, leagueId, season, how) {
+  if (!(num(raw.settings?.draftSettings?.keeperCount) > 0)) return [];
+  const out = [], keepers = r => (r?.draftDetail?.picks || []).some(p => p.keeper);
+  const read = async back => { try { out.push(await fetchEspnLeague(leagueId, Number(season) - back, { ...how, views: PAST_VIEWS })); return true; } catch { return false; } };
+  if (hasDrafted(raw)) { if (keepers(raw)) await read(1); return out; }
+  if (await read(1) && keepers(out[0])) await read(2);
   return out;
 }
 

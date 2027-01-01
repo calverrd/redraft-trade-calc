@@ -7,7 +7,7 @@
 // FLEX / SF split by `eligible`). Kickers and defenses have no market value: the league's starting K / DST slots are
 // filled with the best ones (this season's points per start in the league, else none) at VORP 0, so they go for the
 // minimum bid and take their roster spots.
-import { replacementBaselines, totalRosterSpots, kdstRates } from './vorp.js?v=fb6f62d6';
+import { replacementBaselines, totalRosterSpots, kdstRates } from './vorp.js?v=ceb150ad';
 
 // "Studs-and-Duds" exponent on VORP: 1.0 = dollars proportional to VORP, higher = more of the money on the top players.
 // Default 1.20 and the 1.0-1.35 range are the spec's (CLAUDE.md §3B), a common auction-value setting; not fitted here.
@@ -18,7 +18,7 @@ export const poolSize = settings => settings.numTeams * totalRosterSpots(setting
 
 /** Draft value per player: [{id, pos, value}] from the value table. Preseason (no week played) the FantasyCalc redraft
  *  value is for the season being drafted; after that, a draft is next season's, so it's the next-year blend
- *  (table.nextYear: the Keepers tab's 0.6 redraft + 0.4 dynasty). */
+ *  (table.nextYear: the Keepers tab's, engines/nextSeason.js). */
 export function draftValues(table, state) {
   const preseason = !state || (state.currentWeek || 0) <= 1;
   const src = preseason || !table.nextYear?.size ? new Map([...table.market].map(([id, m]) => [id, m.value])) : table.nextYear;
@@ -53,7 +53,7 @@ export function draftVorp(vals, settings, state = null, names = () => null) {
 // for value over replacement to the power 1.20 (below), which put 39% of the money on the 12 dearest players; real rooms spend 28-29%.
 // scripts/backtests/auction_prices/. "Studs and duds" raises the shares to a power: 1 = as real rooms pay.
 export const PRICE = { rate: { QB: 0.391, RB: 0.316, WR: 0.311, TE: 0.381 }, weight: { QB: 0.828, RB: 0.918, WR: 0.903, TE: 1 }, shape: 1.054 };
-export const TILT = { min: 0.85, max: 1.15, default: 1 };
+export const TILT = { min: 0.85, max: 1.15, default: 1 };   // how far the slider goes either way: judgement, untested
 const SKILL = ['QB', 'RB', 'WR', 'TE'];
 /** One starting quarterback a team: the curve was fit there. Superflex and two-QB leagues keep the older rule. */
 export const oneQb = settings => settings.starterSlots.filter(s => s.eligible.includes('QB')).reduce((a, s) => a + s.count, 0) <= 1;

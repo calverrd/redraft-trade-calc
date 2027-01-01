@@ -98,8 +98,12 @@ def load():
     g = g[(g.game_type == "REG") & g.season.isin(SEASONS)]
     tg = pd.concat([g[["season", "week", "home_team", "away_team"]].rename(columns={"home_team": "team", "away_team": "opp"}),
                     g[["season", "week", "away_team", "home_team"]].rename(columns={"away_team": "team", "home_team": "opp"})])
-    # nflverse stats and schedules use the same team codes except a few relocations handled the same in both
-    return df, tg
+    # (Jan 1 2027) the schedule calls a team that has moved by that year's name, the stats by today's in every season: its players had no games left and fell out of the training
+    # rows, 448 of the 30,548 of 2016-2025 (the dynasty site's J30, mended there on Dec 28 and not here)
+    return df, tg.replace({"team": MOVED, "opp": MOVED})
+
+
+MOVED = {"OAK": "LV", "SD": "LAC", "STL": "LA"}
 
 
 # ---------------------------------------------------------------- features at a cutoff

@@ -121,10 +121,11 @@ const ev = s => vm.runInContext(s, ctx), J = s => JSON.parse(ev(`JSON.stringify(
   else {
     const py = `import sys, json, importlib.util\nsys.argv = ['kdst_log.py', '/none', 'data']\ns = importlib.util.spec_from_file_location('m', 'scripts/proj/kdst_log.py'); m = importlib.util.module_from_spec(s); s.loader.exec_module(m)\nprint(json.dumps({w: m.ours(${season}, w) for w in ${JSON.stringify(left)}}))`;
     const K = JSON.parse(execFileSync('python3', ['-c', py], { cwd: ROOT, maxBuffer: 16 << 20 }).toString());
-    const page = J(`(() => { const F = STATS.files[${season}], K = kProjector(F, K_STD_SC, false), D = dstProjector(F, DEF_STD_SC, false, linesIdx()), o = {};
-      LINES.data.g.filter(g => ${JSON.stringify(left)}.includes(g[0])).forEach(g => [[g[1], g[2]], [g[2], g[1]]].forEach(([t, u]) => { const k = K.projOf(teamKey(t), teamKey(u), g[0]), d = D.projOf(teamKey(t), teamKey(u), g[0]); o[g[0] + '|' + t] = [k && k.pj, d && d.pj]; })); return o; })()`);
+    // (Jan 1 2027) a week that has begun: the script's number for it leaves out the week's own games, so the page gets a file without them too, and a game already over isn't asked for
+    const page = J(`(() => { const o = {}; for (const w of ${JSON.stringify(left)}) { const F0 = STATS.files[${season}], F = { ...F0, weeks: 'before ' + w, k: F0.k.filter(r => r.w < w), def: F0.def.filter(r => r.w < w) }, K = kProjector(F, K_STD_SC, false), D = dstProjector(F, DEF_STD_SC, false, linesIdx());
+      LINES.data.g.filter(g => g[6] == null && g[0] === w).forEach(g => [[g[1], g[2]], [g[2], g[1]]].forEach(([t, u]) => { const k = K.projOf(teamKey(t), teamKey(u), g[0]), d = D.projOf(teamKey(t), teamKey(u), g[0]); o[g[0] + '|' + t] = [k && k.pj, d && d.pj]; })); } return o; })()`);
     const rows = Object.entries(page).map(([k, v]) => { const [w, t] = k.split('|'); return [k, v, (K[w] || {})[t]]; }), bad = rows.filter(([, v, s]) => !s || !v || Math.abs(v[0] - s[0]) > 0.00501 || Math.abs(v[1] - s[1]) > 0.00501);
-    ok(rows.length >= 24 && !bad.length, `kickers and defenses: page = script for all ${rows.length} team-games left`, JSON.stringify(bad.slice(0, 3)));
+    ok(rows.length >= 2 && rows.length === 2 * lines.g.filter(g => g[6] == null).length && !bad.length, `kickers and defenses: page = script for all ${rows.length} team-games left`, JSON.stringify(bad.slice(0, 3)));
   }
 }
 

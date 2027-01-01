@@ -98,8 +98,8 @@ backtests above are the evidence.
 - On a Monday the site is on the next week already, and an Out or Doubtful tag on one of Monday night's teams is about tonight's game: it counts for that one, not for the next week (Dec 23).
 - Still untested: the FAAB rule (4% per point a week), the kicker and defense shrink, and Sleeper's projections for weeks
   beyond the next (weekly snapshots started Dec 18; gradable in 2027).
-- Weeks 1-3 have no rest-of-season projections: the model starts in Week 4. A consensus-based version is the clearest
-  next gain, and there is all summer to build it.
+- Weeks 1-3 had no rest-of-season projections: the model starts in Week 4. Built Dec 31 and held for September 2027:
+  `scripts/backtests/early_weeks/PLAN.md`.
 - (Dec 23, audit) Every tab reads Sleeper's stat lines live for the week the site is on, as Stats always did. `sleeper_week.json`
   is what they use when Sleeper doesn't answer.
 - (Dec 23, audit, owner) Old FantasyCalc values don't exist, so from now on one copy a week is kept in `data/snapshots/values/` (`scripts/snapshot_values.py`; the first is Dec 19's). A season of them

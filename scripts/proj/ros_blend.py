@@ -12,7 +12,7 @@ import numpy as np
 
 # FantasyPros' rest-of-season PPR position pages, as DynastyProcess names them
 PAGES = ["/nfl/rankings/ros-qb.php", "/nfl/rankings/ros-ppr-rb.php", "/nfl/rankings/ros-ppr-wr.php", "/nfl/rankings/ros-ppr-te.php"]
-UNRANKED = 150
+UNRANKED = 150   # see above
 
 
 def flags(tag):

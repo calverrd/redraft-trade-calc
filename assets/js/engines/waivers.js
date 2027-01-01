@@ -5,8 +5,8 @@
 //   their next four, 5.5 in the old order. So the arrow is a note now.
 //   It's a forecast for games he plays, so whoever is expected to miss more than half of what's left isn't on the list; the best of those are named (away).
 //   Weekly Streamers: QB / TE / K / DST free agents by next week's projection, at the positions the league starts.
-//   Bids: what each free agent adds to your best lineup for the rest of the fantasy season. FAAB leagues get a
-//   suggested bid as a share of your remaining budget; rolling / reverse-standings leagues get a claim order.
+//   Claims: what each free agent adds to your best lineup for the rest of the fantasy season, most first. FAAB leagues get what other leagues paid
+//   by position beside it (leaguesPaid), and no bid for one player: J126 below.
 // Once a week's games are on (Dec 22): nobody whose game has kicked off is a streamer, and a bid counts him only from the next week on, around
 // the starters of yours who are already set. If your lineup hasn't been read, bids leave this week out: which spots are open isn't known.
 // A full roster has to drop somebody for each add (Dec 23): the bid names him, the player whose going costs your best lineup least over the same
@@ -14,12 +14,16 @@
 // While a week is on, a player whose game has started can't be dropped until it's over (Gemini, Dec 23). So each add is priced two ways and the better
 // one shown: now, for somebody who hasn't played; or after the week (later), for anybody, counting only the weeks after it. Neither possible: no bid.
 import { roleForecast, usageFor, MOSTLY_OUT } from './mispricing.js?v=5434690d';
+import { BID_PRICES } from './bidPrices.js?v=5afd26b0';
 import { rosLineupPoints, countedWeeks } from './lineup.js?v=2f55d2d9';
 
-// Suggested bid: 4% of your remaining FAAB per point a week your best lineup gains (10 points a week = 40%), capped at
-// 100%. A judgement call for a starting point, not fitted: it puts a weekly starter-level upgrade (8-12 points) at
-// roughly a third of the budget, the size of a top waiver add. The page says so and shows the gain behind it.
-export const FAAB_PCT_PER_POINT = 4;
+// No suggested bid (Dec 31 2026). It was 4% of the money left per point a week, a judgement. J126 (scripts/backtests/faab_bids) held it and a price fitted on what a man adds against a plain table of what leagues paid by week and position, on 1,387
+// league-seasons: the fitted price did no better than the table (loss 1.600 against 1.599), the 4% worse (1.734). What managers pay hardly goes with what we say a man adds (rank agreement -0.01 to 0.10), so the gain says who helps you and the table what it usually takes.
+// The week the next claims run in: this one, or the one after while this week's games are on. Weeks past the last one counted (16) use that one.
+export function leaguesPaid(state, week) {
+  const starts = pos => state.settings.starterSlots.reduce((a, s) => a + (s.eligible.includes(pos) ? s.count : 0), 0), w = Math.min(Math.max(1, week), BID_PRICES.RB.length);
+  return { week: w, rows: ['QB', 'RB', 'WR', 'TE'].filter(starts).map(pos => { const [mid, four, ten] = BID_PRICES[pos === 'QB' && starts('QB') > 1 ? 'QB2' : pos][w - 1]; return { pos, mid, four, ten }; }) };   // percent of the starting budget
+}
 // Two drops this close cost the same, so trade value picks between them: the same 0.05 points below which a bid isn't listed (Dec 23, a display cut).
 export const SAME_COST = 0.05;
 // Your last backup quarterback counts as this many points dearer to drop, unless the player coming in is one (Dec 24). He adds nothing to an average projection, yet dropping a quarterback really cost 4 to 6 points
@@ -27,6 +31,7 @@ export const SAME_COST = 0.05;
 // weeks [0.08, 0.22] and 0.30 by Week 15 [0.17, 0.43], ahead in 18 of 18 weeks (one-QB leagues +0.21, superflex and two-QB, where the third one is the spare, +0.50); 1 was fitted on 2026, and 2 to 16 did the same (scripts/backtests/season_replay/drops.py). Only for choosing who goes: the gain shown is
 // the real one.
 export const QB_KEEP = 1;
+// how many rows the Waivers tab's lists show (15 stashes, 5 streamers, 15 bids, 5 on the way back): display, by judgement
 export const STASH_SIZE = 15, STREAM_SIZE = 5, BID_SIZE = 15, AWAY_SIZE = 5;
 
 /** Every player in the value table who isn't on a roster or IR in the synced league. */
@@ -90,10 +95,6 @@ export function waiverBoards({ state, table, usage: usageIn, teamId, progress = 
   const faab = state.settings.waivers.type === 'faab';
   // a team can be below 0 (spent traded-in FAAB): nothing left to bid
   const remaining = team ? Math.max(0, team.faabRemaining) : 0, budget = team ? team.faabBudget : 0;
-  bids.forEach((b, i) => {
-    b.priority = i + 1;
-    b.pct = faab ? Math.min(100, Math.round(b.perWeek * FAAB_PCT_PER_POINT)) : null;
-    b.dollars = faab ? Math.floor(remaining * b.pct / 100) : null;
-  });
-  return { fa, stashes, away, streamers, bids, faab, remaining, budget, nextWeek: w, live: !!live, weeks, openSpots, locked, lastWeek: weeks.length === 1 ? weeks[0] : null };   // weeks: the ones the bids count
+  bids.forEach((b, i) => { b.priority = i + 1; });
+  return { paid: faab && w != null ? leaguesPaid(state, live ? w + 1 : w) : null, fa, stashes, away, streamers, bids, faab, remaining, budget, nextWeek: w, live: !!live, weeks, openSpots, locked, lastWeek: weeks.length === 1 ? weeks[0] : null };   // weeks: the ones the bids count
 }

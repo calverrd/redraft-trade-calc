@@ -26,7 +26,7 @@ jobs:
         # is kept in data/snapshots/values, later ones change nothing
         if: success() || failure()
         run: python3 scripts/snapshot_values.py
-      - name: Rest-of-season projections (scripts/proj/build_ros.py; skips before Week 4 and after the season)
+      - name: Rest-of-season projections (scripts/proj/build_ros.py; skips until Week 1 is over and after the season)
         id: ros
         if: success() || failure()
         run: |

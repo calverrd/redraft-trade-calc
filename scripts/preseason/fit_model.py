@@ -8,6 +8,7 @@ Writes:
   data/preseason_model.json   the call model for each board season (each fit only on earlier seasons), price curves, the odds
                               fits, and the track record the page shows
   data/preseason/2026.json    the 2026 look-back board (model fit on 2012-2025, results through Week 15)
+  data/preseason/next_season.json   where each position usually goes in August (the last five summers), for the keeper pages (next_season.py)
 Every number on the page about how the calls did comes from this file, so a change to the code shows up on the page.
 
 To add a season: history.py's SEASONS and KICKOFF, then LAST_FIT, TEST and the board keys here ('2027' = the next draft).
@@ -18,7 +19,7 @@ from datetime import datetime, timezone
 import numpy as np
 sys.path.insert(0, os.path.dirname(__file__))
 from preseason import POS, WEEKS, MAXADP, SIGNALS, FLOP, ODDS, ranges, fit, predict, price_curves, waiver_levels, odds_features, odds, board_entry
-import history, simulate
+import history, next_season, simulate
 
 ROOT = history.ROOT
 FIRST, LAST_FIT, TEST = 2012, 2025, 2026      # 2026 was run once, after everything else was settled (report)
@@ -232,7 +233,8 @@ def main():
     entries = look_back(rows, models[str(TEST)], coef[str(TEST)])
     board = dict(season=TEST, built=built, kind='lookback', weeks=WEEKS, adp_source='Sleeper PPR ADP, frozen at kickoff', players=entries, kdst=old.get('kdst', []))
     os.makedirs(os.path.dirname(look), exist_ok=True); json.dump(board, open(look, 'w'), separators=(',', ':'))
-    print('wrote data/preseason_model.json and data/preseason/2026.json;', len(entries), 'players')
+    next_season.write_places(ROOT, rows, TEST)
+    print('wrote data/preseason_model.json, data/preseason/2026.json and the usual August places;', len(entries), 'players')
 
 if __name__ == '__main__':
     main()

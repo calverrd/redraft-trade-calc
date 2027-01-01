@@ -51,7 +51,7 @@ fc-history.json) and is the obvious next lab.
 | TD flag 2, opportunity flag 2 PPG | `TD_FLAG`, `OPP_FLAG` | Judgement, not fitted. |
 | Board cut 10 points, 25 per board | `BOARD_CUT`, `BOARD_SIZE` | Judgement; display. |
 | Equal weights on the 3 production reads | `mispricing` | Judgement (not backtested). |
-| FAAB 4% of remaining per point a week, cap 100% | `FAAB_PCT_PER_POINT` | Judgement: a weekly starter-level upgrade (8-12 pts) = about a third of the budget. Not fitted. |
+| What it took in other leagues, by position and week | `bidPrices.js` (`BID_PRICES`), `leaguesPaid` | Counts: 125,003 players won in 779 public leagues with a bid budget, 2023 to 2026, Weeks 1 to 16 (`scripts/backtests/faab_bids/prices.py`). In place of the 4% a point since Dec 31, 2026: J126 tested that and a fitted price against a plain table by week and position: the fitted price did no better, the 4% did worse. |
 | 15 stashes, 5 streamers per position, 15 bids | `waivers.js` | Display. |
 | usage.json minimum 300 players | `build_usage.py` | Sanity floor (a week has ~450 with Sleeper ids). |
 

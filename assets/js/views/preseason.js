@@ -5,16 +5,23 @@
 // data/preseason_model.json, written by scripts/preseason/fit_model.py. The 2026 board is a look-back: what the board
 // would have said before the season (model fit on 2012-2025), next to how each player did.
 import { h, ACC, POS_TEXT, searchKey } from './dom.js?v=f1d33c6b';
-import { getModel, fmt } from '../model.js?v=1294c4b3';
-import { marketFormat } from '../engines/trade.js?v=745e9356';
-import { buildKeeperCtx, solve } from '../engines/keeper.js?v=aff17af0';
-import { rankBoard, tiers, draftLists, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=bdb68c3c';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=7a0a8843';
+import { getModel, fmt, myTeam } from '../model.js?v=aacbb8dc';
+import { marketFormat } from '../engines/trade.js?v=87eb766b';
+import { buildKeeperCtx, solve } from '../engines/keeper.js?v=7d983b54';
+import { tiers, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=bdb68c3c';
+import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=80f8e7c1';
+import { boardNow } from '../engines/editions.js?v=aef78a42';
+import { guide } from './guide.js?v=d42a4220';
+import { nextDraft } from './nextDraft.js?v=bd992b91';
 
 const MODEL_URL = './data/preseason_model.json';
 const INDEX_URL = './data/preseason/index.json';
 const boardUrl = s => `./data/preseason/${s}.json`;
 const historyUrl = s => `./data/preseason/history/${s}.json`;
+const editionsUrl = s => `./data/preseason/editions/${s}.json`;
+const FACTS_URL = './data/preseason/positions.json';
+const MODE_KEY = 'rtc_pre_view_v1';   // the guide or the full board, as it was left
+const modeSaved = () => { try { return localStorage.getItem(MODE_KEY) === 'board' ? 'board' : 'guide'; } catch { return 'guide'; } };
 const LISTS = [['all', 'All'], ['target', 'Targets'], ['avoid', 'Avoids'], ['dart', 'Dart throws']];
 export const LIST_BADGE = { target: ['Target', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'], avoid: ['Avoid', 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'], dart: ['Dart', 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'] };
 const VIEWS = ['Overall', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
@@ -45,7 +52,7 @@ export async function render(el) {
   if (!boards.length) { status.textContent = 'No pre-season board yet.'; return; }
   status.remove();
 
-  const S = { season: boards[0].season, view: 'Overall', hideKept: false, late: false, q: '', list: 'all' };
+  const S = { mode: modeSaved(), season: boards[0].season, view: 'Overall', hideKept: false, late: false, q: '', list: 'all' };
   const shape = closestShape(Object.keys(model.plans), settings), totals = recordTotals(model.record, shape), recent = recordTotals(model.record.filter(r => r.season >= SLEEPER_FROM), shape), sf = isSuperflex(settings);
   const cache = new Map();
   const body = h('div', { class: 'space-y-4' });
@@ -72,6 +79,9 @@ export async function render(el) {
     return cache.get(k);
   }
 
+  // the other files, once each: a season's weekly editions, and the guide's facts by position
+  async function side(url) { if (!cache.has(url)) cache.set(url, await getJson(url)); return cache.get(url); }
+
   async function load(season) {
     if (!cache.has(season)) cache.set(season, await getJson(boardUrl(season)));
     return cache.get(season);
@@ -83,9 +93,11 @@ export async function render(el) {
     const look = board.kind === 'lookback';
     const curves = fitFor(model.curves, board.season), fit = fitFor(model.fit_seasons, board.season);
     const N = settings.numTeams, lateFrom = 10 * N;
-    const ranked = rankBoard(board.players, curves, settings);
-    const lists = draftLists(ranked, N);
-    const hist = !look && boards.find(b => b.season === board.season)?.history ? await loadHistory(board.season) : [];
+    const meta = boards.find(b => b.season === board.season);
+    let file = null;
+    if (meta?.editions && !look) { try { file = await side(editionsUrl(board.season)); } catch (e) { body.replaceChildren(h('p', { class: 'text-sm text-red-600' }, `Couldn't load the weekly updates (${e.message}). Try again in a moment.`)); return; } }
+    const now = boardNow(board, file, curves, settings), { ranked, lists } = now;
+    const hist = !look && meta?.history ? await loadHistory(board.season) : [];
     const { kept, planned } = keptFor(board), age = priceAge(board.built, board.season);
     const posTier = new Map();   // each player's tier at his position
     for (const p of QB_TE) for (const [id, t] of tiers(ranked.filter(r => r.pos === p && (r.price <= POS_MAX_ADP || kept.has(r.id))), TIER_DEPTH[p])) posTier.set(id, t);
@@ -96,14 +108,26 @@ export async function render(el) {
       ...boards.map(b => h('button', { type: 'button', 'data-season': String(b.season), 'aria-pressed': String(S.season === b.season), class: `px-3 py-1 ${S.season === b.season ? ACC : 'bg-white dark:bg-slate-900'}`, onclick: () => { S.season = b.season; draw(); } },
         b.kind === 'lookback' ? `${b.season} look-back` : `${b.season}`)));
     const fmtLine = `${N}-team, ${settings.starterSlots.filter(s => s.count > 0).map(s => `${s.count > 1 ? s.count : ''}${s.slot}`).join(' ')}${state ? '' : ' (default; sync a league to use yours)'}`;
-    kids.push(h('div', { class: 'flex flex-wrap items-center gap-3' }, seasonBtns,
+    const to = k => { S.mode = k; try { localStorage.setItem(MODE_KEY, k); } catch { /* not remembered */ } draw(); };
+    const modeBtns = h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'What to show' },
+      ...[['guide', 'Draft guide'], ['board', 'Full board']].map(([k, t]) => h('button', { type: 'button', 'data-mode': k, 'aria-pressed': String(S.mode === k), class: `px-3 py-1 ${S.mode === k ? ACC : 'bg-white dark:bg-slate-900'}`, onclick: () => to(k) }, t)));
+    kids.push(h('div', { class: 'flex flex-wrap items-center gap-3' }, modeBtns, seasonBtns, S.mode === 'guide' ? null :
       h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' }, look
         ? `What this board would have said before the ${board.season} season, next to how each player did through Week ${board.weeks}.`
         : `Your ${board.season} draft board · ${fmtLine} · prices from ${age.date}`)));
     if (!look && age.stale) kids.push(h('p', { class: 'text-sm text-rose-700 dark:text-rose-300', role: 'alert', 'data-stale': '1' }, `These prices are from ${age.date}. They update every morning, so something is wrong with the daily update. Check Sleeper's ADP before you draft.`));
-    if (board.notes?.length) kids.push(h('p', { class: 'text-xs text-amber-700 dark:text-amber-300', 'data-note': '1' }, board.notes.join(' ')));
-    if (sf) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-sf-note': '1' }, 'Your league can start two quarterbacks, so this board goes by superflex ADP. Only six seasons of those prices exist, and the calls showed no clear gain over them, so lean on ADP more than usual.'));
+    // on the guide a note folds up to its first sentence, so the calls come sooner
+    const note = (text, attr, cls) => { const cut = text.indexOf('. ') + 1; kids.push(S.mode === 'guide' && cut ? h('details', { class: 'text-xs text-amber-700 dark:text-amber-300', [attr]: '1' }, h('summary', { class: 'cursor-pointer' }, text.slice(0, cut)), h('p', { class: 'mt-1' }, text.slice(cut + 1))) : h('p', { class: `${cls} text-amber-700 dark:text-amber-300`, [attr]: '1' }, text)); };
+    if (board.notes?.length) note(board.notes.join(' '), 'data-note', 'text-xs');
+    if (sf) note('Your league can start two quarterbacks, so this board goes by superflex ADP. Only six seasons of those prices exist, and the calls showed no clear gain over them, so lean on ADP more than usual.', 'data-sf-note', 'text-sm');
 
+    if (S.mode === 'guide') {
+      const facts = await side(FACTS_URL).catch(() => null);   // without it the guide leaves its Positions tab out
+      const box = hist.length ? changesBox(board, hist, curves, settings) : null; if (box) box.open = true;
+      kids.push(guide({ season: board.season, look, N, sf, ranked, lists, kept, board, model, facts, totals, fmtLine, priced: look ? `kickoff ${board.season}` : age.date, state, mine: myTeam(state), next: () => nextDraft(state, values, pidx), now, file, first: meta?.first, curves, settings,
+        today: (board.built || new Date().toISOString()).slice(0, 10), changes: () => box, toBoard: () => { to('board'); window.scrollTo(0, 0); } }));
+      body.replaceChildren(...kids); return;
+    }
     kids.push(look ? lookBox(ranked, lists, board, fit, kept) : recordBox());
 
     const viewBtns = h('div', { class: 'flex flex-wrap gap-1', role: 'group', 'aria-label': 'Position' },

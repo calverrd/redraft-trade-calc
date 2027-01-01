@@ -39,6 +39,7 @@ for (const width of [1280, 390]) {
     return route.abort();
   });
   const page = await ctx.newPage();
+  await page.addInitScript(() => { if (!localStorage.getItem('rtc_pre_view_v1')) localStorage.setItem('rtc_pre_view_v1', 'board'); });   // the full board; the guide beside it has its own check (check_guide_page.mjs)
   page.on('pageerror', e => errors.push(e.message));
   page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text()); });
   const rows = () => page.locator('tr[data-player]').count();

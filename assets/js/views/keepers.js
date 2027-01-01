@@ -5,9 +5,11 @@
 //   keeper in, untick to lock him out, and every team's keepers and pick values recalculate.
 //   Pick ownership: next season's picks by round (extra = green, traded away = red).
 import { h, warnings } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam } from '../model.js?v=1294c4b3';
-import { buildKeeperCtx, solve, boardLists, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=aff17af0';
-import { marketFormat } from '../engines/trade.js?v=745e9356';
+import { getModel, fmt, myTeam } from '../model.js?v=aacbb8dc';
+import { buildKeeperCtx, solve, boardLists, goesFor, priceFaults, planningOwnDraft, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=7d983b54';
+import { readEspnSeason, saveEarlierSeason, forgetEarlierSeason, earlierSeason } from '../state/earlierSeason.js?v=4d1b53cb';
+import { ESPN_WORKER_URL } from '../config.js?v=80027ecf';
+import { marketFormat, draftedElsewhere } from '../engines/trade.js?v=87eb766b';
 
 const LS_RULES = 'rtc_keeper_rules', LS_LOCKS = 'rtc_keeper_locks';
 const getLS = (k, league) => { try { return JSON.parse(localStorage.getItem(k) || '{}')[league] || {}; } catch { return {}; } };
@@ -15,6 +17,13 @@ const getLS = (k, league) => { try { return JSON.parse(localStorage.getItem(k) |
 export const savedKeeperRules = leagueId => getLS(LS_RULES, leagueId);
 /** This league's keeper locks as set on the Keepers tab (the Draft board shows the resulting keepers). */
 export const savedKeeperLocks = leagueId => getLS(LS_LOCKS, leagueId);
+// leagues whose draft for a season was held somewhere else, as told on the Trade Calc: {league id: season}. Sleeper and ESPN go on calling such a draft still to come
+const LS_ELSEWHERE = 'rtc_drafted_elsewhere';
+const elsewhere = () => { try { return JSON.parse(localStorage.getItem(LS_ELSEWHERE)) || {}; } catch { return {}; } };
+export const saveElsewhere = (state, yes) => { try { const all = elsewhere(); if (yes) all[state.leagueId] = state.season; else delete all[state.leagueId]; localStorage.setItem(LS_ELSEWHERE, JSON.stringify(all)); } catch { /* not remembered */ } };
+/** The league as both keeper pages plan it: with its draft behind it when it was held somewhere else (an early reader, Dec 31: only the Trade Calc knew, so the two planned
+ *  different seasons). */
+export const leagueNow = state => (state?.mode === 'keeper' && planningOwnDraft(state) && elsewhere()[state.leagueId] === state.season ? draftedElsewhere(state) : state);
 const setLS = (k, league, v) => { try { const all = JSON.parse(localStorage.getItem(k) || '{}'); all[league] = v; localStorage.setItem(k, JSON.stringify(all)); } catch { /* not remembered */ } };
 const POS_CLS = { QB: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950 dark:text-rose-300 dark:border-rose-900', RB: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950 dark:text-emerald-300 dark:border-emerald-900',
   WR: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950 dark:text-sky-300 dark:border-sky-900', TE: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950 dark:text-amber-300 dark:border-amber-900' };
@@ -27,7 +36,7 @@ export async function render(el) {
   let m;
   try { m = await getModel(); } catch (e) { status.textContent = `Couldn't load the player data (${e.message}). Try again in a moment.`; status.className = 'text-sm text-red-600'; return; }
   status.remove();
-  const { state, values, index } = m;
+  const { values, index } = m, state = leagueNow(m.state), held = state !== m.state;
   if (!state) { el.append(h('p', { class: 'text-sm' }, 'Sync a keeper league on the League tab to see its keeper board.')); return; }
   if (state.mode !== 'keeper') { el.append(h('p', { class: 'text-sm' }, 'This is a redraft league: there are no keepers to plan.')); return; }
   const L = state.leagueId, mine = myTeam(state);
@@ -35,22 +44,44 @@ export async function render(el) {
   const body = h('div'), warn = warnings(m.notes(['league', 'values']));
   if (warn) el.append(warn);
 
+  // a Sleeper league that was on ESPN last season: Sleeper has nothing of it, so its prices and years kept are read from there, once (state/earlierSeason.js)
+  function espnBox() {
+    const e = earlierSeason(L), own = m.saved?.keeperHistory;
+    if (state.platform !== 'sleeper' || !(e || !own || own.draftSeason == null || own.before === false)) return null;
+    const last = own?.draftSeason != null ? own.draftSeason - 1 : m.saved.season - 1, small = 'text-xs text-slate-500 dark:text-slate-400', again = () => { el.replaceChildren(); render(el); };
+    if (e) return h('div', { class: small, 'data-espn': 'read' }, `From ${e.name ? `“${e.name}” on ESPN` : 'ESPN'}: ${Object.keys(e.players).length} players' ${e.season} prices, ${Object.values(e.players).filter(p => p.kept).length} of them keepers that year. `,
+      h('button', { type: 'button', class: 'underline', onclick: () => { forgetEarlierSeason(L); again(); } }, e.name ? 'Not your league? Forget them' : 'Forget them'));
+    const no = h('input', { inputmode: 'numeric', class: 'border rounded px-2 py-1 w-32 bg-white dark:bg-slate-900', 'aria-label': 'ESPN league number' }), said = h('p', { class: `${small} w-full`, role: 'status' });
+    const go = h('button', { type: 'button', class: 'underline', onclick: async () => {
+      go.disabled = true; said.textContent = `Reading ${last} from ESPN…`;
+      try {
+        const x = await readEspnSeason(no.value.trim(), last, { index, workerUrl: ESPN_WORKER_URL });
+        if (x.auction !== (state.draftType === 'auction')) throw new Error(`That league drafted by ${x.auction ? 'auction' : 'rounds'} and this one doesn't, so its prices don't carry over.`);
+        if (!saveEarlierSeason(L, x)) throw new Error("This browser won't keep them.");
+        again();
+      } catch (err) { said.textContent = /private/i.test(err.message) ? "That ESPN league is private. If its commissioner makes it viewable to the public for a minute, it can be read: once is enough." : err.message; go.disabled = false; }
+    } }, 'Bring its prices');
+    return h('div', { class: 'flex flex-wrap items-center gap-2 border-t border-slate-200 dark:border-slate-800 pt-2', 'data-espn': 'ask' }, h('span', {}, `On ESPN in ${last}? League number`), no, go, said);
+  }
+
   function draw() {
     const ctx = buildKeeperCtx({ state, values, format: marketFormat(state.settings), names: id => index.player(id), rules, locks });
     const res = solve(ctx), { crunch, rentals } = boardLists(ctx, res);
     const name = pid => ctx.byId.get(pid)?.name || pid;
     const costLabel = (pid, v) => {
       if (!v.seq.length) return 'rental';
-      const c = ctx.auction ? `$${v.seq[0]}` : `Rd ${res.effRound.get(pid) || v.seq[0]}`;
+      const c = ctx.auction ? `$${v.seq[0]} → $${Math.round(goesFor(pid, { ...ctx, factor: res.factor }))}` : `Rd ${res.effRound.get(pid) || v.seq[0]}`;
       return `${c} · ${v.seq.length}y`;
     };
     const kids = [];
     kids.push(h('p', { class: 'text-sm text-slate-600 dark:text-slate-300' },
       `${ctx.nextSeason} keepers: ${ctx.K} per team. `,
-      ctx.auction ? `A kept player costs his price plus $${ctx.rules.dollarIncrease} a year; a waiver add costs $${ctx.rules.waiverDollars} (an RB $${ctx.rules.waiverDollarsRB}), then plus $${ctx.rules.dollarIncrease}. ` : `A kept player costs one round earlier than he was drafted (never later than Rd ${ctx.rules.minRoundCost}; waiver adds count as Rd ${ctx.rules.waiverRound}). `,
+      ctx.auction ? `A kept player costs his price plus $${ctx.rules.dollarIncrease} a year, and at least $${ctx.rules.waiverDollars} (an RB $${ctx.rules.waiverDollarsRB}). A waiver add costs that minimum. ` : `A kept player costs one round earlier than he was drafted (never later than Rd ${ctx.rules.minRoundCost}; waiver adds count as Rd ${ctx.rules.waiverRound}). `,
       `Up to ${ctx.rules.maxKeepYears} year${ctx.rules.maxKeepYears > 1 ? 's' : ''}.`,
-      !ctx.hasHistory ? " This league's draft isn't available, so every player counts as a waiver add."
-        : state.platform === 'espn' ? " ESPN's league data has this season's draft only: years already kept count from this season, and drops / re-adds aren't known." : ''));
+      held ? ` You said on the Trade Calc that the ${state.season} draft was held somewhere else, so this is the season after.` : '',
+      (t => (t ? h('span', { 'data-price-faults': '1' }, ` ${t}`) : ''))(priceFaults(state, ctx.rules)),
+      ctx.hasHistory && state.platform === 'espn' && ctx.rules.dropReset ? " Somebody dropped and picked up again counts as a waiver add, unless he was traded after that: ESPN doesn't say." : '',
+      ctx.hasHistory && ctx.auction && !ctx.rules.dropReset ? ' Somebody dropped and picked up again still costs his price.' : ''));
 
     const card = (title, sub, items, empty, tone) => h('section', { class: `rounded border ${tone} bg-white dark:bg-slate-900 p-3`, 'aria-label': title },
       h('h3', { class: 'font-semibold' }, title), h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, sub),
@@ -64,7 +95,7 @@ export async function render(el) {
     kids.push(h('div', { class: 'mt-6 flex flex-wrap items-baseline justify-between gap-2' },
       h('h3', { class: 'font-semibold' }, 'Keeper board'),
       Object.keys(locks).length ? h('button', { type: 'button', class: 'text-sm underline', onclick: () => { locks = {}; setLS(LS_LOCKS, L, locks); draw(); } }, `Clear ${Object.keys(locks).length} lock${Object.keys(locks).length > 1 ? 's' : ''}`) : null));
-    kids.push(h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, `Tick or untick to lock a keeper decision: every team's keepers and pick values recalculate. Number = keeper score (next year's surplus + ${SCORE_Y2 === 0.5 ? '½' : SCORE_Y2} the year after's), in value points.`));
+    kids.push(h('p', { class: 'text-xs text-slate-500 dark:text-slate-400 mb-2' }, `Tick or untick to lock a keeper decision: every team's keepers and pick values recalculate. Number = keeper score (next year's surplus + ${SCORE_Y2 === 0.5 ? '½' : SCORE_Y2} the year after's), in value points.${ctx.auction ? " $15 → $24: he costs $15, and he'd go for about $24 with the likely keepers gone." : ''}`));
     const teams = ctx.teams.slice().sort((a, b) => ctx.standRank[a.teamId] - ctx.standRank[b.teamId]);
     kids.push(h('div', { class: 'grid gap-4 md:grid-cols-2 xl:grid-cols-3' }, teams.map(t => {
       const list = t.players.slice().sort((a, b) => {
@@ -121,13 +152,14 @@ export async function render(el) {
       h('div', { class: 'mt-2 grid gap-2 max-w-md' },
         num('K', 'Keepers per team', 1, 10), num('maxKeepYears', 'Years a player can be kept (1-2)', 1, 2),
         ctx.auction ? num('dollarIncrease', 'Price increase per year kept ($)', 0, 50) : null,
-        ctx.auction ? num('waiverDollars', 'Waiver add keeper price ($)', 1, 200) : null,
-        ctx.auction ? num('waiverDollarsRB', 'Waiver add keeper price, RB ($)', 1, 200) : null,
+        ctx.auction ? num('waiverDollars', 'Least a keeper can cost ($)', 1, 200) : null,
+        ctx.auction ? num('waiverDollarsRB', 'Least an RB can cost ($)', 1, 200) : null,
         ctx.auction ? null : num('waiverRound', 'Waiver adds count as drafted in round', 1, 30),
         ctx.auction ? null : num('minRoundCost', 'Latest round a keeper can cost', 1, 30),
         ctx.auction ? null : h('label', { class: 'flex items-center justify-between gap-3' }, 'First round', fr),
-        h('label', { class: 'flex items-center justify-between gap-3' }, 'Dropped and re-added = waiver cost', dr),
-        h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Defaults: the keeper prototype's (${DEFAULT_RULES.maxKeepYears} years, Rd ${DEFAULT_RULES.minRoundCost} latest, waiver = Rd ${DEFAULT_RULES.waiverRound}). Saved on this device for this league. Values: next year = 0.6 redraft + 0.4 dynasty, the year after = 0.35 / 0.65 (FantasyCalc).`),
+        h('label', { class: 'flex items-center justify-between gap-3' }, ctx.auction ? 'Dropped and re-added costs the minimum' : 'Dropped and re-added = waiver cost', dr),
+        espnBox(),
+        h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Defaults: the keeper prototype's (${DEFAULT_RULES.maxKeepYears} years, Rd ${DEFAULT_RULES.minRoundCost} latest, waiver = Rd ${DEFAULT_RULES.waiverRound}). Saved on this device for this league. Values are FantasyCalc's. Next year: ${ctx.basis?.by === 'list' ? `our own order of next summer's drafts, with the experts' list of ${new Date(`${ctx.basis.date}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} in it` : ctx.basis ? 'his place at his position (0.2 redraft, 0.8 dynasty), and where that place usually goes in August drafts' : ctx.own ? 'the redraft value' : '0.6 redraft + 0.4 dynasty'}. The year after: ${ctx.own ? '0.6 / 0.4' : '0.35 / 0.65'}.`),
         Object.keys(rules).length ? h('button', { type: 'button', class: 'justify-self-start underline', onclick: () => { rules = {}; setLS(LS_RULES, L, rules); draw(); } }, 'Back to defaults') : null)));
     body.replaceChildren(...kids);
   }

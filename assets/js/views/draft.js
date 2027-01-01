@@ -7,18 +7,17 @@
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings, segGroup, segBtn } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=1294c4b3';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=aacbb8dc';
 import { save, load } from '../state/leagueState.js?v=23d65e3d';
-import { marketFormat } from '../engines/trade.js?v=745e9356';
-import { buildKeeperCtx, solve } from '../engines/keeper.js?v=aff17af0';
-import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=d1b34557';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=e4e5d2e8';
+import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=62536a9c';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=18598c66';
 import { boardOdds, waitCost, SLID } from '../engines/availability.js?v=8b82a018';
-import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=8ed7c772';
-import { pollEspnDraft } from '../adapters/espn.js?v=74a8f475';
-import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=7a0a8843';
-import { rankBoard, draftLists, fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
-import { LIST_BADGE } from './preseason.js?v=d86af242';
+import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=7b3353af';
+import { pollEspnDraft } from '../adapters/espn.js?v=103d6ae0';
+import { nextDraft } from './nextDraft.js?v=bd992b91';
+import { fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
+import { boardNow } from '../engines/editions.js?v=aef78a42';
+import { LIST_BADGE } from './preseason.js?v=0f5d7501';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -45,10 +44,10 @@ async function tabOrders(seasons, settings) {
   try {
     const [index, model] = await Promise.all([get('./data/preseason/index.json'), get('./data/preseason_model.json')]);
     for (const s of seasons) {
-      if (!(index.boards || []).some(b => b.season === s && b.status === 'ready' && b.players > 0)) continue;
-      const b = await get(`./data/preseason/${s}.json`), curves = fitFor(model.curves, s);
-      const ranked = rankBoard(b.players, curves, settings), kd = (b.kdst || []).map(p => ({ ...p, price: p.adp, adjAdp: p.adp, spots: 0 }));
-      out.set(s, { rows: [...ranked, ...kd].sort((x, y) => x.adjAdp - y.adjAdp), lists: draftLists(ranked, settings.numTeams), age: b.kind === 'upcoming' ? priceAge(b.built, s) : null });
+      const has = (index.boards || []).find(b => b.season === s && b.status === 'ready' && b.players > 0); if (!has) continue;
+      const b = await get(`./data/preseason/${s}.json`), file = has.editions ? await get(`./data/preseason/editions/${s}.json`) : null;
+      const { ranked, lists } = boardNow(b, file, fitFor(model.curves, s), settings), kd = (b.kdst || []).map(p => ({ ...p, price: p.adp, adjAdp: p.adp, spots: 0 }));
+      out.set(s, { rows: [...ranked, ...kd].sort((x, y) => x.adjAdp - y.adjAdp), lists, age: b.kind === 'upcoming' ? priceAge(b.built, s) : null });
     }
   } catch { /* no order from the tab: the market-value list still works */ }
   return out;
@@ -75,14 +74,7 @@ export async function render(el) {
     board: viewSaved(), open: null, every: false, moreP: false, moreO: false };
 
   // the next draft's keepers, from the Keepers tab (its rules and locks); keeper leagues only
-  function plan() {
-    if (state.mode !== 'keeper') return null;
-    const ctx = buildKeeperCtx({ state, values, format: marketFormat(state.settings), names: id => index.player(id), rules: savedKeeperRules(state.leagueId), locks: savedKeeperLocks(state.leagueId) });
-    const res = solve(ctx);
-    const kept = [...res.kept].map(pid => ({ playerId: pid, teamId: res.keeperTeam.get(pid), round: res.effRound.get(pid) ?? ctx.seqOf(pid)[0], cost: ctx.seqOf(pid)[0] }));
-    const slotToTeam = Object.fromEntries(Object.entries(ctx.teamSlot).map(([t, s]) => [String(s), t]));
-    return { kept, slotToTeam, season: ctx.nextSeason, own: ctx.own, orderSet: ctx.orderSet };
-  }
+  const plan = () => nextDraft(state, values, index);
 
   const body = h('div', { class: 'space-y-4' }), warn = warnings(m.notes(['league', 'values']));
   if (warn) el.append(warn);

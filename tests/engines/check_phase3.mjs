@@ -2,7 +2,8 @@
 // Free agents exclude every rostered and IR player; Buy / Sell scores are finite and sort cleanly; the Role Forecast
 // port, league scoring of box totals, expected points and the FAAB rule.
 import { ROLE_MOVE, MOSTLY_OUT, roleForecast, forecastInputs, boxPoints, expectedPpg, mispricing, usageFor, ROLE_W, ROLE_W2, RF3_W, MIN_GAMES, BOARD_CUT, TD_FLAG } from '../../assets/js/engines/mispricing.js';
-import { freeAgents, waiverBoards, FAAB_PCT_PER_POINT } from '../../assets/js/engines/waivers.js';
+import { freeAgents, waiverBoards, leaguesPaid } from '../../assets/js/engines/waivers.js';
+import { BID_PRICES } from '../../assets/js/engines/bidPrices.js';
 import { buildValueTable } from '../../assets/js/engines/trade.js';
 import { DEFAULT_SETTINGS, buildProjections, computeVorp } from '../../assets/js/engines/vorp.js';
 import { syncSleeper } from '../../assets/js/adapters/sleeper.js';
@@ -70,7 +71,14 @@ const usage = usageJson();
   const listed = [...b.stashes.map(x => x.r.id), ...Object.values(b.streamers).flat().map(x => x.r.id), ...b.bids.map(x => x.r.id)];
   ok(listed.length > 0 && listed.every(id => !taken.includes(id)), 'GATE: stashes, streamers and bids list free agents only');
   ok(b.bids.every((x, i) => i === 0 || b.bids[i - 1].gain >= x.gain) && b.bids.every(x => Number.isFinite(x.gain) && x.gain > 0), 'bids sorted by lineup gain, all positive numbers');
-  ok(b.faab && b.bids.every(x => x.pct >= 0 && x.pct <= 100 && x.dollars <= b.remaining && near(x.pct, Math.min(100, Math.round(x.perWeek * FAAB_PCT_PER_POINT)))), 'FAAB bid = 4% per point a week, 0-100%, never above the remaining budget');
+  ok(b.faab && b.bids.every((x, i) => x.priority === i + 1 && !('pct' in x) && !('dollars' in x)), 'FAAB: an order, and no bid beside a player (J126)');
+  { // what other leagues paid: by the positions this league starts, the week the next claims run in, and a league that can start two quarterbacks has its own prices
+    const w = table.proj.nextWeek, slots = f => ({ ...state, settings: { ...state.settings, starterSlots: f(state.settings.starterSlots.filter(s => !(s.eligible.includes('QB') && s.eligible.length > 1))) } }), one = slots(l => l), two = slots(l => [...l, { slot: 'SUPER_FLEX', count: 1, eligible: ['QB', 'RB', 'WR', 'TE'] }]), at = (p, k) => BID_PRICES[p][Math.min(k, 16) - 1].join(), row = (s, k, p) => { const x = leaguesPaid(s, k).rows.find(r => r.pos === p); return x && [x.mid, x.four, x.ten].join(); };
+    ok(b.paid.week === Math.min(w, 16) && b.paid.rows.map(x => x.pos).join() === 'QB,RB,WR,TE' && row(one, 7, 'RB') === at('RB', 7) && row(one, 7, 'QB') === at('QB', 7) && at('QB', 7) !== at('QB2', 7) && row(two, 7, 'QB') === at('QB2', 7), 'what leagues paid: this week, the positions started, one quarterback or two', JSON.stringify(b.paid));
+    ok(leaguesPaid(state, 18).week === 16 && leaguesPaid(state, 0).week === 1 && waiverBoards({ state, table, usage, teamId: weakest, progress: () => ({ started: () => false, of: () => null }) }).paid.week === Math.min(w + 1, 16), '... while a week is on it is the next one, and never past the last one counted');
+    ok(!leaguesPaid({ ...state, settings: { ...state.settings, starterSlots: state.settings.starterSlots.filter(s => !s.eligible.includes('TE')) } }, 7).rows.some(x => x.pos === 'TE'), '... and no price for a position the league does not start');
+    ok(Object.values(BID_PRICES).every(k => k.length === 16 && k.every(([a, m, z]) => a >= 0 && a <= m && m <= z && z <= 100)), '... sixteen weeks of shares of the budget, each row in order');
+  }
   ok(Object.values(b.streamers).every(l => l.every((x, i) => i === 0 || l[i - 1].next >= x.next)), 'streamers sorted by next week\'s projection');
   ok(b.stashes.every(x => ['RB', 'WR', 'TE'].includes(x.r.pos) && Number.isFinite(x.rf.pred)), 'stashes are RB / WR / TE with a Role Forecast');
   // (Dec 23, audits) best forecast first: a list of 15 used to fill up with rising roles, whatever their forecast
@@ -92,12 +100,12 @@ const usage = usageJson();
   }
   const rolling = { ...state, settings: { ...state.settings, waivers: { type: 'rolling', budget: 0 } } };
   const br = waiverBoards({ state: rolling, table, usage, teamId: weakest });
-  ok(!br.faab && br.bids.length > 0 && br.bids.every((x, i) => x.pct === null && x.priority === i + 1), 'rolling waivers: a claim order instead of FAAB');
+  ok(!br.faab && br.bids.length > 0 && br.paid === null && br.bids.every((x, i) => x.priority === i + 1), 'rolling waivers: a claim order, and no prices');
   ok(waiverBoards({ state, table, usage: null, teamId: state.teams[0].teamId }).stashes.length === 0, 'no usage file: no stashes, no error');
   ok(waiverBoards({ state, table, usage: { ...usage, season: 2025 }, teamId: weakest }).stashes.length === 0 && usageFor({ ...usage, season: 2025 }, 2026) === null && usageFor(usage, 2026) === usage, "last season's usage is treated as missing");
   const broke = { ...state, teams: state.teams.map(t => (t.teamId === weakest ? { ...t, faabRemaining: -10 } : t)) };
   const bb = waiverBoards({ state: broke, table, usage, teamId: weakest });
-  ok(bb.remaining === 0 && bb.bids.length > 0 && bb.bids.every(x => x.dollars === 0 && x.pct >= 0), 'a team below 0 FAAB gets $0 bids, never negative');
+  ok(bb.remaining === 0 && bb.bids.length > 0, 'a team below 0 FAAB has $0 left, never less');
 }
 {
   // GATE on an ESPN league: espn:<id> players, ESPN defenses (-16xxx -> team) and IR are never free agents

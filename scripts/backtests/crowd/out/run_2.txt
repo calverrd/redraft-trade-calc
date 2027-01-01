@@ -1,0 +1,16 @@
+J128, one run.
+1503 rows of 2023-2025, Weeks 5 to 14, 561 player-seasons; PPR points a team game left, missed games 0
+  miss: our number 3.215, with the crowd 3.129, with the same lift for anybody added 3.171; our number is -1.082 off on average (minus: too low)
+  the rate by position (left out: season): 2023 QB +1.50 RB +0.42 WR +0.33 TE +0.63; 2024 QB +1.32 RB +0.51 WR +0.24 TE +0.63; 2025 QB +1.27 RB +0.25 WR +0.29 TE +0.68
+  1. the crowd's lift: -0.086 [95% -0.191, +0.021] (needs -0.10 or better, range below 0): no
+  2. season by season: 2023 -0.074, 2024 -0.100, 2025 -0.088 (needs all three): yes
+  3. from the week after on: -0.012 (needs below 0): yes
+  by position: QB -0.366 (310), RB +0.083 (404), WR -0.011 (510), TE -0.161 (279)
+  won in 2-5% of leagues: 813 men, we said 6.8, they scored 7.6; the middle price 1% of the budget
+  won in 5-10% of leagues: 359 men, we said 6.4, they scored 7.7; the middle price 1% of the budget
+  won in 10-20% of leagues: 192 men, we said 6.0, they scored 7.5; the middle price 3% of the budget
+  won in 20-40% of leagues: 97 men, we said 4.7, they scored 6.8; the middle price 4% of the budget
+  won in 40-100% of leagues: 42 men, we said 4.3, they scored 5.9; the middle price 12% of the budget
+  a week later (our next Tuesday's number, the weeks after): said 6.80, scored 7.32; miss 3.271
+does not pass
+  won with no number of ours (no game yet that season, or not in the file): 44 rows

@@ -3,9 +3,9 @@
 // slots, playoff start, teams, and every valued or rostered player with the Trade Chart's blended value and owner), sizes
 // the frame from its height messages, and opens the Trade Chart searched for a tapped player (as the Weekly tab does).
 import { h, warnings } from './dom.js?v=f1d33c6b';
-import { playoffRounds } from '../engines/vorp.js?v=fb6f62d6';
+import { playoffRounds } from '../engines/vorp.js?v=ceb150ad';
 import { uncounted } from '../engines/kdst.js?v=8740fb5e';
-import { getModel, myTeam } from '../model.js?v=1294c4b3';
+import { getModel, myTeam } from '../model.js?v=aacbb8dc';
 
 // Sleeper's roster_positions names, which the copied page reads (Gemini, Dec 19: one entry per starter, as Sleeper lists them)
 const SLOT = { DST: 'DEF', SF: 'SUPER_FLEX', RB_WR_FLEX: 'WRRB_FLEX', WR_TE_FLEX: 'REC_FLEX' };
@@ -36,7 +36,7 @@ export function leaguePack(state, table) {
 export function keepForFullPage(key, msg, at) { try { if (msg) localStorage.setItem(key, JSON.stringify({ ...msg, at })); else localStorage.removeItem(key); } catch { /* the full page opens without the league */ } }
 
 let listener = null;
-const PAGE = './stats.html?v=ef62485b';
+const PAGE = './stats.html?v=beeeac73';
 export const render = el => show(el, { id: 'stats-frame', src: PAGE, title: 'Stats', text: "This season's stats in your league's scoring, the Usage Chart, Schedule Edge and weekly projections. From the dynasty calculator. " });
 /** The Weather tab: the same page showing only its weather part (Dec 23, owner: "Can that be largely directly copied over to the redraft website?"). */
 export const renderWeather = el => show(el, { id: 'weather-frame', src: PAGE + '&view=weather', title: 'Weather', text: "This week's live forecasts, what that weather has done to fantasy points, and which of your players are in it. From the dynasty calculator. " });

@@ -17,7 +17,7 @@ ownership).
 | `tests/engines/check_keepers.mjs` | 45 checks, incl. **parity with the prototype itself**: its ENGINE block is read out of `legacy/keeper.html` and run on the same league; same keepers, same surplus for every player, same keeper rounds (collisions included), at 1 and 3 keepers per team. |
 
 ## Values and hand-set numbers (all the prototype's)
-Next year = 0.6 x FantasyCalc redraft + 0.4 x dynasty; the year after = 0.35 / 0.65 (judgement there, not fitted).
+Next year = 0.6 x FantasyCalc redraft + 0.4 x dynasty (since Dec 31 in superflex leagues only: `keeper-calc.md`, point 10); the year after = 0.35 / 0.65 (judgement there, not fitted).
 Keeper score = Yr+1 surplus + 0.5 x Yr+2 surplus. Rules default to the prototype's: max 2 years, cost one round
 earlier than drafted but never later than Rd 9, waiver adds count as Rd 10, Round 1 draftees can't be kept (rule B),
 a drop / re-add resets to the waiver cost. Pick value at each slot = the average of the 5 pool players around it.
@@ -72,3 +72,5 @@ the live gate on GitHub after the push.
 | The Trade Calc still said "costs a 1st" for players who can't be kept, and its settings text still described the old undrafted rule | Badge: "keeper: can't be kept" (`keeperBadge` in `engines/trade.js`); settings text from the league rules ("never later than a 9th; undrafted: a 9th" / "undrafted: $15, an RB $20"), with the right article ("an 8th") | Phase 2: badge text |
 | The Trade Calc ignored rules edited on the Keepers tab | `cleanRules` (the Keepers tab's clamping, now shared, `engines/keeper.js`) on the league's saved rules (`savedKeeperRules` in `views/keepers.js`); passed to `keeperSurplus` / `itemValue` as `rules`; the calc's price-increase setting starts from the league's | Phase 2: a league waiver price reaches `keeperCost` and `keeperSurplus` (1 fail); browser: a saved "latest round = 8" shows in the Trade Calc |
 | `keeperCost` reported a dropped and re-added player as drafted | Returns the waiver / reset result | Phase 2: reset player = $15, drafted false (1 fail) |
+
+(Dec 31: the $15 and $20 are the least any keeper can cost, not a waiver add's price only, and ESPN's season before is read too: `keeper-calc.md`, 7 and 8.)

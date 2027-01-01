@@ -92,7 +92,7 @@
     body { margin: 0; }
     html.in-frame #view-stats > div:first-child { border: 0; background: transparent; padding: 0; }
 </style>
-<link rel="stylesheet" href="./assets/css/tailwind.css?v=f69b5c88">
+<link rel="stylesheet" href="./assets/css/tailwind.css?v=09afcdb0">
 </head>
 <body class="text-[#111827] dark:text-[#e5e7eb]">
 <main class="p-2 sm:p-3">
@@ -1734,6 +1734,7 @@
       wxRedraw();
       try { const el = document.getElementById('pmn'); if (st.pm && st.pm.nlTab === 'overview' && el && !el.classList.contains('hidden')) renderPmNl(); } catch (e) {}   // (Dec 17) an open card's Week N projection
     }
+    // Our model's share in Proj by position, only while the file itself (data/proj.json `blend`) says nothing: the dynasty site's
     const PROJ_BLEND = { QB: 0.6, RB: 0.25, WR: 0.3, TE: 0.45 };
     const projCons = () => !!((PROJ.doc || {}).mix || {}).consensus;   // the expert consensus is in the mix (off by default)
     const projRanked = () => (projCons() && Number(PROJ.doc.mix.ranked)) || 0;   // players with a consensus rank in this build (0 early in the week)

@@ -1,5 +1,6 @@
 """Pre-Season model code: python3 tests/preseason/test_preseason.py"""
-import gzip, json, math, os, random, re, sys
+import gzip, re
+import json, math, os, random, sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'scripts', 'preseason'))
 import preseason as ps
 from preseason import POS, SIGNALS, WEEKS, signals, ranges, fit, predict, odds, reasons, board_entry, add_places, season_totals, waiver_levels, results, team_code, expert_ranks, price_curves
@@ -21,6 +22,9 @@ ok(g1['g'] == 12 and near(g1['tsh_avg'], .25), 'a week he did not play is not a 
 ok(near(g1['wk'][1][0], 11.0) and near(g1['wk'][1][1], 8.5), 'weekly points in PPR and half PPR')
 ok(near(g1['l6'], (13.0 * 4 + 11.0 * 2) / 6), 'last six games he played')
 ok(g1['team_last'] == 'LAC', 'team codes: one per franchise (SD = LAC)')
+ok([ps.position_of(p) for p in ({'position': 'DB', 'fantasy_positions': ['DB', 'WR']}, {'position': 'WR', 'fantasy_positions': ['WR']}, {'position': 'DB', 'fantasy_positions': ['DB']}, {'position': 'DEF', 'fantasy_positions': None}, {}, {'position': 'RB', 'fantasy_positions': ['WR']}, {'position': 'FB', 'fantasy_positions': ['RB']})] == ['WR', 'WR', 'DB', 'DEF', None, 'RB', 'FB'], 'a two-way man (Travis Hunter) is drafted at his offensive position; a fullback stays one')
+here = os.path.dirname(ps.__file__)
+ok(all(open(os.path.join(here, f)).read().count('pos = position_of(i)') == 1 and "i.get('position')" not in open(os.path.join(here, f)).read() for f in ('build_preseason.py', 'history.py')), 'the daily board and the fit both ask that rule')
 ok(team_code('LAR') == 'LA' and team_code('KC') == 'KC' and team_code(None) is None, 'Sleeper LAR = stats LA')
 
 # ---------- the signals ----------
@@ -204,8 +208,9 @@ def reading(get):
     try: return bp.read_fp(), [f for _, _, fs in os.walk(d) for f in fs]
     finally: bp.ROOT, bp.get_text = was; shutil.rmtree(d)
 def down(url): raise OSError('down')
-ok(reading(lambda u: ids if 'playerids' in u else lat) == (([snap], False), []), "FantasyPros' list is read, and no file is written")
-ok(reading(lambda u: ids if 'playerids' in u else lat.replace('ppr-cheatsheets', 'other')) == (([], False), []) and reading(down) == (([], True), []), 'no list up: none; a failed download says so')
+keep_min, bp.MIN_FP = bp.MIN_FP, 1
+ok(reading(lambda u: ids if 'playerids' in u else lat) == (([snap], dict(snap, lost=0), False), []), "FantasyPros' list is read, and no file is written")
+ok(reading(lambda u: ids if 'playerids' in u else lat.replace('ppr-cheatsheets', 'other')) == (([], None, False), []) and reading(down) == (([], None, True), []), 'no list up: none; a failed download says so'); bp.MIN_FP = keep_min
 W = lambda e, d: bp.waits(dict(status='ready', built=d + 'T12:00:00Z', basis=dict(experts=e)), '2027-08-10T12:00:00Z', True)
 ok(W(True, '2027-08-09') and W(True, '2027-08-07') and not W(True, '2027-08-06') and not W(False, '2027-08-09') and not bp.waits(None, '2027-08-10T12:00:00Z', True), 'a failed download: a board with the experts in waits three days, then goes on without; any other is built')
 ok(not bp.waits(dict(status='ready', built='2027-08-09T12:00:00Z', basis=dict(experts=True)), '2027-08-10T12:00:00Z', False), 'a good morning never waits')
@@ -222,6 +227,49 @@ ok(ranks_in(os.path.join(os.path.dirname(__file__), '..', '..')) == [], "no file
 d_ = tempfile.mkdtemp(); os.makedirs(os.path.join(d_, 'data/preseason'))
 for n_, t_ in {'fp_history.json': '[]', 'a.json': '{"experts": {"season": 2027}}', 'b.json': '[{"ecr": 3}]', 'fine.json': '{"basis": {"experts": true}, "experts": "2027-07-16", "reasons": ["experts rank him above his price"]}'}.items(): open(os.path.join(d_, 'data/preseason', n_), 'w').write(t_)
 ok(sorted(os.path.basename(x) for x in ranks_in(d_)) == ['a.json', 'b.json', 'fp_history.json'], 'and the check sees one when it is there'); shutil.rmtree(d_)
+
+# the keeper pages' next season (next_season.py)
+import next_season as ns
+import random
+rnd_ = random.Random(7); mix_ = lambda xs, by: [x for _, x in sorted((i + rnd_.gauss(0, by), x) for i, x in enumerate(xs))]
+mine_ = [f'p{i}' for i in range(320)]; sn = lambda d, order, **k: {'date': d, 'p': {x: [float(i + 1), 1.0] for i, x in enumerate(order)}, **k}
+near = lambda lo, hi: next(x for x in (mix_(mine_, by) for by in range(4, 90)) if lo < ns.alike(x, mine_) < hi)      # a list that has so much in common with our own order
+new_, last_, bare_ = near(.86, .90), near(.55, .74), dict(updated='2026-09-04', places=dict(QB=[1.0]))
+put = lambda d, o, t=2027, doc=bare_, mine=mine_, **k: ns.with_list(doc, sn(d, o, **k), t, mine)
+got_ = put('2027-02-05', new_)
+ok(got_ and got_['own'] == dict(season=2027, date='2027-02-05', ids=ns.averaged(mine_, new_[:300])) and got_['places'] == bare_['places'] and got_['updated'] == '2027-02-05' and 'own' not in bare_, "our order, with the new list in it, goes in as 2027's; the places stay")
+ok(got_['own']['ids'] not in (new_[:300], mine_[:300]) and set(got_) == {'updated', 'places', 'own'} and len(got_['own']['ids']) == 300, "what is saved is neither the experts' order nor the one the page has already")
+ok(ns.averaged(list('abc'), list('cad')) == list('acbd') and ns.averaged(list('abc'), list('abc')) == list('abc'), 'two orders averaged: a (1, 2), c (3, 1), b (2, below the list), d (below ours, 3)')
+ok(put('2027-02-05', last_) is None and ns.with_list(bare_, None, 2027, mine_) is None and put('2027-02-05', new_, mine=[]) is None, "last summer's list still up, no list, or no order of our own: nothing")
+lo_, hi_ = near(.74, .775), near(.777, .81); ok(put('2027-02-05', lo_) is None and put('2027-02-05', hi_), 'either side of the line (0.776)')
+ok(put('2027-01-31', new_) is None and put('2027-02-01', new_), 'from February 1, not before')
+ok(put('2027-02-05', new_, doc=got_) is None and put('2027-02-12', last_, doc=got_)['own']['date'] == '2027-02-12', "after that every newer list goes in, whatever it looks like; the same one twice doesn't")
+ok(all(put(d, o, 2028, got_) is None for d in ('2027-09-10', '2027-12-31', '2028-01-31') for o in (new_, mix_(new_, 4))) and put('2028-02-04', new_, 2028, got_)['own']['season'] == 2028 and put('2027-09-09', mix_(new_, 4), 2027, got_)['own']['season'] == 2027, "once 2027 is under way no list of its autumn is taken for 2028's; kickoff day's is still 2027's")
+ok(put('2027-02-05', new_[:281]) and put('2027-02-05', new_[:240]) is None, "the thin lists of a new year count (281 men), one of 240 doesn't")
+ok(put('2027-02-05', new_, lost=6) is None and put('2027-02-05', new_, lost=5), 'six of the top 100 without an id: the id file came back short, not taken')
+pl_ = dict(QB=[5.0, 9.0], RB=[1.0, 2.0, 7.0], summers=[2022, 2026]); v_ = dict(formats={'1qb-ppr1': [['r1', 100], ['r2', 50], ['q1', 80], ['k', 5]]}, dynasty={'1qb-ppr1': [['r2', 90], ['r1', 70], ['r3', 60], ['q1', 10], ['q2', 11], ['q3', 1]]})
+ok(ns.ours(pl_, v_, dict(r1='RB', r2='RB', r3='RB', q1='QB', q2='QB', q3='QB', k='K')) == ['r2', 'r1', 'q1', 'r3', 'q2', 'q3'] and ns.ours(pl_, dict(formats=v_['formats']), {}) == [], 'our own order: 0.2 / 0.8 in each position, a missing value stood in for, the usual places, deeper men after; no dynasty values: none')
+ok(bp.top_lost(lat, ids) == 0 and bp.top_lost(lat, 'fantasypros_id,sleeper_id\n11,NA\n') == 1 and bp.top_lost(lat.replace('ppr-cheatsheets', 'other'), ids) == 0, 'how many of the page\'s first men have no Sleeper id')
+rows_ = [dict(season=y, pos=POS[i % 4], adp=float(i), yexp=0 if i == 1 else 3) for y in range(2022, 2027) for i in range(240)]; pl = ns.usual_places(rows_, 2026)
+ok(pl['summers'] == [2022, 2026] and pl[POS[0]][:2] == [1.0, 5.0] and pl[POS[1]][0] == 6.0 and len(pl[POS[1]]) == 59, 'usual places: the nth man who isn\'t a rookie, five summers averaged')
+try: ns.usual_places([r for r in rows_ if r['season'] != 2024], 2026); ok(False, 'a summer missing stops it')
+except ValueError: ok(True, 'a summer missing stops it')
+tmp_ = tempfile.mkdtemp()
+ok(ns.update(tmp_, sn('2027-01-22', new_), 2027) is False and not os.listdir(tmp_), 'no file: none made, the pages use the blend')
+os.makedirs(os.path.join(tmp_, 'data/preseason')); w_ = lambda f, o: json.dump(o, open(os.path.join(tmp_, 'data', f), 'w')); w_('preseason/next_season.json', dict(places=dict(RB=[float(i) for i in range(1, 330)]), experts=dict(season=2026, ids=['x'])))
+w_('players.json', dict(fields=['name', 'pos'], p={x: [x, 'RB'] for x in mine_})); w_('values_redraft.json', {k: {'1qb-ppr1': [[x, 1000 - i] for i, x in enumerate(mine_)]} for k in ('formats', 'dynasty')})
+ok(ns.update(tmp_, sn('2027-02-05', new_), 2027), 'the daily step writes it'); f_ = json.load(open(os.path.join(tmp_, 'data/preseason/next_season.json'))); ok(f_['own']['ids'] == ns.averaged(mine_, new_[:300]) and 'experts' not in f_, "with our order worked out from the site's own files, and no older list left in the file")
+# the whole daily step on two made-up lists, one the other turned round, each place a number nothing else could be: all it saves of them is the order averaged with ours, all it prints is a day and counts
+import contextlib, io
+def step(order, day='2027-02-05', like=ns.NEW_LIST):
+    w_('preseason/next_season.json', dict(updated='2026-09-04', places=dict(RB=[float(i) for i in range(1, 330)]))); snap_ = {'date': day, 'lost': 0, 'p': {x: [i + 1.7331, 2.9173] for i, x in enumerate(order)}}; say = io.StringIO(); was, ns.NEW_LIST = ns.NEW_LIST, like
+    with contextlib.redirect_stdout(say), contextlib.redirect_stderr(say): done = ns.update(tmp_, snap_, 2027)
+    ns.NEW_LIST = was; return done, open(os.path.join(tmp_, 'data/preseason/next_season.json')).read(), say.getvalue()
+(d1, a1, s1), (d2, a2, s2) = step(new_, like=-2), step(new_[::-1], like=-2); j1, j2 = json.loads(a1), json.loads(a2); i1, i2 = j1['own'].pop('ids'), j2['own'].pop('ids')
+ok(d1 and d2 and j1 == j2 and i1 != i2 and not s1 + s2, 'two lists: the same file but for the order, nothing printed')
+ok(all(i == ns.averaged(mine_, l[:300]) and i not in (l[:300], l[::-1][:300]) for i, l in ((i1, new_), (i2, new_[::-1]))) and '.733' not in a1 + a2 and '2.917' not in a1 + a2, 'and the order is ours averaged with theirs, no place in it')
+d3, a3, s3 = step(last_); ok(not d3 and 'own' not in json.loads(a3) and re.search(r'list of 2027-02-05 isn.t in it \(320 men, 250 needed; 0 of the first 100 without an id, 5 at most; 0\.\d{3} like our own order, a new one is over 0\.776\)', s3) and len(s3.strip().split('\n')) == 1 and not re.search(r'p\d|\.7331', s3), f"last summer's list in February: not taken, and the log says why ({s3.strip()[:90]})")
+ok(step(last_, '2027-01-20')[2] == '' and bp.why(ValueError("could not convert string to float: '12.7331x'")) == 'ValueError' and bp.why(OSError('down')) == 'down', 'nothing said in January; a parse error is told by its kind, not by the cell it quotes'); shutil.rmtree(tmp_)
 
 # a whole daily build on made-up answers: a board in June with expert ranks, and an injured player tagged in August only
 ROOT = os.path.join(os.path.dirname(__file__), '..', '..')

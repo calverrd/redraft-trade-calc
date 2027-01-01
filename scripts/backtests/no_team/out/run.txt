@@ -1,0 +1,7 @@
+J125, one run.
+2018-2026, 9 seasons, 459 rows of 224 player-seasons without a team after Weeks 4 to 14; PPR points a team game left
+  they scored 0.39; the site says 0.84, the share 0.30   played again at all: 22% of rows
+  miss: site 0.96, share 0.57: -0.39 [95% -0.48, -0.30], lower in 9 of 9 seasons (needs 7)
+  the 12 rows the site gives 3 or more: scored 1.75, site 5.07, share 1.75
+  share by season: 2018 0.20 2019 0.28 2020 0.21 2021 0.25 2022 0.25 2023 0.27 2024 0.27 2025 0.28 2026 0.29; from all seasons 0.31
+passes
