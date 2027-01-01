@@ -50,7 +50,7 @@ Build a **100% redraft- and keeper-focused** fantasy football web app on GitHub 
 │   └── css/
 ├── data/
 │   ├── preseason_model.json            # Pre-Season model: the calls, price curves, odds, and the track record the page shows (fit_model.py)
-│   ├── preseason/                      # Pre-Season boards: {season}.json + index.json, history/, fp_history.json (build_preseason.py)
+│   ├── preseason/                      # Pre-Season boards: {season}.json + index.json, history/ (build_preseason.py; the experts' lists are read and never saved)
 │   ├── projections_weekly.json         # Weekly & ROS projections + Role Forecaster metrics
 │   ├── venues.json, weather-effect.json  # Kickoffs and stadiums (daily); what each kind of weather has done to points (the dynasty site's count, once a year)
 │   ├── players.json                    # Player ID crosswalk (sleeper / espn / fantasycalc / gsis)
