@@ -33,3 +33,9 @@ Beside them, on the same rows, the dynasty page's rule as it is live (`rest_rank
 - **The mends stay** (*refitted* against *before* +0.0010 and +0.0013, under 0.010) **and the weights wait for the refit with 2026** (*as it stands* misses by less than *refitted*, not more). The mends change who is where by a place or two and not how good the number is; they were made for steadiness and for the rows of teams that moved.
 - **The size to quote for the build: 4.0% closer than the page on a Tuesday (-0.156 [-0.226, -0.090]) and 5.9% by the weekend (-0.221 [-0.304, -0.142]), better in 5 of 5 seasons on both; in 2025 2.0% and 2.9%.** 2021's Tuesday is the thinnest (-0.8%). Tight ends gain the least (-0.068 and -0.120). About a point of it can be the head start named above.
 - The weekend set here counts every game left. J142's 4.100 and 5.2% left the coming game out, so the two can't be set side by side.
+
+## Note after Fable's check 39 (Jan 1 2027)
+- **One file was filed late.** The page's side of the table (3.899 and 3.760) comes from `rest_ranks/page_out.py` in the dynasty repo. It only writes down what the page's rule says for each row and scores nothing. It ran at 10:36:57, a second
+  before this plan was committed (10:36:58), and was committed with the result at 10:41:51, not with the plan as it should have been. The build's own rows were made after the plan (10:37:09 to 10:41:30) and scored once, after that.
+- The weights here are each season's own, learned on the seasons before it. The live file's are learned on all of them, so this grades the way of building it, not that one set of weights.
+- The 4.0% and 5.9% are against the page's old rule, which is a different model without the ranks. They aren't what the ranks alone bring.
