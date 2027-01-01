@@ -3,7 +3,7 @@
 import { h, warnings, injuryMark } from './dom.js?v=f1d33c6b';
 import { getModel, getUsage, fmt, teamName, myTeam } from '../model.js?v=c94adf4a';
 import { mispricing, usageFor, BOARD_CUT, ROLE_MOVE, MOSTLY_OUT, MIN_GAMES } from '../engines/mispricing.js?v=5434690d';
-import { deadlinePassed } from '../engines/leagueMath.js?v=0a65105a';
+import { deadlinePassed } from '../engines/leagueMath.js?v=576c78b8';
 import { timeText } from '../engines/freshness.js?v=bf483296';
 
 export async function render(el) {

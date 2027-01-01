@@ -6,7 +6,7 @@ import { getModel, fmt, teamName, myTeam } from '../model.js?v=c94adf4a';
 import { FINDER, bestSwap, inPlaceOf, mustDrop, openPicks, pickDeals, bestDeals } from '../engines/finder.js?v=399f7592';
 import { countedWeeks } from '../engines/lineup.js?v=2f55d2d9';
 import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft, keeperChange, fullDraft, pickBuys, dollarBuys, overallOf, priceFaults } from '../engines/keeper.js?v=5987267d';
-import { deadlinePassed, tradeWindow, tradeOdds, pctTxt } from '../engines/leagueMath.js?v=0a65105a';
+import { deadlinePassed, tradeWindow, tradeOdds, pctTxt } from '../engines/leagueMath.js?v=576c78b8';
 import { savedKeeperRules, savedKeeperLocks, leagueNow, saveElsewhere } from './keepers.js?v=3d7e82c7';
 import { marketFormat, evaluateTrade, nothingCounts, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, gapRecord, seasonLeft, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=0e4b964c';
 

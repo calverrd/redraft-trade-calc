@@ -3,7 +3,7 @@
 // best lineup, with the playoff weeks matrix.
 import { h, ACC, teamSelect, warnings, injuryMark, injuryCode } from './dom.js?v=f1d33c6b';
 import { getModel, fmt, myTeam, setMyTeam } from '../model.js?v=c94adf4a';
-import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds, pctTxt } from '../engines/leagueMath.js?v=0a65105a';
+import { standings, allPlay, playoffOdds, projectedStrength, remainingSos, powerRankings, splitLeague, weekGames, chanceWithout, titleOdds, pctTxt } from '../engines/leagueMath.js?v=576c78b8';
 import { teamWeek, lineupMoves, lateFlex, MOVE_MIN } from '../engines/lineup.js?v=2f55d2d9';
 import { timeText } from '../engines/freshness.js?v=bf483296';
 import { kdstScoringText } from '../engines/kdst.js?v=8740fb5e';

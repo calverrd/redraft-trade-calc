@@ -139,12 +139,12 @@ export function deadlinePassed(state, now = Date.now()) {
 /** Is the league split into divisions? (ESPN lists one division for a league that isn't.) */
 export const splitLeague = settings => (settings.divisions || []).length > 1;
 
-/** The seeds of a league with divisions: each division's best team first, then everybody else by the table (Sleeper's rule, and ESPN's usual one). table: team ids, best first; divOf: id -> its division; spots: playoff places.
+/** The seeds of a league with divisions: each division's best team first, then everybody else by the table (Sleeper's rule, and ESPN's usual one). table: team ids, best first; divOf: id -> its division.
  *  (Jan 1, 2027) In 955 finished Sleeper leagues with divisions this named the real bracket in 92 of 100, the overall table in 80; where they differ it was right 124 times and the table 8 (the dynasty repo's big_leagues/, lab J158).
- *  More divisions than places, or a team without one: the table as it is. */
-export function winnersFirst(table, divOf, spots) {
+ *  More divisions than places: the best of the winners (right in 9 of the 10 such league seasons there, the table in 1; the checker, Jan 1). A team without a division: the table as it is. */
+export function winnersFirst(table, divOf) {
   if (table.some(id => divOf[id] == null)) return table;
-  const seen = new Set(), best = table.filter(id => !seen.has(divOf[id]) && seen.add(divOf[id])); return best.length > spots ? table : [...best, ...table.filter(id => !best.includes(id))];
+  const seen = new Set(), best = table.filter(id => !seen.has(divOf[id]) && seen.add(divOf[id])); return [...best, ...table.filter(id => !best.includes(id))];
 }
 
 /** Monte Carlo playoff odds over the remaining regular season. Seeds by wins, then points for (Sleeper's tiebreak;
@@ -156,9 +156,10 @@ export function winnersFirst(table, divOf, spots) {
  *  (Gemini, Dec 22) A league split into divisions: nobody is settled before the bracket is set, and once the games are over there are no odds until
  *  then (waiting: true). Sleeper and ESPN put division winners in first, and leagues have rules of their own: in six real seasons, "by record" and
  *  "division winners first" named the same teams every time, and 12 of the 120 teams were in or out against both (docs/reports/season-moments.md).
- *  (Jan 1 2027) at: the share of the simulated seasons a team ends in each place of the regular-season table, first place first (by record, then points). The dynasty page prices this
- *  year's firsts with it (its lab J152). Once the season is over: its place in the final table. */
-export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null, strength = null } = {}) {
+ *  (Jan 1 2027) at: the share of the simulated seasons a team ends in each place of the regular-season table, first place first (by record, then points). Once the season is over: its place in the final table.
+ *  draft: how the next rookie draft goes by a final table, (table, { id: { w, pf } }) => team ids, the first pick's first. Then slot: the share of the seasons a team ends up with each pick. The dynasty page prices
+ *  this year's firsts with it (its labs J152 and J158). */
+export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null, strength = null, draft = null } = {}) {
   const P = state.settings.playoffs, teams = state.teams.map(t => t.teamId), { regEnd } = fantasyWeeks(state.settings);
   const sched = remainingSchedule(state), past = teamScoring(state), sc = strength && state.teams.every(t => Number.isFinite(strength[t.teamId])) ? withStrength(past, strength) : past;
   const weeks = Object.keys(sched);
@@ -176,6 +177,7 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null,
     if (split && !state.bracket?.teams?.length) return none({ final, waiting: true });
     const table = rank(base), B = state.bracket, field = B?.teams?.length ? B.teams : table.slice(0, P.teams), known = !B?.teams?.length || B.seeded;
     const odds = Object.fromEntries(teams.map(id => { const i = field.indexOf(id), inn = i >= 0, bye = inn && (B?.byes ? B.byes.includes(id) : i < P.byes); return [id, { playoff: +inn, bye: +bye, avgSeed: !inn ? table.indexOf(id) + 1 : known ? i + 1 : null, at: teams.map((_, j) => +(j === table.indexOf(id))), settled: inn ? 'in' : 'out', settledBye: bye ? 'in' : 'out' }]; }));
+    if (draft) draft(table, base).forEach((id, i) => { odds[id].slot = teams.map((_, j) => +(j === i)); });
     return { odds, weeksLeft: 0, sims: 1, final, status };
   }
   // weeks whose games are all over, read from the platform since: their real scores
@@ -193,7 +195,7 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null,
   };
   for (const w of real) play(base, w, (a, b) => [pts[w][a], pts[w][b]]);
   if (split && real.size === weeks.length) return none({ waiting: true });
-  const left = weeks.filter(w => !real.has(w)), out = Object.fromEntries(teams.map(id => [id, { playoff: 0, bye: 0, seedSum: 0, at: teams.map(() => 0) }]));
+  const left = weeks.filter(w => !real.has(w)), out = Object.fromEntries(teams.map(id => [id, { playoff: 0, bye: 0, seedSum: 0, at: teams.map(() => 0), ...(draft && { slot: teams.map(() => 0) }) }]));
   const n = left.length ? sims : 1;   // nothing left to play: one "simulation" (no games) is the final table
   const rnd = mulberry32(seed);
   for (let s = 0; s < n; s++) {
@@ -201,8 +203,8 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null,
     // each simulated season first draws how good every team really is, then plays its games
     const mu = Object.fromEntries(teams.map(id => [id, sc[id].mean + sc[id].meanSd * gauss(rnd)]));
     for (const w of left) play(cur, w, (a, b) => [mu[a] + sc[a].sd * gauss(rnd), mu[b] + sc[b].sd * gauss(rnd)]);
-    const table = rank(cur); table.forEach((id, i) => { out[id].at[i]++; });
-    (split ? winnersFirst(table, divOf, P.teams) : table).forEach((id, i) => {
+    const table = rank(cur); table.forEach((id, i) => { out[id].at[i]++; }); if (draft) draft(table, cur).forEach((id, i) => { out[id].slot[i]++; });
+    (split ? winnersFirst(table, divOf) : table).forEach((id, i) => {
       if (i < P.teams) out[id].playoff++;
       if (i < P.byes) out[id].bye++;
       out[id].seedSum += i + 1;
@@ -211,7 +213,7 @@ export function playoffOdds(state, { sims = SIMS, seed = 20261219, clock = null,
   const wins = Object.fromEntries(teams.map(id => [id, base[id].w])), more = left.length * (median ? 2 : 1), table = rank(base);
   const sure = spots => (split ? {} : left.length ? certain(teams, wins, more, spots) : Object.fromEntries(table.map((id, i) => [id, i < spots ? 'in' : 'out'])));
   const inn = sure(P.teams), bye = sure(P.byes);
-  for (const [id, o] of Object.entries(out)) { o.playoff /= n; o.bye /= n; o.avgSeed = o.seedSum / n; delete o.seedSum; o.at = o.at.map(x => x / n); o.settled = inn[id]; o.settledBye = P.byes ? bye[id] : 'out'; }
+  for (const [id, o] of Object.entries(out)) { o.playoff /= n; o.bye /= n; o.avgSeed = o.seedSum / n; delete o.seedSum; o.at = o.at.map(x => x / n); if (draft) o.slot = o.slot.map(x => x / n); o.settled = inn[id]; o.settledBye = P.byes ? bye[id] : 'out'; }
   return { odds: out, weeksLeft: left.length, sims: n, final, status, roster: sc !== past, started: left.filter(w => clock?.anyStarted(Number(w))).map(Number) };
 }
 /** Chances as the pages write them: 100% and 0% only once nothing left can change it (settled: 'in' / 'out'); every simulated season agreeing isn't enough. */
