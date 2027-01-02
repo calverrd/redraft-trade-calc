@@ -5,8 +5,8 @@
 // have done: data/preseason_model.json. What each part of the draft has bought: data/preseason/positions.json, copied out of two filed lab runs.
 import { h } from './dom.js?v=f1d33c6b';
 import { tiers, QB_TE, TARGET_ROUNDS, fitFor, expectedPpw, PICKED_AGAIN as PA, lateList } from '../engines/preseason.js?v=99d3a025';
-import { myPicks, sheet, SHEET } from '../engines/plan.js?v=5e368aa4';
-import { boardGrid } from '../engines/draft.js?v=21ce9f1d';
+import { myPicks, sheet, SHEET } from '../engines/plan.js?v=3240b184';
+import { boardGrid } from '../engines/draft.js?v=3b809aef';
 import { editionFor, editionLog, closeCalls, words, nextDay } from '../engines/editions.js?v=51256a8b';
 
 const TABS = [['target', 'Targets'], ['avoid', 'Avoids'], ['dart', 'Late round'], ['pos', 'Positions'], ['picks', 'My picks'], ['news', 'What changed'], ['sheet', 'Print']];
@@ -125,7 +125,7 @@ export function guide(x) {
         card('Your spot', spots(() => go('picks')), s === 'own' ? h('p', { class: 'gd-q', 'data-own': '1' }, `Your own picks${own.used.size ? `, with ${own.used.size} keepers off the board` : ''}${own.set ? '' : '. No draft order is set yet, so this goes by last season’s record'}.`) : null),
         s !== 'own' && kept.size ? h('p', { class: 'gd-q', 'data-kept-note': '1' }, `The ${kept.size} players your league keeps are left out, but the picks they use up aren’t. My league counts both.`) : null,
         h('div', { class: 'gd-pks' }, ...P.flatMap((p, i) => [i === first ? h('p', { class: 'gd-q gd-late', 'data-late': '1' }, B('From here on ADP is as good a guide as any'), ', ours included (tested on picks 121 to 200 of 12-team drafts). Take the next name you like, and drop him first when a better free agent shows up.') : null, pick(p)].filter(Boolean))), kd ? h('p', { class: 'gd-q' }, `Your last ${kd === 1 ? 'pick is' : `${kd} picks are`} left for a kicker or a defense.`) : null]; },
-    news: () => (x.now.eds.length ? news() : [say(x.first ? `The first weekly update comes ${day(x.first, 1)}` : 'Weekly updates start in the middle of July', 'From the middle of July the lists change once a week, every Saturday, and one last time the day before the season. Every change stays here with its date and reason. Until then the lists move every morning with ADP.'), x.changes(), summer()]),
+    news: () => (x.now.eds.length ? news() : [say(x.first && x.today >= x.first ? 'The first weekly update is on its way' : x.first ? `The first weekly update comes ${day(x.first, 1)}` : 'Weekly updates start in the middle of July', 'From the middle of July the lists change once a week, every Saturday, and one last time the day before the season. Every change stays here with its date and reason. Until then the lists move every morning with ADP.'), x.changes(), summer()]),
     sheet: () => { const S = sheet(ranked.filter(r => !kept.has(r.id)), lists, tier, N), cut = (p, a, b) => { const rows = S[p].slice(a, b); return rows.length ? [h('h4', {}, `${NAME[p][0]}${a ? ', continued' : ''}`), ...rows.map((r, i) => h('div', { class: `gd-sr ${r.list}${r.line && i ? ' nt' : ''}`, 'data-sheet': r.r.id }, h('span', {}, String(r.n)), h('span', {}, `${r.list && r.list !== 'dart' ? ON[r.list][0] : ''}${r.r.name}${r.r.inj || r.r.out ? ` (${r.r.inj || 'out'})` : ''}`), h('span', {}, String(Math.max(1, Math.round(r.r.price))))))] : []; };
       const col = Math.ceil(Math.max(S.RB.length, S.WR.length) * 2 / 3);
       return [h('div', { class: 'gd-nopr' }, say('One page for draft day', 'Cross names off as they go. A line starts a new tier. Your picks come from My picks.'), h('button', { type: 'button', class: 'gd-go', 'data-print': '1', onclick: () => window.print() }, 'Print this page')),

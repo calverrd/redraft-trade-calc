@@ -3,7 +3,7 @@
 
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=08fe8704';
 import { playoffRounds } from '../engines/vorp.js?v=c2444648';
-import { followFeed } from '../engines/draft.js?v=21ce9f1d';
+import { followFeed } from '../engines/draft.js?v=3b809aef';
 
 const API = 'https://api.sleeper.app/v1';
 

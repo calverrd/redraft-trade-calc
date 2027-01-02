@@ -1,7 +1,7 @@
 // Reading a league and saving it: one path for the League tab's Sync button and for any tab that finds the saved league too old to give advice from.
 import { validate, unresolvedIds, save, load } from './state/leagueState.js?v=08fe8704';
-import { syncSleeper } from './adapters/sleeper.js?v=f89ec6a4';
-import { syncEspn } from './adapters/espn.js?v=ca0dd747';
+import { syncSleeper } from './adapters/sleeper.js?v=5d241e91';
+import { syncEspn } from './adapters/espn.js?v=da3dd8b3';
 import { playedSince } from './engines/gameClock.js?v=a6614dfd';
 import { ESPN_WORKER_URL } from './config.js?v=80027ecf';
 

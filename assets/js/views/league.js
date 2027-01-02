@@ -2,10 +2,10 @@
 // playoff odds and the Weekly / ROS views (leagueDash.js).
 import { h, ACC } from './dom.js?v=f1d33c6b';
 import { load, clear } from '../state/leagueState.js?v=08fe8704';
-import { readLeague, isOld } from '../sync.js?v=36e61d1e';
-import { playersIndex as loadPlayers, schedule } from '../model.js?v=0e2d208b';
+import { readLeague, isOld } from '../sync.js?v=21d86bf2';
+import { playersIndex as loadPlayers, schedule } from '../model.js?v=6b0cd072';
 import { timeText } from '../engines/freshness.js?v=bf483296';
-import { renderDash } from './leagueDash.js?v=fefa5a50';
+import { renderDash } from './leagueDash.js?v=23eed0d8';
 
 // a failed load isn't kept, so the next Sync tries again
 const playersIndex = () => loadPlayers().catch(e => { throw new Error(`Couldn't load the player list (${e.message}). Try again in a moment.`); });

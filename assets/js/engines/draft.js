@@ -29,14 +29,19 @@ export function applyNewPicks(draft, fresh, { status } = {}) {
 
 /** Make the draft's picks the ones its league shows now (Jan 2 2027: a pick undone, or the whole draft started over, used to stay on the board). In place.
  *  feed: the picks the league shows that the site can use; there: the numbers that still hold the pick we have (a pick the site can't name counts); last: the
- *  highest number made. A pick that's new or says something else (player, team, price, keeper) goes in at once. One that's gone comes off when it's missing from two reads in
- *  a row, or at once when its player now sits at another number: one late copy of an answer mustn't clear the board. Returns the picks that went in. */
-const missing = new Map();   // draft id -> what the last read lacked
+ *  highest number made. A pick that's new or says something else (player, team, price, keeper) goes in at once. One that's gone comes off at the READS-th read in a row
+ *  without it, or at once when its player now sits at another number. An answer that ends before the last pick we know is an old copy until READS of them came in a row: it
+ *  changes nothing. Returns the picks that went in. */
+const READS = 3;   // 6 s of Sleeper's reads, 10 s of ESPN's: longer than a copy is likely to be kept on the way. Judgement
+const missing = new Map();   // draft id -> {short: answers in a row that ended early, at: what was missing -> for how many reads}
 export function followFeed(draft, feed, there, last) {
-  const at = new Map(draft.picks.map(p => [p.pickNo, p])), same = (a, b) => !!a && a.playerId === b.playerId && a.teamId === b.teamId && (a.amount || 0) === (b.amount || 0) && !!a.isKeeper === !!b.isKeeper;
-  const added = feed.filter(p => !same(at.get(p.pickNo), p)).sort((a, b) => a.pickNo - b.pickNo), nos = new Set(added.map(p => p.pickNo)), ids = new Set(added.map(p => p.playerId));
-  const key = p => `${p.pickNo}|${p.playerId}`, gone = draft.picks.filter(p => !there.has(p.pickNo) && !nos.has(p.pickNo)), was = missing.get(draft.draftId) || new Set(), off = new Set(gone.filter(p => was.has(key(p)) || ids.has(p.playerId)).map(p => p.pickNo));
-  missing.set(draft.draftId, new Set(gone.map(key)));
+  const was = missing.get(draft.draftId) || { short: 0, at: new Map() }, key = p => `${p.pickNo}|${p.playerId}`, here = new Map(feed.map(p => [p.playerId, p.pickNo])), nowAt = new Set(feed.map(p => p.pickNo));
+  const gone = draft.picks.filter(p => !there.has(p.pickNo) && !nowAt.has(p.pickNo)), at = new Map(gone.map(p => [key(p), (was.at.get(key(p)) || 0) + 1])), short = (last || 0) < (draft.lastPickSeen || 0) ? was.short + 1 : 0;
+  missing.set(draft.draftId, { short, at });
+  if (short && short < READS) return [];
+  const old = new Map(draft.picks.map(p => [p.pickNo, p])), same = (a, b) => !!a && a.playerId === b.playerId && a.teamId === b.teamId && (a.amount || 0) === (b.amount || 0) && !!a.isKeeper === !!b.isKeeper;
+  const added = feed.filter(p => !same(old.get(p.pickNo), p)).sort((a, b) => a.pickNo - b.pickNo), nos = new Set(added.map(p => p.pickNo));
+  const off = new Set(draft.picks.filter(p => !nowAt.has(p.pickNo) && (here.has(p.playerId) || at.get(key(p)) >= READS)).map(p => p.pickNo));
   if (added.length || off.size) draft.picks = [...draft.picks.filter(p => !nos.has(p.pickNo) && !off.has(p.pickNo)), ...added];
   draft.lastPickSeen = Math.max(0, last || 0, ...draft.picks.map(p => p.pickNo));
   return added;

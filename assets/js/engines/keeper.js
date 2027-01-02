@@ -7,7 +7,8 @@
 // not fitted). In one-QB leagues vy1 comes from engines/nextSeason.js instead (J121: 7 winters of 7 better); vy2 stays (nothing tested did better).
 // Keeper surplus = his value minus what keeping him costs; keeper score = Yr+1 surplus + 1/2 Yr+2 surplus.
 
-import { pickNoAt } from './draft.js?v=21ce9f1d';
+import { pickNoAt } from './draft.js?v=3b809aef';
+import { fantasyWeeks } from './vorp.js?v=c2444648';
 import { nextSeasonValues, nextBasis } from './nextSeason.js?v=3a0b2eab';
 import { draftVorp, marketDollars, baseDollars, keeperInflation, oneQb } from './auction.js?v=464f5b72';
 
@@ -343,7 +344,7 @@ export function buildKeeperCtx({ state, values, format, names = () => null, rule
     seqCache.set(pid, s); return s;
   };
   const way = { order: state.draft?.order || 'snake', reversalRound: state.draft?.reversalRound || 0 };   // next season's draft is taken to run the way this one does
-  const selling = !own && state.currentWeek >= 1 && state.currentWeek <= 18 && teams.some(t => t.wins + t.losses + (t.ties || 0) > 0);   // the season is on and has a result: before that there's no bottom half, after it a rental is worth nothing
+  const selling = !own && state.currentWeek >= 1 && state.currentWeek <= fantasyWeeks(state.settings).end && teams.some(t => t.wins + t.losses + (t.ties || 0) > 0);   // the season is on and has a result: before that there's no bottom half, after it a rental is worth nothing
   const ctx = { selling, N, T, K, rules, auction, vpd: 0, factor: 1, room, way, byId, universe, teams, teamSlot, standRank, owned, nextSeason, own, basis: ahead && nextBasis(values.next, about), orderSet, clocks, seqOf, locks, hasHistory: !!hist };
   if (room) ctx.vpd = openRoom(ctx, new Set()).vpd;   // a dollar's worth with nobody kept
   return ctx;

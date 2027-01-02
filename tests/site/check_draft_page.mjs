@@ -22,7 +22,7 @@ const ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x}
 const body = F.sleeperBodies(), L = F.SLEEPER_LEAGUE;
 const dPath = Object.keys(body).find(k => /^\/draft\/[^/]+$/.test(k)), pPath = `${dPath}/picks`;
 const allPicks = body[pPath];
-let shown = 4, status = 'drafting', pickReads = 0, failNext = false, slowMs = 0, inFlight = 0, maxInFlight = 0;
+let goneDraft = false, shown = 4, status = 'drafting', pickReads = 0, failNext = false, slowMs = 0, inFlight = 0, maxInFlight = 0;
 body[`/league/${L}/drafts`] = [{ ...body[`/league/${L}/drafts`][0], status: 'drafting' }];
 // a pick of this draft traded before it's made (Dec 23): team 4's 3rd belongs to team 6 now
 body[`/league/${L}/traded_picks`] = [...body[`/league/${L}/traded_picks`], { season: '2026', round: 3, roster_id: 4, owner_id: 6, previous_owner_id: 4 }];
@@ -41,6 +41,7 @@ for (const width of [1280, 390]) {
     if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
     if (u.hostname === 'api.sleeper.app') {
       const p = u.pathname.replace(/^\/v1/, '');
+      if (goneDraft && (p === pPath || p === dPath)) return route.fulfill({ status: 404, body: '' });
       if (p === pPath && failNext) { failNext = false; return route.fulfill({ status: 503, body: '' }); }
       if (p === pPath && slowMs) {
         inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
@@ -130,12 +131,13 @@ for (const width of [1280, 390]) {
   await page.waitForSelector('[data-poll-error]', { state: 'detached', timeout: 5000 }).catch(() => {});
   ok(await page.locator('[data-poll-error]').count() === 0, `${width}: the note goes once a poll works`);
 
-  // (Jan 2 2027) a pick undone comes off at the second read without it; a pick traded during the draft, and a league that started a new one, show within half a minute
-  { shown = 5; await page.clock.runFor(3100); await page.waitForTimeout(250); const one = await filled(); await page.clock.runFor(3100); await page.waitForFunction(() => document.querySelectorAll('[data-pick] [data-player]').length === 5, null, { timeout: 4000 }).catch(() => {});
+  // (Jan 2 2027) a pick undone comes off at the third read without it; a pick traded during the draft, and a league that started a new one, show within half a minute
+  { shown = 5; await page.clock.runFor(3100); await page.waitForTimeout(250); await page.waitForTimeout(250); const one = await filled(); for (let i = 0; i < 2; i++) { await page.clock.runFor(3100); await page.waitForTimeout(250); } await page.waitForFunction(() => document.querySelectorAll('[data-pick] [data-player]').length === 5, null, { timeout: 4000 }).catch(() => {});
     ok(one === 6 && await filled() === 5, `${width}: a pick undone in the league comes off the board`, `${one} then ${await filled()}`); shown = 6;
     const tk = `/league/${L}/traded_picks`, lk = `/league/${L}`, keep = [body[tk], body[lk]]; body[tk] = [...keep[0], { season: '2026', round: 3, roster_id: 2, owner_id: 6, previous_owner_id: 2 }]; body[lk] = { ...keep[1], draft_id: 'a-new-draft' };
     for (let i = 0; i < 12; i++) { await page.clock.runFor(3100); await page.waitForTimeout(80); } await page.waitForSelector('[data-new-draft]', { timeout: 4000 }).catch(() => {});
     ok(await page.locator('[data-traded]').count() === 2 && await page.locator('[data-new-draft]').count() === 1, `${width}: a trade during the draft, and a new draft, show`, `${await page.locator('[data-traded]').count()} ${await page.locator('[data-new-draft]').count()}`);
+    goneDraft = true; await page.clock.runFor(3100); await page.waitForTimeout(200); ok(await page.locator('[data-new-draft]').count() === 1 && await page.locator('[data-poll-error]').count() === 0, `${width}: the old draft gone from Sleeper: still says there's a new one`); goneDraft = false;
     [body[tk], body[lk]] = keep; for (let i = 0; i < 12; i++) { await page.clock.runFor(3100); await page.waitForTimeout(80); } ok(await page.locator('[data-new-draft]').count() === 0 && await page.locator('[data-traded]').count() === 1 && await filled() === 6, `${width}: and go again`, String(await filled())); }
 
   // the draft ends: the rest arrive, the status flips, polling stops

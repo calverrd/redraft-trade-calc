@@ -7,19 +7,19 @@
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings, segGroup, segBtn, searchKey } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=0e2d208b';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=6b0cd072';
 import { save, load } from '../state/leagueState.js?v=08fe8704';
 import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=464f5b72';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=21ce9f1d';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=3b809aef';
 import { boardOdds, SLID } from '../engines/availability.js?v=ca69738f';
 import { assist, auctionAssist, openStarts, withHand, withSold, saleProblem, byName, COSTLY } from '../engines/assistant.js?v=c0ffb403';
-import { pollSleeperDraft, sleeperDraftNow, sleeperLeagueNow } from '../adapters/sleeper.js?v=f89ec6a4';
-import { pollEspnDraft } from '../adapters/espn.js?v=ca0dd747';
+import { pollSleeperDraft, sleeperDraftNow, sleeperLeagueNow } from '../adapters/sleeper.js?v=5d241e91';
+import { pollEspnDraft } from '../adapters/espn.js?v=da3dd8b3';
 import { ESPN_WORKER_URL } from '../config.js?v=80027ecf';
-import { nextDraft } from './nextDraft.js?v=745a47ba';
+import { nextDraft } from './nextDraft.js?v=8b00f303';
 import { fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=99d3a025';
 import { boardNow } from '../engines/editions.js?v=51256a8b';
-import { LIST_BADGE } from './preseason.js?v=1c2608c0';
+import { LIST_BADGE } from './preseason.js?v=62e5e474';
 
 // How often new picks are read while a draft is on (Jan 1 2027, the owner: "update basically constantly during a draft"): every 3 s from Sleeper (two small
 // reads, 40 a minute; Sleeper asks for under 1,000) and every 5 s from ESPN (the draft's part of the league only). Before a draft starts, and after a read that
@@ -112,7 +112,7 @@ export async function render(el) {
     const tabs = h('div', { class: 'inline-flex rounded border border-slate-300 dark:border-slate-700 overflow-hidden text-sm', role: 'group', 'aria-label': 'Draft' },
       ...[['live', `${state.season} draft`], ...(state.mode === 'keeper' ? [['plan', 'Next draft']] : [])].map(([k, t]) => h('button', { type: 'button', 'data-dview': k, 'aria-pressed': String(S.view === k), class: `px-3 py-1 ${S.view === k ? ACC : 'bg-white dark:bg-slate-900'}`, onclick: () => { S.view = k; draw(); } }, t)));
     kids.push(h('div', { class: 'flex flex-wrap items-center gap-3' }, tabs, h('p', { class: 'text-sm text-slate-600 dark:text-slate-300', 'data-draft-status': state.draft.status }, label)));
-    if (live && pollFailed) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-poll-error': '1' }, state.platform === 'espn'
+    if (live && pollFailed && !newDraft) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-poll-error': '1' }, state.platform === 'espn'
       ? "Couldn't read new picks. A private ESPN league can't be followed live (your cookies aren't kept): mark players as they go with Gone, or sync it again on My League."
       : "Couldn't read new picks just now; trying again."));
     if (live && newDraft) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-new-draft': '1' }, 'Your league has started a new draft on Sleeper. Sync it again on My League to follow that one.'));
@@ -423,7 +423,7 @@ export async function render(el) {
   }
 
   // live polling while the draft is on (and while waiting for it to start), only while this tab is open
-  let polling = false, seen = null, leagueAt = 0, readAt = 0, rest = false;   // one poll at a time: a slow read (ESPN re-reads the whole league) never overlaps the next
+  let polling = false, seen = null, told = false, leagueAt = 0, readAt = 0, rest = false;   // one poll at a time: a slow read (ESPN re-reads the whole league) never overlaps the next
   const stop = () => { clearInterval(timer); document.removeEventListener('visibilitychange', back); };
   // a phone stops a page that isn't in front: coming back to it reads the picks at once
   const back = () => { if (document.visibilityState === 'visible') poll(true); };
@@ -435,11 +435,11 @@ export async function render(el) {
     try {
       const look = () => JSON.stringify([state.draft.status, state.draft.slotToTeam, state.draft.picks, state.tradedPicks, newDraft]), before = seen = seen ?? look();   // what the page last showed, so a read that fails halfway isn't lost; (Dec 23, audit) "drafting now", and an order drawn since the sync, show with the next poll; so does a pick undone or traded
       if (state.platform === 'sleeper') {
-        const around = Date.now() - leagueAt >= LEAGUE_MS ? sleeperLeagueNow(state) : null;
+        // first, by itself: once a league starts over, its old draft may not answer at all
+        if (Date.now() - leagueAt >= LEAGUE_MS) { const l = await sleeperLeagueNow(state); leagueAt = Date.now(); if (l.draftId) newDraft = l.draftId !== state.draft.draftId; }
         await pollSleeperDraft(state, { index });
         const d = await sleeperDraftNow(state.draft.draftId);
         state.draft.status = d.status; if (Object.keys(d.slotToTeam).length) state.draft.slotToTeam = d.slotToTeam;
-        if (around) { const l = await around; leagueAt = Date.now(); if (l.draftId) newDraft = l.draftId !== state.draft.draftId; }
       } else if (state.platform === 'espn') {
         await pollEspnDraft(state, { index, workerUrl: ESPN_WORKER_URL });
       }
@@ -454,7 +454,7 @@ export async function render(el) {
     } catch {
       rest = true;
       // a missed poll: say so (a private ESPN league always misses), and the next one tries again
-      if (!pollFailed) { pollFailed = true; draw(); }
+      if (!pollFailed || newDraft !== told) { pollFailed = true; told = newDraft; draw(); }
     } finally { polling = false; }
   }
   draw();

@@ -7,9 +7,9 @@
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=08fe8704';
 import { mapEspnScoring } from './scoringMap.js?v=a370b127';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=f89ec6a4';
+import { playoffByes } from './sleeper.js?v=5d241e91';
 import { playoffRounds } from '../engines/vorp.js?v=c2444648';
-import { followFeed } from '../engines/draft.js?v=21ce9f1d';
+import { followFeed } from '../engines/draft.js?v=3b809aef';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];
@@ -331,11 +331,13 @@ export const DRAFT_VIEWS = ['mSettings', 'mTeam', 'mDraftDetail'];
 export async function pollEspnDraft(state, { index, fetchFn, workerUrl } = {}) {
   const read = async views => { const raw = await fetchEspnLeague(state.leagueId, state.season, { fetchFn, workerUrl, views }); return [raw, espnToState(raw, { index }).state]; };
   let [raw, fresh] = await read(DRAFT_VIEWS);
-  const made = (raw.draftDetail?.picks || []).filter(isMade), known = () => new Set(fresh.draft.picks.map(p => p.pickNo)), blank = k => `${made.length}|${made.filter(p => !k.has(num(p.overallPickNumber))).map(p => `${p.overallPickNumber}:${p.playerId}`).join()}`, first = blank(known());
-  if (made.length > fresh.draft.picks.length && first !== unnamed.get(state.draft.draftId)) { [raw, fresh] = await read(VIEWS); unnamed.set(state.draft.draftId, first); }   // once for each new pick it can't name
+  const made = () => (raw.draftDetail?.picks || []).filter(isMade), known = new Set(fresh.draft.picks.map(p => p.pickNo));
+  const blank = [fresh.draft.status, ...made().filter(p => !known.has(num(p.overallPickNumber))).map(p => `${p.overallPickNumber}:${p.playerId}:${p.teamId}:${p.bidAmount}`)].join();   // the picks it can't name, and once more when the draft ends
+  if (made().length > fresh.draft.picks.length && blank !== unnamed.get(state.draft.draftId)) { [raw, fresh] = await read(VIEWS); unnamed.set(state.draft.draftId, blank); }   // once for each new pick it can't name
   for (const p of fresh.draft.picks) if (!state.players[p.playerId] && fresh.players[p.playerId]) state.players[p.playerId] = fresh.players[p.playerId];
-  const have = known(), nos = (raw.draftDetail?.picks || []).filter(isMade).map(p => num(p.overallPickNumber));   // a pick it can't name this time still counts as made
-  const added = Array.isArray(raw.draftDetail?.picks) ? followFeed(state.draft, fresh.draft.picks, new Set([...nos, ...have]), Math.max(0, ...nos)) : [];
+  // a pick it can't name this time still holds the man we have, unless ESPN's own id says it's somebody else
+  const held = new Map(state.draft.picks.map(p => [p.pickNo, p.playerId])), espnId = id => state.players[id]?.ids?.espn ?? (String(id).startsWith('espn:') ? String(id).slice(5) : null), still = made().filter(p => { const id = espnId(held.get(num(p.overallPickNumber))); return id == null || String(id) === String(p.playerId); });
+  const added = Array.isArray(raw.draftDetail?.picks) ? followFeed(state.draft, fresh.draft.picks, new Set(still.map(p => num(p.overallPickNumber))), Math.max(0, ...made().map(p => num(p.overallPickNumber)))) : [];
   state.draft.status = fresh.draft.status;
   if (Object.keys(fresh.draft.slotToTeam).length) state.draft.slotToTeam = fresh.draft.slotToTeam;
   return added;
