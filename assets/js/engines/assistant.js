@@ -25,6 +25,24 @@ export function withHand(picks, hand) {
   return { picks: [...picks, ...left], hand: left };
 }
 
+/** The same for an auction, where a sale has no number until the league gives it one: a mark goes once the feed has that player, whatever team and price it says. */
+export function withSold(picks, hand) {
+  const ids = new Set(picks.map(p => p.playerId)), left = [];
+  for (const p of hand || []) if (!ids.has(p.playerId)) { ids.add(p.playerId); left.push({ ...p, hand: true }); }
+  return { picks: [...picks, ...left], hand: left };
+}
+
+/** What's wrong with a sale typed in by hand, in words, or '' when it can stand. teams: liveInflation's or the page's own ({teamId, name, openSpots, maxBid}). */
+export function saleProblem({ playerId, teamId, amount, teams, taken, minBid = 1 }) {
+  const t = teams.find(x => x.teamId === teamId), n = Number(amount);
+  if (!playerId) return 'Pick a player from the list.';
+  if (taken.has(playerId)) return "He's already sold.";
+  if (!t) return 'Choose the team that got him.';
+  if (!(t.openSpots > 0)) return `${t.name} has no roster spot left.`;
+  if (String(amount ?? '').trim() === '' || !Number.isInteger(n) || n < minBid) return `Type what he went for, in whole dollars, $${minBid} or more.`;
+  return n > t.maxBid ? `${t.name} can't pay more than $${t.maxBid}.` : '';
+}
+
 /** What to look at for your next pick. rows: players in ADP order ({id, pos, price, ppw}); odds: availability.js boardOdds; mine: your open picks' numbers;
  *  open: openStarts. Returns {at, then, best, tiles: [{pos, state: 'need' | 'flex' | 'set', count, men: [{row, here, back}], lost}], late}: here / back =
  *  his chance to be there at this pick and at the one after it (null on your last pick); lost = points a week lost by waiting; late = every pick you have

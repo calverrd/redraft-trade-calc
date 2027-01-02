@@ -6,13 +6,13 @@
 // he's drafted) and Odds (the chance each player is still there at your picks: engines/availability.js).
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
-import { h, ACC, warnings, segGroup, segBtn } from './dom.js?v=f1d33c6b';
+import { h, ACC, warnings, segGroup, segBtn, searchKey } from './dom.js?v=f1d33c6b';
 import { getModel, fmt, myTeam, teamName } from '../model.js?v=b35382b7';
 import { save, load } from '../state/leagueState.js?v=08fe8704';
 import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=464f5b72';
 import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=d7b332d7';
 import { boardOdds, SLID } from '../engines/availability.js?v=8b82a018';
-import { assist, auctionAssist, openStarts, withHand, COSTLY } from '../engines/assistant.js?v=c3b2fd41';
+import { assist, auctionAssist, openStarts, withHand, withSold, saleProblem, COSTLY } from '../engines/assistant.js?v=127460c7';
 import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=dc398778';
 import { pollEspnDraft } from '../adapters/espn.js?v=f8e07162';
 import { nextDraft } from './nextDraft.js?v=95bb87ae';
@@ -72,11 +72,12 @@ export async function render(el) {
   const minBid = state.settings.auction?.minBid ?? 1;
   const rows = draftVorp(draftValues(table, state), state.settings, state, id => index.player(id));
   const rowById = new Map(rows.map(r => [r.id, r]));
-  const nameOf = id => rowById.get(id)?.name || state.players[id]?.name || id;
-  const posOf = id => rowById.get(id)?.pos || state.players[id]?.pos || '';
+  const nameOf = id => rowById.get(id)?.name || state.players[id]?.name || index.player(id)?.name || id;
+  const posOf = id => rowById.get(id)?.pos || state.players[id]?.pos || index.player(id)?.pos || '';
+  const joined = auction ? withSold : withHand;   // how the league's own picks replace the ones marked by hand
   // opens on the next-draft plan once a keeper league's draft is done; a redraft league has no plan, so it stays on the board
   const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, tilt: TILT.default, spread: 'top', q: '',
-    board: viewSaved(), open: null, hand: handSaved(state.draft.draftId), every: false, moreP: false, moreO: false };
+    board: viewSaved(), open: null, hand: handSaved(state.draft.draftId), sale: null, every: false, moreP: false, moreO: false };
 
   // the next draft's keepers, from the Keepers tab (its rules and locks); keeper leagues only
   const plan = () => nextDraft(state, values, index);
@@ -89,8 +90,8 @@ export async function render(el) {
   function draw() {
     const P = S.view === 'plan' ? plan() : null;
     const live = S.view === 'live';
-    if (live && S.hand.length) { const left = state.draft.status === 'complete' ? [] : withHand(state.draft.picks, S.hand).hand; if (left.length !== S.hand.length) setHand(left); }
-    const picks = live ? withHand(state.draft.picks, S.hand).picks : [];
+    if (live && S.hand.length) { const left = state.draft.status === 'complete' ? [] : joined(state.draft.picks, S.hand).hand; if (left.length !== S.hand.length) setHand(left); }
+    const picks = live ? joined(state.draft.picks, S.hand).picks : [];
     const keepers = live ? picks.filter(p => p.isKeeper).map(p => ({ playerId: p.playerId, teamId: p.teamId, round: p.round, cost: auction ? p.amount : p.round, placed: true }))
       : (P?.kept || []);
     const taken = new Set([...picks.map(p => p.playerId), ...keepers.map(k => k.playerId)]);
@@ -119,13 +120,14 @@ export async function render(el) {
     // your needs count your picks so far, or in the plan your planned keepers
     if (!auction) kids.push(bestPanel(taken, live ? picks : keepers.map(k => ({ playerId: k.playerId, teamId: k.teamId })), orders.get(live ? state.season : P?.season ?? state.season + 1)));
     // a new pick redraws the page: what was scrolled sideways stays where it was
-    const wide = () => [...body.querySelectorAll('.overflow-x-auto')], was = wide().map(e => e.scrollLeft);
+    const wide = () => [...body.querySelectorAll('.overflow-x-auto')], was = wide().map(e => e.scrollLeft), typing = document.activeElement?.dataset?.sale;
     body.replaceChildren(...kids.filter(Boolean)); if (was.some(Boolean)) wide().forEach((e, i) => { if (was[i]) e.scrollLeft = was[i]; });
+    if (typing) body.querySelector(`[data-sale="${typing}"]`)?.focus({ preventScroll: true });   // a pick that lands while a sale is being typed doesn't take the keyboard away
   }
 
   // marking a player as gone puts him at the pick that's up; the league's own pick takes its place when it comes
   function setHand(list) { S.hand = list; try { if (list.length) localStorage.setItem(HAND_KEY, JSON.stringify({ draft: state.draft.draftId, picks: list })); else localStorage.removeItem(HAND_KEY); } catch { /* this visit only */ } }
-  const canMark = () => S.view === 'live' && !auction && state.draft.status !== 'complete' && !!state.draft.draftId;
+  const canMark = () => S.view === 'live' && state.draft.status !== 'complete' && !!state.draft.draftId;
   function goneBtn(r, O, grid, cls = '') {
     const c = canMark() && O.now ? grid.flat().find(x => x.pickNo === O.now) : null; if (!c) return null;
     return h('button', { type: 'button', 'data-gone': r.id, 'aria-label': `${r.name} is gone: mark him drafted at ${cellLabel(c)}`, class: `shrink-0 w-12 rounded py-1 text-xs bg-slate-100 dark:bg-slate-800 ${cls}`,
@@ -174,19 +176,49 @@ export async function render(el) {
   const posHead = x => [h('b', {}, x.pos), h('span', { class: `flex-1 text-xs ${x.state === 'set' ? 'text-slate-500 dark:text-slate-400' : 'text-emerald-700 dark:text-emerald-300 font-semibold'}` }, x.state === 'need' ? `need ${x.count}` : x.state === 'flex' ? 'flex open' : 'starters set')];
   const posTile = (x, ...kids) => h('div', { class: `${PC[x.pos]} rounded-lg px-2 py-1.5 text-sm border-l-4 bg-slate-50 dark:bg-slate-800/60 min-w-0`, style: 'border-left-color:var(--pc)', 'data-pos': x.pos, 'data-state': x.state }, ...kids);
 
+  /** A sale marked by hand in an auction: who got him and for how much (and who, when he isn't one of the card's own names). What's typed lives in S.sale, so a
+   *  redraw keeps it. teams: the buying-power table's, so a sale nobody could make is turned down. */
+  function saleForm(teams, taken, others) {
+    const s = S.sale, label = r => `${r.name} (${r.pos}${r.nflTeam || r.team ? `, ${r.nflTeam || r.team}` : ''})`, close = () => { S.sale = null; draw(); }, box = 'border rounded px-2 py-1 text-base bg-white dark:bg-slate-900';   // 16px: an iPhone zooms in on a smaller box
+    const field = (k, tag, attrs, ...kids) => { const e = h(tag, { 'data-sale': k, class: box, ...attrs }, ...kids); e.value = s[k]; e.addEventListener(tag === 'select' ? 'change' : 'input', () => { s[k] = e.value; if (s.msg) { s.msg = ''; e.form?.querySelector('[role=alert]')?.remove(); } }); return e; };
+    const save = () => {
+      const key = searchKey(s.q), hits = s.id || !key ? [] : others.filter(r => searchKey(label(r)) === key || searchKey(r.name) === key), id = s.id || (hits.length === 1 ? hits[0].id : null);
+      s.msg = hits.length > 1 ? 'Two players have that name: pick one from the list.' : saleProblem({ playerId: id, teamId: s.team, amount: s.amount, teams, taken, minBid });
+      if (s.msg) { draw(); return; }
+      S.sale = null; setHand([...S.hand, { pickNo: null, round: null, teamId: s.team, playerId: id, isKeeper: false, amount: Number(s.amount) }]); draw();
+    };
+    return h('form', { class: 'mt-1 flex flex-wrap items-center gap-1.5', 'data-sale-form': s.id || 'other', 'aria-label': s.id ? `${nameOf(s.id)}: who got him, and for how much` : 'Mark a sale', onsubmit: e => { e.preventDefault(); save(); } },
+      s.id ? null : [field('q', 'input', { type: 'text', list: 'sale-names', placeholder: 'Player', 'aria-label': 'Player', autocomplete: 'off', class: `${box} w-full` }), h('datalist', { id: 'sale-names' }, ...others.map(r => h('option', { value: label(r) })))],
+      field('team', 'select', { class: `${box} w-full`, 'aria-label': 'Who got him' }, h('option', { value: '' }, 'Who got him?'), ...teams.filter(t => t.openSpots > 0).sort((a, b) => (b.teamId === mine) - (a.teamId === mine)).map(t => h('option', { value: t.teamId }, t.teamId === mine ? `${t.name} (you)` : t.name))),
+      h('span', { class: 'flex items-center gap-1' }, '$', field('amount', 'input', { type: 'number', inputmode: 'numeric', min: String(minBid), step: '1', placeholder: 'Price', 'aria-label': 'Price', class: `${box} w-16` })),
+      h('button', { type: 'submit', 'data-sale-save': '1', class: `rounded px-3 py-1 text-sm ${ACC}` }, 'Save'), h('button', { type: 'button', 'data-sale-cancel': '1', class: 'rounded px-2 py-1 text-sm bg-slate-100 dark:bg-slate-800', onclick: close }, 'Cancel'),
+      s.msg ? h('p', { class: 'w-full text-xs text-rose-700 dark:text-rose-300', role: 'alert' }, s.msg) : null);
+  }
+  const openSale = id => { S.sale = { id, q: '', team: '', amount: '', msg: '' }; draw(); body.querySelector(id ? '[data-sale="team"]' : '[data-sale="q"]')?.focus({ preventScroll: true }); };
+  const unmark = id => { setHand(S.hand.filter(p => p.playerId !== id)); draw(); };
+
   /** The same card for an auction: your money, what your team still needs, and the three who'd go for the most at each position with what each goes for now. */
-  function auctionAssistant({ left, price, me, rivals, had, order }) {
-    if (!(me.openSpots > 0)) return null;
-    const open = openStarts(had.map(posOf), state.settings.starterSlots), A = auctionAssist({ rows: left, price, open, max: me.maxBid, rivals }), usd = v => `$${fmt(Math.max(0, Math.round(v)))}`, need = open.reduce((a, s) => a + s.count, 0);
+  function auctionAssistant({ left, price, me, teams, taken, picks, had, order }) {
+    // your own team is full: nothing left to weigh, but sales can still be marked while the others finish
+    const full = !(me.openSpots > 0); if (full && !canMark()) return null;
+    const rivals = teams.filter(t => t.teamId !== mine).map(t => t.maxBid), mark = canMark(), others = mark ? [...left, ...(order?.rows || []).filter(r => !rowById.has(r.id) && !taken.has(r.id))] : [];
+    if (S.sale && (!mark || taken.has(S.sale.id))) S.sale = null;   // the league sold him meanwhile
+    const open = openStarts(had.map(posOf), state.settings.starterSlots), A = auctionAssist({ rows: left, price, open, max: full ? Infinity : me.maxBid, rivals }), usd = v => `$${fmt(Math.max(0, Math.round(v)))}`, need = open.reduce((a, s) => a + s.count, 0);
+    const shown = new Set(A.tiles.flatMap(x => x.men.map(m => m.row.id))), form = id => S.sale && S.sale.id === id ? saleForm(teams, taken, others) : null, lastSale = picks.filter(p => !p.isKeeper).pop(), lastMark = S.hand[S.hand.length - 1];
+    const small = 'rounded px-2 py-1 text-xs bg-slate-100 dark:bg-slate-800';
     return h('section', { class: PANEL, style: 'border-left:4px solid #D97757', 'aria-label': 'Draft assistant', 'data-money': '1' },
-      h('p', {}, h('b', {}, `You have ${usd(me.remainingCash)} for ${me.openSpots} spot${me.openSpots === 1 ? '' : 's'}`), h('span', { class: 'text-sm text-slate-500' }, ` · most you can bid: ${usd(me.maxBid)}`)),
-      h('p', { class: NOTE, 'data-over': String(A.over) }, A.over ? `${A.over} team${A.over === 1 ? '' : 's'} can bid more than you.` : 'Nobody can bid more than you.'),
-      h('p', { class: 'mt-1 text-sm', 'data-needs': '1' }, open.length ? `Still to start: ${open.map(spotName).join(', ')}.${need >= me.openSpots ? ' Every spot you have left has to fill one.' : ''}` : 'Your starting lineup is full. The rest is your bench.'),
-      h('div', { class: 'mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5' }, ...A.tiles.map(x => posTile(x, h('div', { class: 'flex items-center gap-1.5' }, ...posHead(x), x.men.length ? h('span', { class: NOTE }, 'goes for') : null),
-        x.men.length ? h('ul', {}, ...x.men.map(m => h('li', { class: 'flex items-center gap-1.5 py-1', 'data-man': m.row.id }, h('div', { class: 'min-w-0 flex-1' }, h('div', { class: 'truncate font-semibold' }, m.row.name), h('div', { class: NOTE }, m.out ? 'more than you can bid' : m.row.nflTeam || m.row.team || 'FA', badge(order?.lists.get(m.row.id)))),
-          h('span', { class: `tabular-nums font-bold shrink-0 ${m.out ? 'text-slate-500 dark:text-slate-400' : ''}`, 'data-price': String(m.price) }, usd(m.price))))) : h('p', { class: `${NOTE} py-1` }, 'Nobody left with a price.'),
+      full ? h('p', {}, h('b', {}, 'Your team is full')) : h('p', {}, h('b', {}, `You have ${usd(me.remainingCash)} for ${me.openSpots} spot${me.openSpots === 1 ? '' : 's'}`), h('span', { class: 'text-sm text-slate-500' }, ` · most you can bid: ${usd(me.maxBid)}`)),
+      full ? null : h('p', { class: NOTE, 'data-over': String(A.over) }, A.over ? `${A.over} team${A.over === 1 ? '' : 's'} can bid more than you.` : 'Nobody can bid more than you.'),
+      lastSale ? h('p', { class: NOTE, 'data-last-sale': lastSale.playerId }, `Last sale: ${nameOf(lastSale.playerId)} to ${teamName(state, lastSale.teamId)} for ${usd(lastSale.amount)}${lastSale.hand ? ' (marked by you)' : ''}`, mark && lastMark ? [' ', h('button', { type: 'button', 'data-undo': '1', class: small, onclick: () => unmark(lastMark.playerId) }, `Undo ${short(nameOf(lastMark.playerId))}`)] : null) : null,
+      full ? null : h('p', { class: 'mt-1 text-sm', 'data-needs': '1' }, open.length ? `Still to start: ${open.map(spotName).join(', ')}.${need >= me.openSpots ? ' Every spot you have left has to fill one.' : ''}` : 'Your starting lineup is full. The rest is your bench.'),
+      h('div', { class: 'mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5' }, ...A.tiles.map(x => posTile(x, h('div', { class: 'flex items-center gap-1.5' }, ...posHead(x), x.men.length ? h('span', { class: NOTE }, 'goes for') : null, mark && x.men.length ? h('span', { class: 'w-12 shrink-0', 'aria-hidden': 'true' }) : null),
+        x.men.length ? h('ul', {}, ...x.men.map(m => h('li', { class: 'py-1', 'data-man': m.row.id }, h('div', { class: 'flex items-center gap-1.5' }, h('div', { class: 'min-w-0 flex-1' }, h('div', { class: 'truncate font-semibold' }, m.row.name), h('div', { class: NOTE }, m.out ? 'more than you can bid' : m.row.nflTeam || m.row.team || 'FA', badge(order?.lists.get(m.row.id)))),
+          h('span', { class: `tabular-nums font-bold shrink-0 ${m.out ? 'text-slate-500 dark:text-slate-400' : ''}`, 'data-price': String(m.price) }, usd(m.price)),
+          mark ? h('button', { type: 'button', 'data-gone': m.row.id, 'aria-label': `${m.row.name} is sold: say who got him and for how much`, class: 'shrink-0 w-12 rounded py-1 text-xs bg-slate-100 dark:bg-slate-800', onclick: () => openSale(m.row.id) }, 'Gone') : null), form(m.row.id)))) : h('p', { class: `${NOTE} py-1` }, 'Nobody left with a price.'),
         x.more ? h('p', { class: NOTE, 'data-more': '1' }, `${x.more} more left, the next about ${usd(x.next)}`) : null))),
-      h('p', { class: `${NOTE} mt-2` }, `The price is about what he'd go for now, with the money and spots left in your league. Treat it as the most to pay.${order?.lists.size ? ' Target and Avoid are our calls, good for breaking a tie. They were tested in snake drafts, not auctions.' : ''}`));
+      !mark ? null : S.sale && !shown.has(S.sale.id) ? h('div', { class: 'mt-2' }, S.sale.id ? h('p', { class: 'text-sm font-semibold' }, nameOf(S.sale.id)) : null, saleForm(teams, taken, others))
+        : h('p', { class: 'mt-2' }, h('button', { type: 'button', 'data-other-sale': '1', class: small, onclick: () => openSale(null) }, 'Mark another sale')),
+      h('p', { class: `${NOTE} mt-2` }, `The price is about what he'd go for now, with the money and spots left in your league. Treat it as the most to pay.${order?.lists.size ? ' Target and Avoid are our calls, good for breaking a tie. They were tested in snake drafts, not auctions.' : ''}${mark ? ' Gone marks a player sold if a sale is slow to show; the league\'s own price replaces yours when it comes.' : ''}`));
   }
 
   /** Every player as a tile in ADP order; greyed out once he's drafted, so what's still lit is what's left. */
@@ -347,9 +379,9 @@ export async function render(el) {
         h('td', { class: 'py-1 pr-2' }, t.name || teamName(state, t.teamId)), h('td', { class: 'py-1 pr-2 tabular-nums' }, `$${fmt(t.remainingCash)}`), h('td', { class: 'py-1 pr-2 tabular-nums' }, fmt(t.openSpots)), h('td', { class: 'py-1 pr-2 tabular-nums' }, `$${fmt(t.maxBid)}`)))));
     const drain = done ? [] : drainNominations(L2 ? L2.live : L1 ? L1.inflated : B.base, rows, taken, needs);
     const log = [...keepers.filter(k => !k.placed).map(k => ({ ...k, amount: k.cost, isKeeper: true, planned: true })), ...picks].map(p =>
-      h('li', { class: 'flex justify-between gap-2', ...(p.isKeeper ? { 'data-keeper': p.planned ? 'planned' : 'placed' } : {}) }, h('span', {}, `${nameOf(p.playerId)} `, h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${posOf(p.playerId)} · ${teamName(state, p.teamId)}${p.isKeeper ? (p.planned ? ' · planned keeper' : ' · keeper') : ''}`)), h('span', { class: 'tabular-nums' }, `$${fmt(p.amount)}`)));
+      h('li', { class: 'flex justify-between gap-2', ...(p.isKeeper ? { 'data-keeper': p.planned ? 'planned' : 'placed' } : {}) }, h('span', {}, `${nameOf(p.playerId)} `, h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `${posOf(p.playerId)} · ${teamName(state, p.teamId)}${p.isKeeper ? (p.planned ? ' · planned keeper' : ' · keeper') : ''}`)), h('span', { class: 'tabular-nums shrink-0' }, p.hand ? [h('button', { type: 'button', 'data-unmark': p.playerId, 'aria-label': `Undo ${nameOf(p.playerId)}`, class: 'rounded px-2 py-1 mr-2 text-xs bg-slate-100 dark:bg-slate-800', onclick: () => unmark(p.playerId) }, 'Undo')] : null, `$${fmt(p.amount)}`)));
     const meNow = power.find(t => t.teamId === mine);
-    const helper = done || !meNow ? null : auctionAssistant({ left: rows.filter(r => !taken.has(r.id)), price, me: meNow, rivals: power.filter(t => t.teamId !== mine).map(t => t.maxBid), had: [...(L2 ? picks : keepers)].filter(p => p.teamId === mine).map(p => p.playerId), order });
+    const helper = done || !meNow ? null : auctionAssistant({ left: rows.filter(r => !taken.has(r.id)), price, me: meNow, teams: power, taken, picks, had: [...(L2 ? picks : keepers)].filter(p => p.teamId === mine).map(p => p.playerId), order });
     const card = (t, ...c) => h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': t }, h('h3', { class: 'font-semibold' }, t), ...c);
     return h('div', { class: 'space-y-4' }, helper, h('div', { class: 'grid gap-4 lg:grid-cols-2' },
       card('Prices', h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Base: ${real ? `what players drafted about there went for in 176 real 2026 auctions, scaled to this league's $${fmt(B.totalBudget)}. On 398 other auctions it missed by about $4 a player of a $200 budget.` : `value over replacement turned into dollars (the top ${B.N} players; the rest of a $${fmt(B.totalBudget)} league budget after $${minBid} a roster spot, by value^${S.alpha.toFixed(2)}).`} Inflated: after keepers or picks so far. Max bid: the inflated price, capped at what you can legally bid. `, note),

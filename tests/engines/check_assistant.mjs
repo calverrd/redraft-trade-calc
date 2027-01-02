@@ -1,5 +1,5 @@
 // The draft assistant's logic: node tests/engines/check_assistant.mjs
-import { openStarts, withHand, assist, auctionAssist, LISTED, SHOWN } from '../../assets/js/engines/assistant.js';
+import { openStarts, withHand, withSold, saleProblem, assist, auctionAssist, LISTED, SHOWN } from '../../assets/js/engines/assistant.js';
 import { boardGrid } from '../../assets/js/engines/draft.js';
 import { boardOdds, waitCost } from '../../assets/js/engines/availability.js';
 let pass = 0; const fails = [], ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); }, same = (a, b, n) => ok(JSON.stringify(a) === JSON.stringify(b), n, JSON.stringify(a));
@@ -38,6 +38,16 @@ const at = made => { const g = boardGrid({ rounds: 10, numTeams: 12, slotToTeam:
   const { O } = at([]), A = assist({ rows, odds: O, mine: [116], open: openStarts(['RB'], SLOTS) }); ok(A.then === null && A.late && A.tiles.every(t => t.lost === null && t.men.every(m => m.back === null)), 'the last pick: nothing to wait for, and it has to fill a spot');
   ok(assist({ rows, odds: O, mine: [], open: [] }) === null, 'no picks left: nothing to show');
   ok(assist({ rows: rows.map(r => ({ ...r, ppw: undefined })), odds: O, mine: [5, 20], open: [] }).tiles.every(t => t.lost === null && t.men.length), 'no price curves (market order): the names without a cost of waiting');
+}
+{ // an auction's sales marked by hand: no number to go by, so only the player decides
+  const S = (id, teamId = '1', amount = 5) => ({ pickNo: null, playerId: id, teamId, amount }), feed = [{ ...P(1, 'a'), teamId: '2', amount: 30 }, { ...P(2, 'c'), teamId: '1', amount: 9 }];
+  let w = withSold(feed, [S('b'), S('d')]); ok(w.picks.length === 4 && w.hand.length === 2 && w.hand.every(p => p.hand), 'sales marked by hand all join, though none has a number');
+  w = withSold(feed, [S('a', '1', 55), S('b')]); same([w.hand.map(p => p.playerId).join(), w.picks.filter(p => p.playerId === 'a').map(p => `${p.teamId} ${p.amount}`).join()], ['b', '2 30'], 'the league has him with another team and price: its sale stands, the mark goes');
+  w = withSold(feed, [S('b'), S('b', '2', 7)]); ok(w.hand.length === 1 && w.hand[0].amount === 5, 'one player marked twice: once'); same(withSold(feed, null).hand.length, 0, 'no sales marked');
+  const teams = [{ teamId: '1', name: 'One', openSpots: 3, maxBid: 40 }, { teamId: '2', name: 'Two', openSpots: 0, maxBid: 0 }], say = o => saleProblem({ playerId: 'b', teamId: '1', amount: '12', teams, taken: new Set(['a']), minBid: 1, ...o });
+  same([say({}), say({ amount: '40' }), say({ amount: 1 })], ['', '', ''], 'a sale that can stand, up to the most the team can pay and down to the minimum');
+  const bad = [say({ playerId: null }), say({ playerId: 'a' }), say({ teamId: '' }), say({ teamId: '2' }), say({ amount: '' }), say({ amount: '0' }), say({ amount: '3.5' }), say({ amount: 'x' }), say({ amount: '41' }), say({ amount: '4', minBid: 5 })];
+  ok(bad.every(Boolean) && new Set(bad).size === 7, 'no player, a sold one, no team, a full team, no price, a price nobody can pay: each says why', JSON.stringify(bad));
 }
 { // an auction: the three who go for the most at each position, what you can't pay, who can outbid you
   const men = [['a', 'RB', 50.4], ['b', 'RB', 61], ['c', 'RB', 12], ['d', 'RB', 8], ['e', 'RB', 3], ['f', 'WR', 40], ['g', 'QB', 0], ['i', 'K', 1]], $ = new Map(men.map(m => [m[0], m[2]])), rows = men.map(([id, pos]) => ({ id, pos }));

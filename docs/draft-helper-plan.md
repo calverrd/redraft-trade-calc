@@ -13,11 +13,12 @@ The owner, later that night, after J176 and J177: "build the draft assistant tha
 - **Best available** is in ADP order too, without our moves. The late dart throws are off this tab.
 - **Faster reads:** Sleeper every 3 seconds and ESPN every 5 while a draft is on (10 and 20 before it, or after a failed read), and at once when the phone comes back to the page. ESPN reads only its draft parts.
 - **Gone:** mark a man by hand when a feed is late or the league is private, with Undo. The league's own pick wins. "Forget this league" clears the marks.
+  In an auction (Jan 2 2027, the owner: "add a Gone button for auctions too") it asks who got him and for how much: a team with a spot left, whole dollars, no more than that team can legally pay. "Mark another sale" takes anybody else by name. Money, spots and prices follow. A sale has no number by hand, so the league's own sale replaces the mark by the player alone, at its own team and price. Each mark has an Undo in the picks list.
 - **A bug found on the way:** ESPN lists picks nobody has made yet with player id -1, and the tab would have read each as a defense (`isMade` in `adapters/espn.js`). The live site still has it.
 
 ## Still to build or try
 - **Kickers and defenses:** no tile for them yet; the card says when they're still to start, and they're in the list under it.
-- **Marking by hand in an auction:** it needs a price and a team, so there's no Gone button there.
+- **Auctions with defensive players:** a sale of a player the site doesn't carry (an IDP) is left out of the feed, so that team's money and spots read too high. Older than the helper; to be fixed before an IDP auction uses it.
 - **A practice draft** on each site, on a phone, in July and August.
 
 ## The open question: ESPN
