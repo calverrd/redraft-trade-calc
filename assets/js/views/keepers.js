@@ -5,11 +5,11 @@
 //   keeper in, untick to lock him out, and every team's keepers and pick values recalculate.
 //   Pick ownership: next season's picks by round (extra = green, traded away = red).
 import { h, warnings } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam } from '../model.js?v=b35382b7';
-import { buildKeeperCtx, solve, boardLists, goesFor, priceFaults, planningOwnDraft, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=5987267d';
+import { getModel, fmt, myTeam } from '../model.js?v=d2f7d550';
+import { buildKeeperCtx, solve, boardLists, goesFor, priceFaults, planningOwnDraft, DEFAULT_RULES, SCORE_Y2 } from '../engines/keeper.js?v=4689979b';
 import { readEspnSeason, saveEarlierSeason, forgetEarlierSeason, earlierSeason } from '../state/earlierSeason.js?v=f9a2d410';
 import { ESPN_WORKER_URL } from '../config.js?v=80027ecf';
-import { marketFormat, draftedElsewhere } from '../engines/trade.js?v=0e4b964c';
+import { marketFormat, draftedElsewhere } from '../engines/trade.js?v=1d44afe0';
 
 const LS_RULES = 'rtc_keeper_rules', LS_LOCKS = 'rtc_keeper_locks';
 const getLS = (k, league) => { try { return JSON.parse(localStorage.getItem(k) || '{}')[league] || {}; } catch { return {}; } };
@@ -159,7 +159,7 @@ export async function render(el) {
         ctx.auction ? null : h('label', { class: 'flex items-center justify-between gap-3' }, 'First round', fr),
         h('label', { class: 'flex items-center justify-between gap-3' }, ctx.auction ? 'Dropped and re-added costs the minimum' : 'Dropped and re-added = waiver cost', dr),
         espnBox(),
-        h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Defaults: the keeper prototype's (${DEFAULT_RULES.maxKeepYears} years, Rd ${DEFAULT_RULES.minRoundCost} latest, waiver = Rd ${DEFAULT_RULES.waiverRound}). Saved on this device for this league. Values are FantasyCalc's. Next year: ${ctx.basis?.by === 'list' ? `our own order of next summer's drafts, with the experts' list of ${new Date(`${ctx.basis.date}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} in it` : ctx.basis ? 'his place at his position (0.2 redraft, 0.8 dynasty), and where that place usually goes in August drafts' : ctx.own ? 'the redraft value' : '0.6 redraft + 0.4 dynasty'}. The year after: ${ctx.own ? '0.6 / 0.4' : '0.35 / 0.65'}.`),
+        h('p', { class: 'text-xs text-slate-500 dark:text-slate-400' }, `Defaults: ${DEFAULT_RULES.maxKeepYears} years, ${ctx.auction ? `$${DEFAULT_RULES.dollarIncrease} more each year, at least $${DEFAULT_RULES.waiverDollars} ($${DEFAULT_RULES.waiverDollarsRB} for an RB)` : `Rd ${DEFAULT_RULES.minRoundCost} at the latest, a waiver add counts as Rd ${DEFAULT_RULES.waiverRound}`}. Saved on this device for this league. Values are FantasyCalc's. Next year: ${ctx.basis?.by === 'list' ? `our own order of next summer's drafts, with the experts' list of ${new Date(`${ctx.basis.date}T12:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })} in it` : ctx.basis ? 'his place at his position (0.2 redraft, 0.8 dynasty), and where that place usually goes in August drafts' : ctx.own ? 'the redraft value' : '0.6 redraft + 0.4 dynasty'}. The year after: ${ctx.own ? '0.6 / 0.4' : '0.35 / 0.65'}.`),
         Object.keys(rules).length ? h('button', { type: 'button', class: 'justify-self-start underline', onclick: () => { rules = {}; setLS(LS_RULES, L, rules); draw(); } }, 'Back to defaults') : null)));
     body.replaceChildren(...kids);
   }

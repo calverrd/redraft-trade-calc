@@ -28,7 +28,7 @@ ok(R[0].players.length === base.length && R[0].players[0].reasons[0] === 'big ta
 ok(readEditions(null).length === 0 && readEditions({}).length === 0, 'no file: no editions');
 const L = draftLists(rankBoard(B.players.map(p => ({ ...p, inj: undefined })), C, SET), 12);
 ok([...a.lists].sort().join() === [...L].sort().join(), "an edition's lists are the board's own (the same draftLists)");
-ok(nextDay(file(base), '2026-07-18') === '2026-07-25' && nextDay(file(base), '2026-07-25') === '2026-08-01' && nextDay(file(base, base, base), '2026-08-01') === null && nextDay(null, 'x') === null, 'the next edition\'s day');
+ok(nextDay(file(base), '2026-07-18') === '2026-07-25' && nextDay(file(base), '2026-07-25') === '2026-07-25' && nextDay(file(base), '2026-07-28') === '2026-07-25' && nextDay(file(base), '2026-07-29') === '2026-08-01' && nextDay(file(base, base, base), '2026-08-01') === null && nextDay(null, 'x') === null, 'the next edition\'s day');
 for (const [k, l] of Object.entries(a.lines)) {
   const [list, g] = k.split(' '), s = list === 'avoid' ? -1 : 1, v = r => (list === 'dart' ? r.start : r.call), rd = r => Math.ceil(r.price / 12), pool = a.ranked.filter(r => canList(r) && (list === 'dart' ? r.pos === g && rd(r) > 10 : g === 'early' ? rd(r) <= 5 : rd(r) > 5 && rd(r) <= 10));
   const on = pool.filter(r => a.lists.get(r.id) === list).map(v), off = pool.filter(r => a.lists.get(r.id) !== list).map(v);

@@ -69,8 +69,9 @@ export function baseClock(pid, hist, rules) {
 /** Future keeper costs [next year, the year after, ...]; length = years he can still be kept. Snake: rounds. */
 export function costSeq(R, kept, rules) {
   const yrs = Math.max(0, rules.maxKeepYears - kept), seq = [];
-  let c = Math.min(R - 1, rules.minRoundCost);
-  for (let y = 0; y < yrs; y++) { if (!legalRound(c, rules)) break; seq.push(c); c -= 1; }
+  const step = rules.roundOffset ?? -1;   // the Trade Calc's own setting (0: the round he was drafted in); the Keepers tab has one round earlier
+  let c = Math.min(R + step, rules.minRoundCost);
+  for (let y = 0; y < yrs; y++) { if (!legalRound(c, rules)) break; seq.push(c); c += step; }
   return seq;
 }
 
@@ -231,7 +232,7 @@ export function solve(ctx) {
   for (const team of ctx.teams) for (const pid of team.players) {
     const p = ctx.byId.get(pid); if (!p) continue;
     let seq = ctx.seqOf(pid);
-    if (sel.effRound.has(pid)) { const r = sel.effRound.get(pid); seq = seq.length >= 2 && legalRound(r - 1, ctx.rules) ? [r, r - 1] : [r]; }
+    if (sel.effRound.has(pid)) { const r = sel.effRound.get(pid), next = r + (ctx.rules.roundOffset ?? -1); seq = seq.length >= 2 && legalRound(next, ctx.rules) ? [r, next] : [r]; }
     const { S1, S2 } = surplus(p, seq, at, curve);
     values.set(pid, { S1, S2, score: S1 + SCORE_Y2 * S2, seq });
   }
@@ -257,7 +258,8 @@ export function keeperChange(ctx, curve, moves) {
     (owned[m.to][m.round] ||= []).push(m.originalTeamId);
   }
   const teams = ctx.teams.map(t => ({ ...t, players: [...t.players.filter(id => !men.has(id)), ...[...men].filter(([, to]) => to === t.teamId).map(([id]) => id)] }));
-  const a = worth(ctx), b = worth({ ...ctx, teams, owned });
+  // a lock is about the team he's on: somebody unticked there can still be kept by the team that gets him (Jan 2)
+  const a = worth(ctx), b = worth({ ...ctx, teams, owned, locks: Object.fromEntries(Object.entries(ctx.locks || {}).filter(([id]) => !men.has(id))) });
   return new Map(ctx.teams.map(t => [t.teamId, { before: a.get(t.teamId).v, after: b.get(t.teamId).v, kept: b.get(t.teamId).kept.sort((x, y) => y[0] - x[0]).map(x => x[1]) }]));
 }
 
@@ -341,7 +343,8 @@ export function buildKeeperCtx({ state, values, format, names = () => null, rule
     seqCache.set(pid, s); return s;
   };
   const way = { order: state.draft?.order || 'snake', reversalRound: state.draft?.reversalRound || 0 };   // next season's draft is taken to run the way this one does
-  const ctx = { N, T, K, rules, auction, vpd: 0, factor: 1, room, way, byId, universe, teams, teamSlot, standRank, owned, nextSeason, own, basis: ahead && nextBasis(values.next, about), orderSet, clocks, seqOf, locks, hasHistory: !!hist };
+  const selling = !own && state.currentWeek >= 1 && state.currentWeek <= 18 && teams.some(t => t.wins + t.losses + (t.ties || 0) > 0);   // the season is on and has a result: before that there's no bottom half, after it a rental is worth nothing
+  const ctx = { selling, N, T, K, rules, auction, vpd: 0, factor: 1, room, way, byId, universe, teams, teamSlot, standRank, owned, nextSeason, own, basis: ahead && nextBasis(values.next, about), orderSet, clocks, seqOf, locks, hasHistory: !!hist };
   if (room) ctx.vpd = openRoom(ctx, new Set()).vpd;   // a dollar's worth with nobody kept
   return ctx;
 }
@@ -353,7 +356,7 @@ export function boardLists(ctx, res) {
   for (const t of ctx.teams) {
     const over = res.overflow.get(t.teamId) || [];
     if (over.length) crunch.push({ team: t, players: over });
-    if (!ctx.own && ctx.standRank[t.teamId] > ctx.N / 2) {   // no rentals to sell before the draft: that season is over
+    if (!ctx.own && ctx.selling !== false && ctx.standRank[t.teamId] > ctx.N / 2) {   // no rentals to sell before the draft: that season is over
       const r = t.players.filter(pid => ctx.seqOf(pid).length === 0 && (ctx.byId.get(pid)?.vr || 0) > 0)
         .sort((a, b) => ctx.byId.get(b).vr - ctx.byId.get(a).vr).slice(0, 3);
       if (r.length) rentals.push({ team: t, players: r });

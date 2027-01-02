@@ -6,7 +6,7 @@ import { extras, extraPoints, RATES, ODDS, EXTRA_KEYS } from '../../assets/js/en
 import { optimalLineup, weekLineup, exactStarts, nestedSlots, rosLineupPoints } from '../../assets/js/engines/lineup.js';
 import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, buildKeeperCtx, solve, keeperChange } from '../../assets/js/engines/keeper.js';
 import { gapRecord, GAP_RECORD, seasonLeft, nothingCounts } from '../../assets/js/engines/trade.js';
-import { FINDER, offers, bestSwap, findTrades, mustDrop, openPicks, pickDeals, bestDeals, reallyKept, inPlaceOf } from '../../assets/js/engines/finder.js';
+import { FINDER, offers, bestSwap, findTrades, mustDrop, openDollars, openPicks, pickDeals, bestDeals, reallyKept, inPlaceOf } from '../../assets/js/engines/finder.js';
 import { FAIR_BANDS } from '../../assets/js/engines/trade.js';
 import { tradeWindow, deadlinePassed } from '../../assets/js/engines/leagueMath.js';
 import { dataStatus, noteLines } from '../../assets/js/engines/freshness.js';
@@ -305,7 +305,7 @@ const table = buildValueTable({ ros, values, names, settings, state });
   const picks = nextYearPicks(state, 12), used = t => [...r.effRound].filter(([id]) => r.keeperTeam.get(id) === t).map(([, k]) => k), own = t => picks.filter(p => p.ownerTeamId === t);
   ok(r.effRound.size > 0 && state.teams.every(({ teamId: t }) => { const o = openPicks(t, picks, plan); return o.length === own(t).length - used(t).filter(k => own(t).some(p => p.round === k)).length && used(t).every(k => o.filter(p => p.round === k).length === Math.max(0, own(t).filter(p => p.round === k).length - used(t).filter(x => x === k).length)); }), "a pick one of its likely keepers uses isn't a team's to pay with");
   // every deal between every two teams is what it says
-  const pts = (t, out, into) => rosLineupPoints([...t.roster.filter(x => !out.includes(x)), ...into], table.proj, settings.starterSlots, null).total / table.proj.weeks.length, men = l => l.map(id => ({ kind: 'player', id })), bad = [], n = { buy: 0, sell: 0, two: 0 };
+  const pts = (t, out, into) => rosLineupPoints([...[...t.roster, ...t.ir].filter(x => !out.includes(x)), ...into], table.proj, settings.starterSlots, null).total / table.proj.weeks.length, men = l => l.map(id => ({ kind: 'player', id })), bad = [], n = { buy: 0, sell: 0, two: 0 };
   // what each team's keepers save before and after, by the Keepers tab's own count, and whether the deal is still fair to each team once only that is counted
   const kc = (a, b, get, give, cc) => { const to = (l, t) => l.filter(x => x.kind !== 'dollars').map(x => ({ ...x, to: t.teamId })), m = keeperChange(cc.plan.ctx, cc.plan.curve, [...to(get, a), ...to(give, b)]), d = t => 0.8 * (m.get(t.teamId).after - m.get(t.teamId).before), e = evaluateTrade(get, give, cc);
     const sv = l => l.filter(x => x.kind === 'player').reduce((x, y) => x + keeperSurplus({ ...cc, id: y.id }).value, 0), c = sv(get) - sv(give), ok = (x, y) => x >= y || (y - x) / y <= FAIR_BANDS.even; return { a: d(a), b: d(b), fair: ok(e.totalA - c + d(a), e.totalB) && ok(e.totalB + c + d(b), e.totalA) }; };
@@ -350,6 +350,9 @@ const table = buildValueTable({ ros, values, names, settings, state });
   // an auction league pays in dollars
   const auc = { ...state, draftType: 'auction', keeperHistory: { draftSeason: 2026, players: {} } }, k = buildKeeperCtx({ state: auc, values, format: table.format, names }), q = solve(k), ca = { ...cx, state: auc, plan: { ctx: { ...k, vpd: q.vpd, factor: q.factor }, curve: q.curve } }, m = n.sell; let dollars = 0;
   for (const a of state.teams) for (const b of state.teams) if (a !== b) for (const d of pickDeals(a, b, ca, { open: [], most: 100 }, 'sell')) { dollars += d.pay[0].kind === 'dollars'; honest(a, b, d, 'sell', ca, []); }
+  { const budget = t => t.auctionBudget || auc.settings.auction?.budget || 200, left = auc.teams.map(t => { const mine = [...q.kept].filter(id => q.keeperTeam.get(id) === t.teamId); return [openDollars(t.teamId, auc, { ctx: k, ...q }), budget(t) - mine.reduce((a, id) => a + k.seqOf(id)[0], 0), mine.length]; });
+    const poor = { ...auc, teams: auc.teams.map(t => ({ ...t, auctionBudget: 40 })) }, kp = buildKeeperCtx({ state: poor, values, format: table.format, names }), qp = solve(kp);
+    ok(left.every(([a, b]) => a >= 0 && a < b) && left.some(x => x[0] !== left[0][0]) && poor.teams.every(t => openDollars(t.teamId, poor, { ctx: kp, ...qp }) < 40) && openDollars('x', auc, null) === 0, 'an auction league: a team pays only with money its keepers and its other spots leave', JSON.stringify(left.slice(0, 4))); }
   ok(!bad.length && dollars === n.sell - m && dollars > 20, 'an auction league: dollars, at the same terms', JSON.stringify([dollars, bad[0]]));
 }
 

@@ -2,13 +2,14 @@
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
 import { h, ACC, warnings, searchKey } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=b35382b7';
-import { FINDER, bestSwap, inPlaceOf, mustDrop, openPicks, pickDeals, bestDeals } from '../engines/finder.js?v=399f7592';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=d2f7d550';
+import { FINDER, bestSwap, inPlaceOf, mustDrop, openDollars, openPicks, pickDeals, bestDeals } from '../engines/finder.js?v=b7dd724c';
+import { oneQb } from '../engines/auction.js?v=464f5b72';
 import { countedWeeks } from '../engines/lineup.js?v=2f55d2d9';
-import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft, keeperChange, fullDraft, pickBuys, dollarBuys, overallOf, priceFaults } from '../engines/keeper.js?v=5987267d';
+import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft, keeperChange, fullDraft, pickBuys, dollarBuys, overallOf, priceFaults } from '../engines/keeper.js?v=4689979b';
 import { deadlinePassed, tradeWindow, tradeOdds, pctTxt } from '../engines/leagueMath.js?v=576c78b8';
-import { savedKeeperRules, savedKeeperLocks, leagueNow, saveElsewhere } from './keepers.js?v=331c4983';
-import { marketFormat, evaluateTrade, nothingCounts, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, gapRecord, seasonLeft, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=0e4b964c';
+import { savedKeeperRules, savedKeeperLocks, leagueNow, saveElsewhere } from './keepers.js?v=4383bbb3';
+import { marketFormat, evaluateTrade, nothingCounts, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, gapRecord, seasonLeft, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=1d44afe0';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"
@@ -41,7 +42,7 @@ export async function render(el) {
   let planned;
   const plan = () => {
     if (planned === undefined) {
-      const k = state ? buildKeeperCtx({ state, values: m.values, format: marketFormat(settings), names: id => m.index.player(id), rules, locks: savedKeeperLocks(state.leagueId) }) : null;
+      const k = state ? buildKeeperCtx({ state, values: m.values, format: marketFormat(settings), names: id => m.index.player(id), rules: { ...rules, ...S.rule }, locks: savedKeeperLocks(state.leagueId) }) : null;
       if (k) { const r = solve(k); planned = { ctx: { ...k, vpd: r.vpd, factor: r.factor }, curve: r.curve, kept: r.kept, effRound: r.effRound, keeperTeam: r.keeperTeam, place: fullDraft(k) }; } else planned = null;
     }
     return planned;
@@ -229,7 +230,7 @@ export async function render(el) {
       const rule = auction
         ? h('input', { type: 'number', min: 0, max: 50, value: S.rule.dollarIncrease, class: 'border rounded px-2 py-1 w-16 bg-white dark:bg-slate-900', 'aria-label': 'Keeper price increase' })
         : h('select', { class: 'border rounded px-2 py-1 bg-white dark:bg-slate-900', 'aria-label': 'Keeper round rule' }, [0, -1, -2, -3].map(o => h('option', { value: o, selected: o === S.rule.roundOffset }, o === 0 ? 'the round he was drafted' : `${-o} round${o < -1 ? 's' : ''} earlier than drafted`)));
-      rule.addEventListener('change', () => { if (auction) S.rule.dollarIncrease = Math.max(0, Number(rule.value) || 0); else S.rule.roundOffset = Number(rule.value); clearFound(); draw(); });
+      rule.addEventListener('change', () => { if (auction) S.rule.dollarIncrease = Math.max(0, Number(rule.value) || 0); else S.rule.roundOffset = Number(rule.value); planned = undefined; clearFound(); draw(); });
       kids.push(h('label', { class: 'flex flex-wrap items-center gap-2' }, auction ? 'A kept player costs his price plus $' : 'A kept player costs', rule,
         h('span', { class: 'text-xs text-slate-500 dark:text-slate-400' }, auction ? `(at least $${rules.waiverDollars}, an RB $${rules.waiverDollarsRB}; up to ${rules.maxKeepYears} years; rules on the Keepers tab)` : `(never later than ${aOrd(rules.minRoundCost)}; undrafted: ${aOrd(Math.max(1, Math.min(rules.minRoundCost, rules.waiverRound + S.rule.roundOffset)))}; up to ${rules.maxKeepYears} years; rules on the Keepers tab)`)));
     }
@@ -280,7 +281,7 @@ export async function render(el) {
       const id = ++run, me = teams.find(t => t.teamId === pick.value), live = m.progress(table.proj.weeks[0]), now = t => live?.of(t) || null, list = []; go.disabled = true;
       const kind = how.value, c = ctx(), rank = plan()?.ctx.standRank || {}, top = t => rank[t.teamId] <= teams.length / 2;
       const others = teams.filter(t => t !== me && (kind === 'swap' || top(t) === (kind === 'sell')));   // players come from the bottom half of the standings, next season's picks from the top half
-      const pay = t => ({ open: auction ? [] : openPicks(t.teamId, picks, plan()), most: auction ? 100 : 0 });
+      const pay = t => ({ open: auction ? [] : openPicks(t.teamId, picks, plan()), most: auction ? openDollars(t.teamId, state, plan()) : 0 });
       for (const [i, t] of others.entries()) {
         found.replaceChildren(h('p', { class: 'text-sm text-slate-500 dark:text-slate-400' }, `Looking through ${t.name}'s roster (${i + 1} of ${others.length})…`));
         await new Promise(r => setTimeout(r)); if (id !== run) return;   // lets the page draw between teams; another search or tab ends this one
@@ -333,7 +334,7 @@ export async function render(el) {
       box(`What ${nextSeason} dollars buy`, h('p', { class: `mt-2 ${small}` }, `${n} players are likely to be kept${up > 0 ? `, most for less than they'd go for, so the money left chases fewer good players and prices run ${up}% higher` : up < 0 ? `, and prices run ${-up}% lower` : ''}. How far down the list, dearest first, each amount reaches:`),
         h('table', { class: 'mt-2 w-full max-w-md text-sm tabular-nums' }, h('thead', {}, h('tr', { class: small }, h('th', { class: 'text-left py-1' }, 'Money'), h('th', { class: 'text-right' }, 'Nobody kept'), h('th', { class: 'text-right' }, 'Your league'))),
           h('tbody', {}, rows.map(x => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800' }, h('td', { class: 'py-1' }, `$${x.dollars}`), ...[x.full, x.now].map(k => h('td', { class: 'text-right' }, k ? `${ord(k)} player` : 'nobody')))))),
-        h('p', { class: `mt-1 ${small}` }, "Prices are the Draft tab's. In a real 12-team keeper league's eight auctions they missed by $4.47 a player on average; counting value evenly by the dollar, as this page used to, missed by $5.59."));
+        h('p', { class: `mt-1 ${small}` }, `Prices are the Draft tab's. ${oneQb(settings) ? "In a real 12-team keeper league's eight auctions they missed by $4.47 a player on average; counting value evenly by the dollar, as this page used to, missed by $5.59." : "With more than one quarterback starting they come from each player's value and haven't been checked against real auctions: take them as rough."}`));
       return;
     }
     const rows = pickBuys(p.ctx, p.curve);

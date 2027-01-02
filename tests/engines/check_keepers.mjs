@@ -116,6 +116,11 @@ ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 
   const first = state.draft.picks.find(x => x.round === 1).playerId;
   ok(ctx.seqOf(first).length === 0, 'a Round 1 pick (kept this season) can\'t be kept again at a Rd 0 cost');
   const bl = boardLists(ctx, res);
+  { const K = s => { const x = buildKeeperCtx({ state: { ...state, ...s }, values, format, names: id => index.player(id) }); return [x.selling, boardLists(x, solve(x)).rentals.length]; }, zero = state.teams.map(t => ({ ...t, record: { ...t.record, wins: 0, losses: 0, ties: 0 } }));
+    const mid = K({ currentWeek: 8 }), over = K({ currentWeek: 19 }), sept = K({ currentWeek: 1, teams: zero }); ok(mid[0] && mid[1] > 0 && !over[0] && !over[1] && !sept[0] && !sept[1], 'rental sellers: only while a season is on and has a result', JSON.stringify([mid, over, sept])); }
+  { // the Trade Calc's own step: what a player costs there and in its plan of everybody's keepers is one number
+    const k0 = buildKeeperCtx({ state, values, format, names: id => index.player(id), rules: { roundOffset: 0 } }), k3 = buildKeeperCtx({ state, values, format, names: id => index.player(id), rules: { roundOffset: -3 } }), ids = state.teams.flatMap(t => t.roster), c = (id, o) => keeperCost({ id, state, rule: { ...KEEPER_RULE_DEFAULT, roundOffset: o } });
+    const off = [[k0, 0], [k3, -3], [ctx, -1]].flatMap(([k, o]) => ids.filter(id => { const s = k.seqOf(id), x = c(id, o); return s.length ? s[0] !== x.cost : x.keepable; }).map(id => [o, id, k.seqOf(id), c(id, o)])), moved = ids.filter(id => (k3.seqOf(id)[0] || 0) !== (ctx.seqOf(id)[0] || 0)).length; ok(!off.length && moved > 20 && ids.some(id => (k0.seqOf(id)[0] || 0) !== (ctx.seqOf(id)[0] || 0)), 'its round step reaches the plan too', JSON.stringify([moved, off[0]])); }
   ok(bl.rentals.every(r => ctx.standRank[r.team.teamId] > ctx.N / 2 && r.players.every(id => ctx.seqOf(id).length === 0)), 'rental sellers: bottom-half teams, players with no years left');
   // an auction keeper league
   const auc = { ...state, draftType: 'auction', keeperHistory: { draftSeason: 2026, players: { [first]: { round: 1, amount: 40, kept: 0, reset: false } } } };
@@ -220,6 +225,9 @@ ok(overallOf(1, 3, 10) === 3 && overallOf(2, 3, 10) === 18, 'snake order: round 
       ok(from.players.includes(star) && !to.players.includes(star) && c.owned['5'][2].length === 2, 'the league it was asked about isn\'t changed');
       const r9 = done.effRound.get(star), gone = keeperChange(c, done.curve, Array.from({ length: r9 }, (_, i) => i + 1).flatMap(r => (c.owned[from.teamId][r] || []).map(o => ({ kind: 'pick', round: r, originalTeamId: o, to: to.teamId }))));
       ok(!gone.get(from.teamId).kept.includes(star) && gone.get(from.teamId).after < gone.get(from.teamId).before, 'with every pick up to his round traded away, he can\'t be kept', `Rd ${r9}`);
+      // (Jan 2, Neon) unticked on the Keepers tab is about the team he's on now
+      const lk = { ...c, locks: { [star]: 'out' } }, d2 = solve(lk), k2 = keeperChange(lk, d2.curve, [{ kind: 'player', id: star, to: to.teamId }]), k0 = keeperChange({ ...c, locks: {} }, d2.curve, [{ kind: 'player', id: star, to: to.teamId }]);
+      ok(!d2.kept.has(star) && !keeperChange(lk, d2.curve, []).get(from.teamId).kept.includes(star) && k2.get(to.teamId).kept.join() === k0.get(to.teamId).kept.join() && c.teams.some(t => t !== from && keeperChange(lk, d2.curve, [{ kind: 'player', id: star, to: t.teamId }]).get(t.teamId).kept.includes(star)), 'a player locked out on his own team can still be kept by the team that gets him');
     }
     { const done = solve(c), first = own.teams.map(t => pickWorth(c, done.curve, 1, t.teamId)), slots = own.teams.map(t => c.teamSlot[t.teamId]);
       ok(first.every((v, i) => v === done.curve.val[slots[i]]) && Math.max(...first) > Math.min(...first) && Math.abs(first.reduce((a, x) => a + x, 0) / 10 - done.curve.roundAvg[1]) < 1e-6 && pickWorth({ ...c, orderSet: false }, done.curve, 1, '3') === done.curve.roundAvg[1], 'renewed league with its order set: a 1.01 is worth more than a 1.10, and together they average the round'); }

@@ -222,7 +222,7 @@ def reason(s, v, high):
         'finish': 'finished last season hot' if v > 0.5 else 'cooled off late last season' if v < -0.5 else 'finished last season steady',
         'prime': "receiver's prime years (3-5)" if v else "not in a receiver's prime years (3-5)",
         'td_rate': 'high touchdown rate last year (tends to drop)' if high else 'low touchdown rate last year (tends to rise)',
-        'missed': f"missed {n} game{'' if n == 1 else 's'} last year" if n else "didn't miss a game last year",
+        'missed': f"missed {'' if high else 'only '}{n} game{'' if n == 1 else 's'} last year" if n else "didn't miss a game last year",
         'rushing': 'lots of rushing points for his ADP' if high else 'few rushing points for his ADP',
         'chains': 'many first downs per route for his ADP' if high else 'few first downs per route for his ADP',
         'receiving': 'lots of receiving work for his ADP' if high else 'little receiving work for his ADP',

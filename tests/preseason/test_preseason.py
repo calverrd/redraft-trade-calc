@@ -128,7 +128,7 @@ ok(odds('WR', 20, 0, coef)['start'] > odds('WR', 150, 0, coef)['start'], 'an ear
 # ---------- words ----------
 rr = reasons(row(team='CHI'), dict(moved=(-.35, 2.0), targets=(.5, 1.2), missed=(-.12, .4), hands=(.04, .3)))
 ok(rr == ['big target share for his ADP ▲', 'new team ▼', 'missed 2 games last year ▼'], f'reasons: biggest first, small ones left out ({rr})')
-ok(reasons(row(prev=prev(g=17)), dict(missed=(.2, -1)))[0].startswith("didn't miss a game") and reasons(row(prev=prev(g=16)), dict(missed=(.2, -1)))[0].startswith('missed 1 game '), 'games missed reads right for 0 and 1')
+ok(reasons(row(prev=prev(g=17)), dict(missed=(.2, -1)))[0].startswith("didn't miss a game") and reasons(row(prev=prev(g=16)), dict(missed=(.2, -1)))[0].startswith('missed only 1 game ') and reasons(row(prev=prev(g=16)), dict(missed=(-.2, 1)))[0].startswith('missed 1 game '), 'games missed reads right for 0 and 1, and says only when it is few')
 ok(reasons(row(prev=prev(l6=9.0)), dict(finish=(-.2, -1)))[0] == 'cooled off late last season ▼', 'a cold finish')
 ok(all(ps.reason(s, v, h) for s in SIGNALS for v in (0.0, 1.0) for h in (True, False)), 'every signal has words')
 ok(board_entry(row(yexp=0, prev=None), m, coef).get('rookie') is True and 'rookie' not in board_entry(row(), m, coef), 'rookies are marked')

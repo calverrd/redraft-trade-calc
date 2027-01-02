@@ -22,8 +22,9 @@ export function readEditions(file) {
   return file.editions.map(e => ({ ...e, players: e.p.map(r => { const o = obj(file.fields, r); o.reasons = (o.reasons || []).map(i => file.words[i]); if (typeof o.beat !== 'number') { delete o.beat; delete o.beat2; } if (!o.inj) delete o.inj; return o; }) }));
 }
 
-/** The next edition's day after `today` ('YYYY-MM-DD'), or null after the last. */
-export const nextDay = (file, today) => (file?.dates || []).find(d => d > today && !file.editions.some(e => e.due === d)) || null;
+/** The next edition's day ('YYYY-MM-DD'), or null after the last. One that was due today or in the LATE days before and isn't out yet is still the next: it is on its way. */
+const LATE = 3;   // days; display only, no source
+export const nextDay = (file, today) => { if (!file?.dates) return null; const t = new Date(`${today}T12:00Z`), from = new Date(t - LATE * 864e5).toISOString().slice(0, 10), last = file.editions.reduce((a, e) => (e.due > a ? e.due : a), ''); return file.dates.find(d => d > last && (d > today || d >= from)) || null; };
 
 const roundsOf = (price, N) => { const r = Math.ceil(price / N); return r <= 5 ? 'early' : r <= TARGET_ROUNDS ? 'mid' : 'late'; };
 /** What a list is cut by, and among whom: the call, within rounds 1-5 or 6-10; for the late list the odds of a weekly

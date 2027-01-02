@@ -3,8 +3,8 @@
 // It goes through every 1-for-1, 2-for-1 and 1-for-2 of the two teams' 12 most valuable QBs, RBs, WRs and TEs, keeps those the Trade Calc calls within FINDER.gap of even and that lift the other
 // team's projected lineup by at least FINDER.theirs points a week, and takes the one that lifts yours most. Limits hand-set before any test and never tuned: 10% is a trade both could call fair, half
 // a point a week is enough to point to. Tested on public leagues, Weeks 6, 8 and 10 of 2026, against what the players really scored: scripts/backtests/trade_finder/. Keeper leagues also get deals with next season's picks: below.
-import { evaluateTrade, itemValue, keeperSurplus, FAIR_BANDS, FUTURE_DISCOUNT } from './trade.js?v=0e4b964c';
-import { keeperChange } from './keeper.js?v=5987267d';
+import { evaluateTrade, itemValue, keeperSurplus, FAIR_BANDS, FUTURE_DISCOUNT } from './trade.js?v=1d44afe0';
+import { keeperChange } from './keeper.js?v=4689979b';
 import { rosLineupPoints, countedWeeks } from './lineup.js?v=2f55d2d9';
 
 export const FINDER = { players: 12, gap: 0.1, theirs: 0.5, show: 5, paid: FAIR_BANDS.even };   // paid: the limit for deals with picks or dollars in them, what the page calls fair (an early reader, Dec 31: at 10% one in four opened as somebody's edge)
@@ -13,6 +13,9 @@ const pairs = l => l.flatMap((x, i) => l.slice(i + 1).map(y => [x, y])), it = l 
 
 /** A team's players worth offering, best first: on the roster (not IR), with a value and a projection past this week (vorp.js weekOnly has none: he'd look free to give away). */
 export const offers = (team, table) => team.roster.map(id => table.byId.get(id)).filter(r => r && SKILL.includes(r.pos) && r.value > 0 && table.proj.players[r.id] && !table.proj.players[r.id].weekOnly).sort((a, b) => b.value - a.value || String(a.id).localeCompare(String(b.id))).slice(0, FINDER.players).map(r => r.id);
+
+/** A team's projected lineup after a trade, the men on its IR counted for the weeks they're back, as the calc counts it (trade.js lineupImpact; Jan 2: without them a deal said to lift both teams could do less in the calc). */
+const linePts = (t, give, get, table, settings, now) => rosLineupPoints([...[...t.roster, ...(t.ir || [])].filter(x => !give.includes(x)), ...get], table.proj, settings.starterSlots, now).total;
 
 /** What the calc says each player is worth, looked up once: his season, and in a keeper league what keeping him saves (trade.js itemValue). */
 const priceOf = ctx => { const seen = new Map(); return id => { if (!seen.has(id)) seen.set(id, itemValue({ kind: 'player', id }, ctx)); return seen.get(id); }; };
@@ -45,7 +48,7 @@ export function inPlaceOf(sides, ctx) {
 export function bestSwap(me, other, ctx, now = () => null) {
   const { table, settings } = ctx, nA = now(me.teamId), nB = now(other.teamId), weeks = countedWeeks(table.proj, nA).length;
   if (!weeks || (nA && !nA.spots) || (nB && !nB.spots)) return null;   // a week on, with lineups that haven't been read
-  const v = priceOf(ctx), worth = l => l.reduce((a, id) => a + v(id), 0), pts = (t, n, give, get) => rosLineupPoints([...t.roster.filter(x => !give.includes(x)), ...get], table.proj, settings.starterSlots, n).total;
+  const v = priceOf(ctx), worth = l => l.reduce((a, id) => a + v(id), 0), pts = (t, n, give, get) => linePts(t, give, get, table, settings, n);
   const a = offers(me, table), b = offers(other, table), a0 = pts(me, nA, [], []), b0 = pts(other, nB, [], []);
   const all = [...a.flatMap(x => b.map(y => [[x], [y]])), ...pairs(a).flatMap(x => b.map(y => [x, [y]])), ...a.flatMap(x => pairs(b).map(y => [[x], y]))];
   let best = null;
@@ -75,6 +78,12 @@ export function openPicks(teamId, picks, plan) {
   const own = picks.filter(p => p.ownerTeamId === teamId), used = {}; for (const [pid, r] of plan?.effRound || []) if (plan.keeperTeam.get(pid) === teamId) used[r] = (used[r] || 0) + 1;
   return own.filter((p, i) => own.slice(i + 1).filter(q => q.round === p.round).length >= (used[p.round] || 0)).map(p => ({ kind: 'pick', round: p.round, originalTeamId: p.originalTeamId }));
 }
+/** Auction: the dollars of its next budget a team can trade away: what's left after its likely keepers and the lowest bid on every other spot. */
+export function openDollars(teamId, state, plan) {
+  const { ctx, kept, keeperTeam } = plan || {}, room = ctx?.room?.y1; if (!room) return 0;
+  const mine = [...kept].filter(id => keeperTeam.get(id) === teamId), budget = state.teams.find(t => t.teamId === teamId)?.auctionBudget || state.settings.auction?.budget || 200;
+  return Math.max(0, Math.floor(budget - mine.reduce((a, id) => a + ctx.seqOf(id)[0], 0) - room.minBid * Math.max(0, Math.round(room.N / ctx.N) - mine.length)));
+}
 /** What evens `get` against `give` within FINDER.paid, best first: one pick, nearest first, then two; in an auction amounts of dollars (up to `most`). [{pay, gap}] */
 function payment(get, give, ctx, { open, most }) {
   const need = get.reduce((a, x) => a + itemValue(x, ctx), 0) - give.reduce((a, x) => a + itemValue(x, ctx), 0); if (!(need > 0)) return [];
@@ -88,7 +97,7 @@ function payment(get, give, ctx, { open, most }) {
  *  pay: {open: openPicks(now), most: dollars}. [{get, give, pay, now, later, next, gap}]: get, give = player ids as `now` sees them; now, later = points a week; next = value later's next season gains (the picks, and what the trade really does to its keepers). */
 export function pickDeals(now, later, ctx, pay, side, week = () => null) {
   const { table, settings } = ctx, nA = week(now.teamId), nB = week(later.teamId), weeks = countedWeeks(table.proj, nA).length; if (!weeks || (nA && !nA.spots) || (nB && !nB.spots)) return [];
-  const pts = (t, n, give, get) => rosLineupPoints([...t.roster.filter(x => !give.includes(x)), ...get], table.proj, settings.starterSlots, n).total, a0 = pts(now, nA, [], []), b0 = pts(later, nB, [], []);
+  const pts = (t, n, give, get) => linePts(t, give, get, table, settings, n), a0 = pts(now, nA, [], []), b0 = pts(later, nB, [], []);
   const tries = [], out = [];
   for (const y of offers(later, table)) for (const x of [null, ...(side === 'buy' ? offers(now, table) : [])]) { const give = x ? [x] : [], up = (pts(now, nA, give, [y]) - a0) / weeks; if (up >= FINDER.theirs) tries.push({ y, give, up }); }
   tries.sort((p, q) => q.up - p.up || p.give.length - q.give.length);

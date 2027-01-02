@@ -7,7 +7,7 @@
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings, segGroup, segBtn, searchKey } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=b35382b7';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=d2f7d550';
 import { save, load } from '../state/leagueState.js?v=08fe8704';
 import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=464f5b72';
 import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=d7b332d7';
@@ -15,10 +15,10 @@ import { boardOdds, SLID } from '../engines/availability.js?v=ca69738f';
 import { assist, auctionAssist, openStarts, withHand, withSold, saleProblem, byName, COSTLY } from '../engines/assistant.js?v=5818bf62';
 import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=dc398778';
 import { pollEspnDraft } from '../adapters/espn.js?v=f8e07162';
-import { nextDraft } from './nextDraft.js?v=95bb87ae';
+import { nextDraft } from './nextDraft.js?v=9d791b52';
 import { fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=99d3a025';
-import { boardNow } from '../engines/editions.js?v=213d0830';
-import { LIST_BADGE } from './preseason.js?v=da591554';
+import { boardNow } from '../engines/editions.js?v=51256a8b';
+import { LIST_BADGE } from './preseason.js?v=bec548c8';
 
 // How often new picks are read while a draft is on (Jan 1 2027, the owner: "update basically constantly during a draft"): every 3 s from Sleeper (two small
 // reads, 40 a minute; Sleeper asks for under 1,000) and every 5 s from ESPN (the draft's part of the league only). Before a draft starts, and after a read that
