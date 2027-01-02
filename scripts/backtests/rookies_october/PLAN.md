@@ -21,4 +21,4 @@ these. (3) "Rookie" is read from the draft year; an undrafted man from his first
 ## Result (Jan 1 2027, one run on 0f9053a; the printout is `out/lab.txt`)
 
 **No pass.** 103 rookies, 247 rows, 2021-2025. After Weeks 4, 6 and 8 they went on to score +0.32 a game more than we said on a Tuesday [95% -0.40, +1.05] and +0.10 by the weekend [-0.58, +0.79]; above 0 in 3 of 5 seasons, and 2025 went the
-other way (-0.84, -1.02). By October our number (and the ranks in it) seems to know most of it. Nothing changes, and the site doesn't tell anybody to trade for rookies in October. Spent: no other weeks or groups on these rows.
+other way (-0.84, -1.02). Not shown, and five seasons are too few to see half a point (J173's size); only more than about a point is ruled out (words mended Jan 2 after check 49; they said our number "seems to know most of it"). Nothing changes, and the site doesn't tell anybody to trade for rookies in October. Spent: no other weeks or groups on these rows.

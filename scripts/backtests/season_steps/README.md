@@ -15,3 +15,5 @@ on his points a game from the same inputs; the number is the average of the two.
 **Where I'd look hardest for my own error.** (a) Settings were hand-set once and not tuned. (b) Changes nobody can read from past stats (a camp battle, a new role) are what the price knows and this doesn't; no setting fixes that. (c) 22 drafted men have no projection (not on a Week 1 roster) and sit out the first reading. In the guide's model they count as unknown.
 
 **Checked.** `season.py --leak`: every stat from 2019 on changed; no projection up to 2019 moves at any of the four positions, all of 2020's do.
+
+**After the check (Jan 2 2027, check 49).** This was a try, not a test: code and result went in together, without a plan, a pass rule or a range. 2014-2019 also leaned against it, since a build learned from 2012 on has only 2 to 7 seasons behind it there. Stopping was right and cost nothing (2020-2025 are unread), but don't quote it as "tested and lost to ADP". The one lead is receivers (0.12 beyond the price).
