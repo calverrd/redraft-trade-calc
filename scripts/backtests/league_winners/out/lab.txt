@@ -1,0 +1,14 @@
+stamp: plan league_winners/PLAN.md sha256 2545ebfe1f52, commit ef89f37 at 2027-01-01T21:49:28-06:00; script sha256 cbce06470449; run started 2027-01-01T21:49:30-06:00
+J175. 1693 drafted men, rounds 1-10 (picks 1-120), 2012-2026, Weeks 1-15, PPR, no experts' ranks; a league winner = 5+ points a week over his price
+  men in their first two seasons, from the others: +0.3 in 100 more league winners than men of the same price, position and call [97.5% -3.6, +4.2], the right way in 8 of 15
+  men who missed six games or more last year, from the others: +2.2 in 100 more league winners than men of the same price, position and call [97.5% -2.9, +7.2], the right way in 9 of 15
+  men in their first two seasons, from earlier seasons only: +0.8 in 100 more league winners than men of the same price, position and call [97.5% -4.6, +6.2], the right way in 6 of 11
+  men who missed six games or more last year, from earlier seasons only: +0.7 in 100 more league winners than men of the same price, position and call [97.5% -5.2, +6.7], the right way in 6 of 11
+  men in their first two seasons: no pass
+  men who missed six games or more last year: no pass
+  named 12 a season, from the others: league winners 22 of 180 (12%) by price, call, years, age and games missed (busts 31%); 26 of 180 (14%) by price and call (busts 29%); 22 of 180 (12%) by the call alone; everyone 108 of 1693 (6%) (busts 26%)
+  named 12 a season, from earlier seasons only: league winners 17 of 132 (13%) by price, call, years, age and games missed (busts 28%); 16 of 132 (12%) by price and call (busts 31%); 19 of 132 (14%) by the call alone; everyone 70 of 1233 (6%) (busts 26%)
+
+  the odds of a league winner, all seasons (times, at the same price, position and call): rookie 0.50; second season 0.83; third season 0.53; four years older 0.85; missed six games last year 1.11
+  how often, by season in the league: first 4% of 117, busts 30%; second 8% of 222, busts 29%; third 5% of 239, busts 25%; fourth to seventh 8% of 720, busts 23%; eighth on 5% of 393, busts 29%
+  by position: QB 3% of 212, busts 23%; RB 9% of 605, busts 30%; WR 6% of 688, busts 25%; TE 5% of 188, busts 20% | by round: 1-2 10% of 348, busts 31%; 3-5 5% of 527, busts 27%; 6-8 6% of 512, busts 25%; 9-10 6% of 306, busts 23%
