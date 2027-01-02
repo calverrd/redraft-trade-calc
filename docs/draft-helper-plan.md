@@ -1,4 +1,4 @@
-# The live draft helper: what to take right now (built for snake drafts Jan 1 2027; not live)
+# The live draft helper: what to take right now (built for snake drafts and auctions Jan 1 2027; not live)
 
 The owner, Jan 1 2027: "We would then need to build a draft tool around it as well. Are we able to build something that as I draft, it updates with optimal picks to make at each position based on what we've learned?" and "It would need to sync with
 sleeper and espn and update basically constantly during a draft."
@@ -8,14 +8,16 @@ The owner, later that night, after J176 and J177: "build the draft assistant tha
 ## Built (branch `guide-editions`; not live)
 - **One card on top, snake drafts** (`engines/assistant.js`, `assistant()` in `views/draft.js`): your next pick and the one after, the starting spots you still have to fill, the best man left by ADP, and a tile each for QB, RB, WR and TE with the three best left by ADP,
   the chance each is there at both picks, and what waiting costs. Targets and Avoids are tags. The card says our list about tied plain ADP on 2012-2026, so use the tags to break a tie.
+- **The same card for auctions** (`auctionAssist`): your money, spots and highest legal bid, how many teams can bid more, the spots still to fill, and the three dearest left at each position with what each would go for now, from the tab's own live prices. The price is the most to pay, not what he's worth to your team.
+  In one-quarterback leagues those prices come from 176 real 2026 auctions; in superflex leagues they're worked out from value and untested. The calls were tested in snake drafts only, and the card says so.
 - **Best available** is in ADP order too, without our moves. The late dart throws are off this tab.
 - **Faster reads:** Sleeper every 3 seconds and ESPN every 5 while a draft is on (10 and 20 before it, or after a failed read), and at once when the phone comes back to the page. ESPN reads only its draft parts.
 - **Gone:** mark a man by hand when a feed is late or the league is private, with Undo. The league's own pick wins. "Forget this league" clears the marks.
 - **A bug found on the way:** ESPN lists picks nobody has made yet with player id -1, and the tab would have read each as a defense (`isMade` in `adapters/espn.js`). The live site still has it.
 
 ## Still to build or try
-- **Auctions:** the same card with the most to pay, from the live prices the tab already has. Today an auction keeps its price panel only.
-- **Kickers and defenses:** no tile for them yet.
+- **Kickers and defenses:** no tile for them yet; the card says when they're still to start, and they're in the list under it.
+- **Marking by hand in an auction:** it needs a price and a team, so there's no Gone button there.
 - **A practice draft** on each site, on a phone, in July and August.
 
 ## The open question: ESPN
@@ -29,7 +31,7 @@ the choices are a small browser add-on for a computer, or marking by hand on a p
 - Fable reads it with its own code; Neon reads the finished page; the owner uses it in practice drafts in July and August.
 
 ## When
-Auctions and the rest by May, practice drafts from July, used for real in August. Nothing goes live before the guide does.
+The rest by May, practice drafts from July, used for real in August. Nothing goes live before the guide does.
 
 ## The late dart throws
 The owner, Jan 1 2027: "Drop it for now but I want us to continue testing it when we work on the preseason guide." The list comes off the page with the next change to the guide; new ideas for late picks get their own plans.

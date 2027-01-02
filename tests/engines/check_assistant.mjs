@@ -1,5 +1,5 @@
 // The draft assistant's logic: node tests/engines/check_assistant.mjs
-import { openStarts, withHand, assist, LISTED, SHOWN } from '../../assets/js/engines/assistant.js';
+import { openStarts, withHand, assist, auctionAssist, LISTED, SHOWN } from '../../assets/js/engines/assistant.js';
 import { boardGrid } from '../../assets/js/engines/draft.js';
 import { boardOdds, waitCost } from '../../assets/js/engines/availability.js';
 let pass = 0; const fails = [], ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); }, same = (a, b, n) => ok(JSON.stringify(a) === JSON.stringify(b), n, JSON.stringify(a));
@@ -38,5 +38,11 @@ const at = made => { const g = boardGrid({ rounds: 10, numTeams: 12, slotToTeam:
   const { O } = at([]), A = assist({ rows, odds: O, mine: [116], open: openStarts(['RB'], SLOTS) }); ok(A.then === null && A.late && A.tiles.every(t => t.lost === null && t.men.every(m => m.back === null)), 'the last pick: nothing to wait for, and it has to fill a spot');
   ok(assist({ rows, odds: O, mine: [], open: [] }) === null, 'no picks left: nothing to show');
   ok(assist({ rows: rows.map(r => ({ ...r, ppw: undefined })), odds: O, mine: [5, 20], open: [] }).tiles.every(t => t.lost === null && t.men.length), 'no price curves (market order): the names without a cost of waiting');
+}
+{ // an auction: the three who go for the most at each position, what you can't pay, who can outbid you
+  const men = [['a', 'RB', 50.4], ['b', 'RB', 61], ['c', 'RB', 12], ['d', 'RB', 8], ['e', 'RB', 3], ['f', 'WR', 40], ['g', 'QB', 0], ['i', 'K', 1]], $ = new Map(men.map(m => [m[0], m[2]])), rows = men.map(([id, pos]) => ({ id, pos }));
+  const A = auctionAssist({ rows, price: id => $.get(id), open: openStarts(['WR', 'WR'], SLOTS), max: 55, rivals: [55, 56, 90, 10] }), rb = A.tiles.find(t => t.pos === 'RB');
+  ok(A.over === 2, 'only teams that can bid more count, not level ones', A.over); ok(rb.men.map(m => m.row.id).join() === 'b,a,c' && rb.men.map(m => m.out).join() === 'true,false,false' && rb.men[1].price === 50, 'dearest first, whole dollars, and who is out of reach');
+  ok(rb.more === 2 && rb.next === 8, 'how many are left after the three, and what the next costs', `${rb.more} ${rb.next}`); const q = A.tiles.find(t => t.pos === 'QB'), w = A.tiles.find(t => t.pos === 'WR'); ok(!q.men.length && q.next === null && q.state === 'need', 'nobody with a price: none listed'); ok(w.state === 'flex' && rb.state === 'need' && rb.count === 2, 'what is still open decides the word beside each position');
 }
 console.log(`${pass} passed, ${fails.length} failed`); for (const f of fails) console.log('FAIL:', f); process.exit(fails.length ? 1 : 0);

@@ -337,6 +337,34 @@ for (const width of [1280, 390]) {
   }
 }
 
+// an auction under way: the assistant's money, needs and prices are the page's own tables', and follow each sale
+{
+  const ab = F.sleeperBodies(), dk = Object.keys(ab).find(k => /^\/draft\/[^/]+$/.test(k)), lk = `/league/${L}/drafts`, lg = `/league/${L}`;
+  const auction = d => ({ ...d, type: 'auction', status: 'drafting', settings: { ...(d.settings || {}), budget: 200 } }); ab[dk] = auction(ab[dk]); ab[lk] = [auction(ab[lk][0])];
+  ab[lg] = { ...ab[lg], roster_positions: ab[lg].roster_positions.filter(p => p !== 'SUPER_FLEX' && p !== 'DL') };   // one quarterback: the prices real rooms paid
+  const own = ab[`/league/${L}/rosters`], sold = Array.from({ length: 32 }, (_, i) => ({ pick_no: i + 1, round: 1 + Math.floor(i / own.length), roster_id: own[i % own.length].roster_id, player_id: own[i % own.length].players[Math.floor(i / own.length)], is_keeper: null, metadata: { amount: String(i < 12 ? 40 - i : 9) } })); let n = 20; Object.defineProperty(ab, `${dk}/picks`, { get: () => sold.slice(0, n) });
+  for (const width of [1280, 390]) {
+    n = 20; const ctx = await browser.newContext({ viewport: { width, height: 900 } }), errors = [];
+    await ctx.route('**/*', route => { const u = new URL(route.request().url());
+      if (u.hostname === '127.0.0.1') return u.pathname.endsWith('/data/players.json') ? route.fulfill({ contentType: 'application/json', body: PLAYERS }) : route.continue();
+      if (u.hostname === 'api.sleeper.app') { const p = u.pathname.replace(/^\/v1/, ''); return ab[p] !== undefined ? route.fulfill({ contentType: 'application/json', body: JSON.stringify(ab[p]) }) : route.fulfill({ status: 404, body: '' }); }
+      return route.abort(); });
+    const page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message)); await page.clock.install();
+    await page.goto(`${BASE}#league`); await page.fill('#f-league', L); await page.click('form button[type=submit]'); await page.waitForSelector('#view h3:text-is("League synced")'); await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-money]');
+    const look = () => page.evaluate(() => { const num = t => Number(t.replace(/[$,]/g, '')), box = document.querySelector('[data-money]'), pow = [...document.querySelectorAll('[data-power] tbody tr')].map(r => ({ me: r.className.includes('font-semibold'), v: [...r.children].slice(1).map(c => num(c.textContent)) })), table = new Map([...document.querySelectorAll('[data-prices] tbody tr')].map(r => [r.children[0].textContent, num(r.children[2].textContent)]));
+      return { text: box.textContent, over: Number(box.querySelector('[data-over]').dataset.over), me: pow.find(r => r.me)?.v, rivals: pow.filter(r => !r.me).map(r => r.v[2]), table: [...table], log: document.querySelector('[data-log]').textContent,
+        tiles: [...box.querySelectorAll('[data-pos]')].map(t => ({ pos: t.dataset.pos, men: [...t.querySelectorAll('[data-man]')].map(m => ({ name: m.querySelector('.truncate').textContent, price: Number(m.querySelector('[data-price]').dataset.price), out: m.textContent.includes('more than you can bid') })) })) }; });
+    const sound = async when => { const s = await look(), usd = v => `$${v.toLocaleString('en-US')}`, men = s.tiles.flatMap(t => t.men.map(m => ({ ...m, pos: t.pos }))), T = new Map(s.table.map(([k, v]) => [k.replace(/(Target|Avoid)$/, '').trim(), v]));
+      ok(s.text.startsWith(`You have ${usd(s.me[0])} for ${s.me[1]} spot`) && s.text.includes(`most you can bid: ${usd(s.me[2])}`), `${width}, live auction, ${when}: the money is the buying-power table's`, s.text.slice(0, 120)); ok(s.over === s.rivals.filter(v => v > s.me[2]).length, `${width}, live auction, ${when}: how many can outbid me`, s.over);
+      ok(s.tiles.map(t => t.pos).join() === 'QB,RB,WR,TE' && men.length >= 8 && s.tiles.every(t => t.men.length <= 3 && t.men.every((m, i, a) => !i || a[i - 1].price >= m.price)) && men.every(m => !s.log.includes(`${m.name} `) && m.out === (m.price > s.me[2])), `${width}, live auction, ${when}: four positions, dearest first, nobody who is sold`, JSON.stringify(s.tiles).slice(0, 200));
+      const both = men.filter(m => T.has(`${m.name} ${m.pos}`)); ok(both.length >= 4 && both.every(m => T.get(`${m.name} ${m.pos}`) === m.price), `${width}, live auction, ${when}: his price is the price table's`, `${both.length} of ${men.length}`); return s; };
+    const was = await sound('20 sold'); n = 32; await page.clock.runFor(3500); await page.waitForFunction(t => document.querySelector('[data-money]').textContent !== t, was.text); const now = await sound('32 sold');
+    ok(now.me[1] < was.me[1] && now.me[0] < was.me[0], `${width}, live auction: my money and spots go down as I buy`, `${was.me} then ${now.me}`); ok(await page.locator('[data-next]').count() === 0 && await page.locator('[data-gone]').count() === 0, `${width}, live auction: no snake picks, and nothing to mark by hand`);
+    if (width < 500) { await page.addStyleTag({ content: '*{font-family:"DejaVu Sans",sans-serif !important}' }); for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 900 }); ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${w}, live auction: fits`); } }
+    ok(!errors.length, `${width}, live auction: no page errors`, errors.join(' | ')); await ctx.close();
+  }
+}
+
 await browser.close(); server.close();
 console.log(`\n${pass} passed, ${fails.length} failed`);
 for (const f of fails) console.log('FAIL:', f);
