@@ -1,0 +1,41 @@
+// The draft assistant's logic (no DOM). Jan 1 2027, the owner: "build the draft assistant that way, starting from ADP": who's left, who lasts to your
+// next pick, what waiting costs and what your team still needs. Our calls are tags beside the names and change no order: drafted straight off our list,
+// 2012-2026, we about tied plain ADP (scripts/backtests/our_list, list_sizes), so nothing here says "take him".
+import { waitCost } from './availability.js?v=8b82a018';
+
+/** A man is listed for your pick when he has this chance or better to be there, and this many a position (judgement: three names fit a phone's tile). */
+export const LISTED = 0.1, SHOWN = 3;
+/** The position that costs most to wait on is marked in red from this many points a week (judgement: under it, back-to-back picks marked a tenth of a point). */
+export const COSTLY = 0.3;
+
+/** Starting spots a team hasn't filled: [{slot, eligible, count}], filled greedily, narrow spots first (as engines/draft.js rosterNeeds). */
+export function openStarts(positions, starterSlots) {
+  const left = [...positions];
+  return starterSlots.map((s, i) => ({ ...s, i })).filter(s => s.count > 0).sort((a, b) => a.eligible.length - b.eligible.length || a.i - b.i).map(s => {
+    let count = s.count;
+    for (let c = 0; c < s.count; c++) { const k = left.findIndex(p => s.eligible.includes(p)); if (k < 0) break; left.splice(k, 1); count--; }
+    return { slot: s.slot, eligible: s.eligible, count, i: s.i };
+  }).filter(s => s.count > 0).sort((a, b) => a.i - b.i);
+}
+
+/** Picks marked by hand, with the ones the league's own feed has caught up with taken out: the feed wins on a pick's number and on a player. */
+export function withHand(picks, hand) {
+  const nos = new Set(picks.map(p => p.pickNo)), ids = new Set(picks.map(p => p.playerId)), left = [];
+  for (const p of hand || []) if (!nos.has(p.pickNo) && !ids.has(p.playerId)) { nos.add(p.pickNo); ids.add(p.playerId); left.push({ ...p, hand: true }); }
+  return { picks: [...picks, ...left], hand: left };
+}
+
+/** What to look at for your next pick. rows: players in ADP order ({id, pos, price, ppw}); odds: availability.js boardOdds; mine: your open picks' numbers;
+ *  open: openStarts. Returns {at, then, best, tiles: [{pos, state: 'need' | 'flex' | 'set', count, men: [{row, here, back}], lost}], late}: here / back =
+ *  his chance to be there at this pick and at the one after it (null on your last pick); lost = points a week lost by waiting; late = every pick you have
+ *  left is needed for a starting spot. */
+export function assist({ rows, odds, mine, open, positions = ['QB', 'RB', 'WR', 'TE'] }) {
+  if (!mine.length) return null;
+  const [at, then = null] = mine, A = odds.at(at), B = then ? odds.at(then) : null, W = then ? new Map(waitCost(rows, odds, at, then, 'ppw', positions).map(w => [w.pos, w])) : new Map();
+  const here = rows.filter(r => (A.get(r.id) ?? 0) >= LISTED).sort((a, b) => a.price - b.price);
+  const tiles = positions.map(pos => {
+    const own = open.filter(s => s.eligible.length === 1 && s.eligible[0] === pos).reduce((a, s) => a + s.count, 0), flex = open.some(s => s.eligible.length > 1 && s.eligible.includes(pos));
+    return { pos, state: own ? 'need' : flex ? 'flex' : 'set', count: own, men: here.filter(r => r.pos === pos).slice(0, SHOWN).map(row => ({ row, here: A.get(row.id), back: B ? B.get(row.id) ?? 0 : null })), lost: W.get(pos)?.lost ?? null, to: W.get(pos)?.to ?? null };
+  });
+  return { at, then, best: here[0] || null, tiles, late: open.reduce((a, s) => a + s.count, 0) >= mine.length };
+}

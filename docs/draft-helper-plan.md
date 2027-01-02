@@ -1,32 +1,35 @@
-# The live draft helper: what to take right now (plan, Jan 1 2027; nothing built yet)
+# The live draft helper: what to take right now (built for snake drafts Jan 1 2027; not live)
 
 The owner, Jan 1 2027: "We would then need to build a draft tool around it as well. Are we able to build something that as I draft, it updates with optimal picks to make at each position based on what we've learned?" and "It would need to sync with
 sleeper and espn and update basically constantly during a draft."
 
-## What the Draft tab has today (live since Dec 24)
-- It reads new picks by itself: every 10 seconds from Sleeper, every 20 from a public ESPN league (`views/draft.js` `POLL_MS`).
-- The board, every player greyed out once he's gone, the chance each man is still there at your next picks (fitted on 1,625 real drafts), and what waiting costs at each position.
-- It never says "take him". It doesn't use the draft plan (J171), and nobody has watched it through a real ESPN draft.
+The owner, later that night, after J176 and J177: "build the draft assistant that way, starting from ADP": who's left, who will last to your next pick, what waiting costs and your roster's needs, with our Targets and Avoids as tags and the board left in ADP order.
 
-## What to build
-1. **One card on top: your pick.** The best man at each position for your team right now, the one we'd take first, and why in one line (price, call, chance he's back at your next pick).
-2. **The pick rule:** the guide's order once its sizes are right, your roster so far, and the chance a man lasts. VORP only to show how big a drop is, never as the order (it lost in 13 of 14 summers).
-3. **Auctions:** the same card with the most to pay, from the live prices the tab already has.
-4. **Faster reads:** Sleeper every 2 to 3 seconds while a draft is on; ESPN's draft part only, not the whole league, about every 5. Read at once when the phone comes back to the page: phones stop a page that isn't in front.
-5. **By hand:** tap a man to mark him gone, and undo. Needed when a feed is late or the league is private.
+## Built (branch `guide-editions`; not live)
+- **One card on top, snake drafts** (`engines/assistant.js`, `assistant()` in `views/draft.js`): your next pick and the one after, the starting spots you still have to fill, the best man left by ADP, and a tile each for QB, RB, WR and TE with the three best left by ADP,
+  the chance each is there at both picks, and what waiting costs. Targets and Avoids are tags. The card says our list about tied plain ADP on 2012-2026, so use the tags to break a tie.
+- **Best available** is in ADP order too, without our moves. The late dart throws are off this tab.
+- **Faster reads:** Sleeper every 3 seconds and ESPN every 5 while a draft is on (10 and 20 before it, or after a failed read), and at once when the phone comes back to the page. ESPN reads only its draft parts.
+- **Gone:** mark a man by hand when a feed is late or the league is private, with Undo. The league's own pick wins. "Forget this league" clears the marks.
+- **A bug found on the way:** ESPN lists picks nobody has made yet with player id -1, and the tab would have read each as a defense (`isMade` in `adapters/espn.js`). The live site still has it.
+
+## Still to build or try
+- **Auctions:** the same card with the most to pay, from the live prices the tab already has. Today an auction keeps its price panel only.
+- **Kickers and defenses:** no tile for them yet.
+- **A practice draft** on each site, on a phone, in July and August.
 
 ## The open question: ESPN
 One public project's notes say ESPN gives out no picks until the draft is over, and other draft helpers ask for a browser add-on for ESPN. Not checked by us. Test it in a practice league as soon as ESPN opens 2027. If the picks don't come,
 the choices are a small browser add-on for a computer, or marking by hand on a phone.
 
 ## Before it says "take him"
-- **J176 (Jan 1, `scripts/backtests/our_list/`): drafted strictly off our list, 2,400 times a summer, the strict version is level with ADP; the plan on top adds nothing we can show.** So the calls' sizes come first. Until a list beats ADP on summers it hasn't seen, the card shows the best men and the facts and doesn't claim an edge.
+- **J176 (Jan 1, `scripts/backtests/our_list/`): drafted strictly off our list, 2,400 times a summer, the strict version is level with ADP; the plan on top adds nothing we can show.** J177 then used smaller moves: the same answer. Until a list beats ADP on summers it hasn't seen, the card shows the best men and the facts and doesn't claim an edge.
 - Its own filed plan and pass rule first. The rule drafts 2012-2025 by itself in J171's simulator, from every spot, against the best man by ADP; the calls come from earlier seasons only.
 - It must not do worse than the plan followed by hand. If it does, the card shows the facts and leaves out "we'd take".
 - Fable reads it with its own code; Neon reads the finished page; the owner uses it in practice drafts in July and August.
 
 ## When
-Built by May, practice drafts from July, used for real in August. Nothing goes live before the guide does.
+Auctions and the rest by May, practice drafts from July, used for real in August. Nothing goes live before the guide does.
 
 ## The late dart throws
 The owner, Jan 1 2027: "Drop it for now but I want us to continue testing it when we work on the preseason guide." The list comes off the page with the next change to the guide; new ideas for late picks get their own plans.

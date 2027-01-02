@@ -1,0 +1,42 @@
+// The draft assistant's logic: node tests/engines/check_assistant.mjs
+import { openStarts, withHand, assist, LISTED, SHOWN } from '../../assets/js/engines/assistant.js';
+import { boardGrid } from '../../assets/js/engines/draft.js';
+import { boardOdds, waitCost } from '../../assets/js/engines/availability.js';
+let pass = 0; const fails = [], ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); }, same = (a, b, n) => ok(JSON.stringify(a) === JSON.stringify(b), n, JSON.stringify(a));
+const one = (slot, count, ...e) => ({ slot, count, eligible: e.length ? e : [slot] });
+const SLOTS = [one('QB', 1), one('RB', 2), one('WR', 2), one('TE', 1), one('FLEX', 1, 'RB', 'WR', 'TE'), one('K', 1)], left = p => openStarts(p, SLOTS).map(s => `${s.slot}${s.count}`).join(' ');
+same(left([]), 'QB1 RB2 WR2 TE1 FLEX1 K1', 'an empty team needs every spot, in the league\'s order');
+same(left(['RB', 'RB', 'RB']), 'QB1 WR2 TE1 K1', 'the third back takes the flex');
+same(left(['QB', 'QB', 'RB']), 'RB1 WR2 TE1 FLEX1 K1', 'a second quarterback fills nothing');
+same(openStarts(['QB', 'QB'], [one('SF', 1, 'QB', 'RB', 'WR', 'TE'), one('QB', 1)]), [], 'superflex: the second quarterback fills it, whatever the order of the spots');
+same(openStarts(['', undefined], [one('QB', 1)]).length, 1, 'a player without a position fills nothing');
+
+// by hand: the league's own pick wins on the number and on the player
+const P = (pickNo, playerId) => ({ pickNo, playerId, teamId: '1' });
+let h = withHand([P(1, 'a')], [P(2, 'b')]); ok(h.picks.length === 2 && h.picks[1].hand && h.hand.length === 1, 'a pick marked by hand joins the others');
+h = withHand([P(1, 'a'), P(2, 'c')], [P(2, 'b')]); ok(h.picks.length === 2 && !h.hand.length, 'the league says somebody else went there: the mark goes, and he is back');
+h = withHand([P(1, 'a'), P(2, 'c'), P(3, 'b')], [P(2, 'b')]); ok(h.picks.length === 3 && !h.hand.length, 'the league has him at another pick: no player twice');
+h = withHand([], [P(1, 'a'), P(1, 'b'), P(2, 'a')]); ok(h.picks.length === 1, 'two marks on one pick or one player: the first counts'); same(withHand([P(1, 'a')], null).picks.length, 1, 'no marks at all');
+
+// twelve teams, sixty players by ADP
+const pos = ['RB', 'WR', 'QB', 'TE'], rows = Array.from({ length: 120 }, (_, i) => ({ id: `p${i + 1}`, pos: pos[[0, 1, 0, 1, 1, 0, 1, 0, 2, 3][i % 10]], price: i + 1, ppw: 20 - 3 * Math.log(i + 1) }));
+const at = made => { const g = boardGrid({ rounds: 10, numTeams: 12, slotToTeam: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, String(i + 1)])), picks: made.map((id, i) => P(i + 1, id)) }).grid, O = boardOdds(rows, g); return { O, mine: O.open.filter(c => c.teamId === '5').map(c => c.pickNo) }; };
+{
+  const { O, mine } = at(['p1', 'p2', 'p4', 'p3']), A = assist({ rows, odds: O, mine, open: openStarts([], SLOTS) });
+  ok(A.at === 5 && A.then === 20, 'on the clock at 5, next at 20 (snake)'); ok(A.best.id === 'p5', 'the best left is the first by ADP', A.best.id);
+  ok(A.tiles.every(t => t.men.length <= SHOWN && t.men.every((m, i, a) => m.row.pos === t.pos && (!i || a[i - 1].row.price < m.row.price))), 'each tile: its own position, in ADP order');
+  ok(!A.tiles.some(t => t.men.some(m => ['p1', 'p2', 'p3', 'p4'].includes(m.row.id))), 'nobody who is gone'); ok(A.tiles.every(t => t.men.every(m => m.here === 1 && m.back >= 0 && m.back < 1)), 'up now: everybody left is there, and his chance to come back is a chance');
+  const W = waitCost(rows, O, 5, 20); ok(W.length === 4 && W.every(w => Math.abs(A.tiles.find(t => t.pos === w.pos).lost - w.lost) < 1e-12), 'what waiting costs is the odds engine\'s own number');
+  ok(A.tiles.map(t => t.state + t.count).join() === 'need1,need2,need2,need1' && !A.late, 'an empty team needs all four');
+}
+{
+  const { O, mine } = at(['p1', 'p2']), A = assist({ rows, odds: O, mine, open: openStarts(['RB', 'RB', 'QB'], SLOTS) });
+  ok(A.at === 5 && A.tiles.every(t => t.men.every(m => m.here >= LISTED)) && A.tiles.some(t => t.men.some(m => m.here < 1)), 'two picks away: nobody under the line, and the chance to be there shows'); ok(A.tiles.map(t => t.state).join() === 'set,flex,need,need', 'quarterback set, back only for the flex', A.tiles.map(t => t.state).join());
+  ok(JSON.stringify(assist({ rows: rows.map(r => ({ ...r, beat2: Math.random(), spots: 9 })), odds: O, mine, open: [] }).tiles.map(t => t.men.map(m => m.row.id))) === JSON.stringify(A.tiles.map(t => t.men.map(m => m.row.id))), 'our calls change no order');
+}
+{
+  const { O } = at([]), A = assist({ rows, odds: O, mine: [116], open: openStarts(['RB'], SLOTS) }); ok(A.then === null && A.late && A.tiles.every(t => t.lost === null && t.men.every(m => m.back === null)), 'the last pick: nothing to wait for, and it has to fill a spot');
+  ok(assist({ rows, odds: O, mine: [], open: [] }) === null, 'no picks left: nothing to show');
+  ok(assist({ rows: rows.map(r => ({ ...r, ppw: undefined })), odds: O, mine: [5, 20], open: [] }).tiles.every(t => t.lost === null && t.men.length), 'no price curves (market order): the names without a cost of waiting');
+}
+console.log(`${pass} passed, ${fails.length} failed`); for (const f of fails) console.log('FAIL:', f); process.exit(fails.length ? 1 : 0);

@@ -1,7 +1,7 @@
 // Sleeper -> LeagueState (CLAUDE.md section 2). Client-side, no sign-in: Sleeper's league endpoints are public.
 // Field meanings below are from Sleeper's API docs (docs.sleeper.com) unless a comment says otherwise.
 
-import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
+import { SCHEMA_VERSION } from '../state/leagueState.js?v=08fe8704';
 import { playoffRounds } from '../engines/vorp.js?v=c2444648';
 
 const API = 'https://api.sleeper.app/v1';

@@ -4,10 +4,10 @@
 // or in a log (CLAUDE.md section 0). Field names are ESPN's v3 API as read by the open-source espn-api client
 // (cwendt94/espn-api); ESPN publishes no docs for it.
 
-import { SCHEMA_VERSION } from '../state/leagueState.js?v=23d65e3d';
+import { SCHEMA_VERSION } from '../state/leagueState.js?v=08fe8704';
 import { mapEspnScoring } from './scoringMap.js?v=a370b127';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=2b2e0d9a';
+import { playoffByes } from './sleeper.js?v=dc398778';
 import { playoffRounds } from '../engines/vorp.js?v=c2444648';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
@@ -76,6 +76,8 @@ export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetc
 
 // what the keeper prices need of an earlier season: its draft, and its last rosters for who was dropped and picked up again
 export const PAST_VIEWS = ['mDraftDetail', 'mRoster'];
+// a draft's list can hold the picks still to come, without a player or with -1 (Jan 1 2027: -1 was read as a defense, whose ids are below zero too)
+const isMade = p => ![0, -1].includes(num(p.playerId));
 const hasDrafted = r => !!(r?.draftDetail?.drafted || r?.draftDetail?.inProgress);
 /** Keeper history (the Keepers tab and the Trade Calc) from ESPN's own records. reads: raw league reads, newest season first. The latest season that has drafted gives
  *  each drafted player's price (one nobody has now counts as dropped: whoever wants him has to pick him up) and whether he was a keeper; the season before it, whether he was one then too (kept twice, a league's limit); that season's rosters,
@@ -212,7 +214,7 @@ export function espnToState(raw, { index, now = new Date(), weeks = {}, past = [
   if (lineups) for (const t of raw.teams || []) lineups.teams[String(t.id)] ||= lineup(t.roster?.entries).map(e => ({ slot: SLOT_MAP[e.lineupSlotId].slot, playerId: resolve(e.playerId), points: null })).filter(x => x.playerId);
 
   const dd = raw.draftDetail || {};
-  const picks = (dd.picks || []).filter(p => p.playerId != null && teamIds.has(String(p.teamId))).map(p => ({
+  const picks = (dd.picks || []).filter(p => p.playerId != null && isMade(p) && teamIds.has(String(p.teamId))).map(p => ({
     pickNo: num(p.overallPickNumber), round: num(p.roundId), teamId: String(p.teamId), playerId: resolve(p.playerId),
     isKeeper: !!p.keeper, amount: num(p.bidAmount)
   })).filter(p => p.playerId && p.pickNo >= 1);
@@ -316,12 +318,17 @@ async function pastDrafts(raw, leagueId, season, how) {
   return out;
 }
 
-/** Live-draft polling (ESPN): re-read the league (one request, no past weeks) and add every pick whose number isn't on the board yet
+// what a live draft needs of a league: no rosters or matchups, which are most of its size
+const unnamed = new Map();   // by draft: how many picks there were when the whole league was last read for a name
+export const DRAFT_VIEWS = ['mSettings', 'mTeam', 'mDraftDetail'];
+/** Live-draft polling (ESPN): read the draft's part of the league (one request; the whole league only when a pick's player isn't in our list and only its rosters name him) and add every pick whose number isn't on the board yet
  *  (CLAUDE.md schema rules; pollSleeperDraft says why); the draft's status and order move on too. Public leagues only: a private league's
  *  cookies are never kept (§0), so it can't be polled; the caller says so. Returns the new picks. */
 export async function pollEspnDraft(state, { index, fetchFn, workerUrl } = {}) {
-  const raw = await fetchEspnLeague(state.leagueId, state.season, { fetchFn, workerUrl });
-  const { state: fresh } = espnToState(raw, { index });
+  const read = async views => { const raw = await fetchEspnLeague(state.leagueId, state.season, { fetchFn, workerUrl, views }); return [raw, espnToState(raw, { index }).state]; };
+  let [raw, fresh] = await read(DRAFT_VIEWS); const made = (raw.draftDetail?.picks || []).filter(isMade).length;
+ 
+  if (made > fresh.draft.picks.length && made !== unnamed.get(state.draft.draftId)) { [raw, fresh] = await read(VIEWS); unnamed.set(state.draft.draftId, made); }   // once for each new pick it can't name
   const held = new Map(state.draft.picks.map(p => [p.pickNo, p.playerId]));
   const added = fresh.draft.picks.filter(p => held.get(p.pickNo) !== p.playerId).sort((a, b) => a.pickNo - b.pickNo);
   for (const p of added) {

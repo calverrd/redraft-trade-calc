@@ -3,8 +3,8 @@
 // sends its height and "ready"; this tab answers with the synced league's owners (the report's "dtc-league" message),
 // so it can show YOU / FA / team names and filter to your roster or free agents.
 import { h } from './dom.js?v=f1d33c6b';
-import { keepForFullPage } from './stats.js?v=5e3efe42';
-import { currentState, myTeam } from '../model.js?v=c94adf4a';
+import { keepForFullPage } from './stats.js?v=1e0e383c';
+import { currentState, myTeam } from '../model.js?v=b35382b7';
 
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(jr|sr|ii|iii|iv|v)\b\.?/g, '').replace(/[^a-z]/g, '');
 

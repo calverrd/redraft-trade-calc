@@ -1,11 +1,10 @@
 // Draft tab in a browser (Phase 4 gate, live part): node tests/site/check_draft_page.mjs
 // A made-up Sleeper league whose draft is under way: the board shows the keeper, then new picks show up on the board
-// without a page reload (the page's clock is faked, so the 10-second polls run at once), only picks after lastPickSeen
+// without a page reload (the page's clock is faked, so the 3-second polls run at once), only picks after lastPickSeen
 // are taken, and polling stops when the draft ends. The "Next draft" view places planned keepers.
 import fs from 'node:fs'; import http from 'node:http'; import path from 'node:path';
 import { chromium } from 'playwright';
 import * as F from '../state/fixtures.mjs';
-import { rankBoard } from '../../assets/js/engines/preseason.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json', '.css': 'text/css' };
@@ -73,15 +72,16 @@ for (const width of [1280, 390]) {
     for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 900 }); const [a, b] = await page.$eval('[data-best]', t => { const x = t.closest('.overflow-x-auto'); return [x.scrollWidth, x.clientWidth]; }); if (a > b + 1) over.push(`${w}: ${a} in ${b}`); }
     await page.setViewportSize({ width, height: 900 }); ok(!over.length, `${width}: every best-available column fits on a phone`, over.join());
   }
-  // in the Pre-Season tab's order (this season's board), with its moves, odds and list badges
-  ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab', `${width}: best available uses the Pre-Season tab's order`);
+  // in ADP order (this season's board), with the Pre-Season tab's odds and Target / Avoid badges, and no dart throws
+  ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab', `${width}: best available uses the Pre-Season tab's board`);
 
   {
-    const st = await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state'))), set = (st.state || st).settings, season = (st.state || st).season;
-    const b = JSON.parse(fs.readFileSync(path.join(ROOT, `data/preseason/${season}.json`), 'utf8')), md = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason_model.json'), 'utf8'));
-    const want = rankBoard(b.players, md.curves[String(season)], set).slice(0, 12).map(r => r.id), got = await page.$$eval('[data-best-player]', t => t.slice(0, 12).map(x => x.dataset.bestPlayer));
-    ok(want.join() === got.join(), `${width}: the same order, top 12`, `${want.slice(0, 4)} / ${got.slice(0, 4)}`);
+    const season = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('rtc_league_state')); return (s.state || s).season; }), b = JSON.parse(fs.readFileSync(path.join(ROOT, `data/preseason/${season}.json`), 'utf8'));
+    const got = await page.$$eval('[data-best-player]', t => t.slice(0, 12).map(x => x.dataset.bestPlayer)), on = new Set(allPicks.slice(0, 4).map(p => p.player_id));
+    const want = [...b.players].filter(p => !on.has(p.id)).sort((a, c) => (a.adp_sf || a.adp) - (c.adp_sf || c.adp)).slice(0, 12).map(p => p.id);
+    ok(want.join() === got.join(), `${width}: ADP order, top 12, whatever our calls say`, `${want.slice(0, 4)} / ${got.slice(0, 4)}`);
     ok(await page.locator('[data-best] [data-list-badge]').count() > 0 && /\d+%/.test(await page.textContent('[data-best] tbody tr')), `${width}: Target / Avoid badges and odds on the draft board`);
+    ok(await page.locator('[data-list-badge="dart"]').count() === 0, `${width}: no dart throws on the Draft tab`);
     await page.click('[aria-label="Best available"] button:text-is("K")');
     ok(await page.locator('[data-best] tbody tr').count() > 5, `${width}: kickers by ADP on the draft board`);
     await page.click('[aria-label="Best available"] button:text-is("All")');
@@ -104,6 +104,10 @@ for (const width of [1280, 390]) {
   ok(await page.evaluate(() => window.__marker === 1), `${width}: no page reload`);
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state')).draft);
   ok(saved.lastPickSeen === 6 && saved.picks.length === 6 && new Set(saved.picks.map(p => p.pickNo)).size === 6, `${width}: saved state: lastPickSeen 6, no pick twice`, `${saved.lastPickSeen}/${saved.picks.length}`);
+
+  // every 3 seconds while the draft is on, and at once when the page comes back to the front
+  { const a = pickReads; for (let i = 0; i < 4; i++) { await page.clock.runFor(3000); await page.waitForTimeout(120); } ok(pickReads - a >= 3 && pickReads - a <= 5, `${width}: a live draft is read every 3 seconds`, String(pickReads - a));
+    const b = pickReads; await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await page.waitForTimeout(200); ok(pickReads === b + 1, `${width}: and at once when the page comes back to the front`, String(pickReads - b)); }
 
   // a slow read: the next poll comes due while it's still out, and is skipped (one poll at a time)
   slowMs = 1500; maxInFlight = 0;
@@ -185,6 +189,20 @@ for (const width of [1280, 390]) {
     ok(hm.box[1], `${width}: the heat map scrolls in its own box`); ok(/Your next pick|on the clock/.test(await page.textContent('[data-next]')) && await page.locator('[data-wait] > div').count() === 4, `${width}: the next-pick panel, with what waiting costs at four positions`);
     await page.reload(); await page.waitForSelector('[data-board]'); ok(await page.locator('[data-heat]').count() === 1, `${width}: the view is remembered after a reload`);
     await board('picks'); ok(await page.locator('[data-pick] [data-player]').count() === 5, `${width}: back to Picks`);
+    // the assistant: four positions in ADP order, nobody who's gone, what's still to start; Gone marks a man at the pick that's up, the league's own pick wins
+    const see = () => page.evaluate(() => ({ men: [...document.querySelectorAll('[data-pos]')].map(t => [t.dataset.pos, [...t.querySelectorAll('[data-man]')].map(x => x.dataset.man)]), first: document.querySelector('[data-first]')?.dataset.first, last: document.querySelector('[data-last]')?.textContent || '', needs: document.querySelector('[data-needs]')?.textContent || '', lost: [...document.querySelectorAll('[data-lost]')].map(x => +x.dataset.lost) }));
+    const price = new Map(board0.players.map(p => [p.id, p.adp_sf || p.adp])), posn = new Map(board0.players.map(p => [p.id, p.pos])), a1 = await see(), goneNow = new Set(allPicks.slice(0, 5).map(p => p.player_id));
+    ok(a1.men.map(x => x[0]).join() === 'QB,RB,WR,TE' && a1.men.every(([p, m]) => m.length && m.length <= 3 && m.every((id, i) => posn.get(id) === p && !goneNow.has(id) && (!i || price.get(m[i - 1]) <= price.get(id)))), `${width}: assistant: the best left at each position, by ADP`, JSON.stringify(a1.men.map(([p, m]) => [p, m.map(id => [id, price.get(id), goneNow.has(id)])])));
+    ok(/^Still to start: .*\d+ picks? left\.$/.test(a1.needs) && a1.lost.length === 4 && a1.first, `${width}: assistant: what's still to start, and what waiting costs`, JSON.stringify([a1.needs, a1.lost]));
+    ok(!/take him|take next|we'd take/i.test(await page.textContent('[data-next]')) && /about tied plain ADP/.test(await page.textContent('[data-next]')), `${width}: assistant: says our calls about tied ADP, and never "take him"`);
+    await page.click(`[data-man="${a1.first}"] [data-gone]`); const a2 = await see();
+    ok(!a2.men.flat(2).includes(a1.first) && a2.first !== a1.first && /marked by you/.test(a2.last) && await page.locator('[data-pick="6"] [data-player]').count() === 1, `${width}: Gone: he leaves the list and stands at the pick that was up`, a2.last);
+    ok(await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state')).draft.picks.length) === 5, `${width}: Gone: the synced league isn't changed`);
+    await page.reload(); await page.waitForSelector('[data-undo]'); ok((await see()).first === a2.first, `${width}: Gone: remembered after a reload`);
+    await page.click('[data-undo]'); ok((await see()).first === a1.first && await page.locator('[data-undo]').count() === 0, `${width}: Undo brings him back`);
+    await page.click(`[data-man="${a1.first}"] [data-gone]`); shown = 6; await page.clock.runFor(10500); await page.waitForSelector('[data-undo]', { state: 'detached', timeout: 5000 }).catch(() => {}); const a3 = await see();
+    ok(a3.men.flat(2).includes(a1.first) && !/marked by you/.test(a3.last) && await page.evaluate(() => localStorage.getItem('rtc_draft_hand_v1')) === null, `${width}: the league says somebody else went there: its pick stands, the mark is dropped`, JSON.stringify([a1.first, a3.first, a3.last, a3.men]));
+    if (width < 500) for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 900 }); ok(await page.evaluate(() => [...document.querySelectorAll('[data-next] *')].every(x => x.getBoundingClientRect().right <= innerWidth + 1)) , `${w}: assistant: nothing past the edge of the screen`); }
   }
   ok(!errors.length, `${width}: Players and Odds: no page errors`, errors.slice(0, 3).join(' | '));
   await ctx.close();
@@ -281,8 +299,8 @@ for (const width of [1280, 390]) {
   const season = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('rtc_league_state')); return (s.state || s).season; }) + 1, file = path.join(ROOT, `data/preseason/${season}.json`);
   const open = async () => { await page.goto(`${BASE}#chart`); await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-draft-status]'); await page.click('[data-dview="plan"]'); await page.waitForSelector('[data-best]'); };
   if (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).status === 'ready' && Date.now() < Date.UTC(season, 8, 5)) {
-    await open(); ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab' && /ADP from [A-Z][a-z]{2} \d+\./.test(await page.textContent('[data-best-note]')) && await page.locator('[data-stale]').count() === 0, 'next draft: in the Pre-Season order, with the date of its prices', await page.textContent('[data-best-note]'));
-    ok(/about as well as plain ADP, maybe a little better.*nobody took a second quarterback or tight end before round 10/.test(await page.textContent('[data-best-note]')), 'and says how sure that is, and what the test never did', await page.textContent('[data-best-note]'));
+    await open(); ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab' && /ADP from [A-Z][a-z]{2} \d+\./.test(await page.textContent('[data-best-note]')) && await page.locator('[data-stale]').count() === 0, 'next draft: in ADP order, with the date of its prices', await page.textContent('[data-best-note]'));
+    ok(/In ADP order\..*we about tied plain ADP, so use them to break a tie\./.test(await page.textContent('[data-best-note]')), 'and says what our calls are worth', await page.textContent('[data-best-note]'));
     old = true; await open(); ok(/something is wrong with the daily update/.test(await page.textContent('[data-stale]')), 'next draft: old prices raise an alarm before you pick');
   }
   await ctx.close();

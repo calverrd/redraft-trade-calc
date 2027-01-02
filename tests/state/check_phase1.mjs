@@ -310,6 +310,12 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     const s = clone(state); s.draft.picks = s.draft.picks.filter(p => p.pickNo === 7); s.draft.lastPickSeen = 7; s.draft.slotToTeam = {};
     const got = await pollEspnDraft(s, { index, fetchFn: async () => ({ ok: true, status: 200, json: async () => clone(raw) }) });
     ok(got.map(p => p.pickNo).join() === '1,2,3,4,5,6,8' && s.draft.picks.length === 8 && s.draft.slotToTeam['1'] === '1', 'espn poll: picks before the last placed keeper, and the draft order', got.map(p => p.pickNo).join());
+    // (Jan 1 2027) a live draft reads the draft's part of the league; the whole of it only once for a pick it can't name, and a pick still to come isn't one
+    const s2 = clone(state), urls = [], r2 = clone(raw); s2.draft.picks = []; r2.draftDetail.picks.push({ ...r2.draftDetail.picks[0], overallPickNumber: 9, playerId: 987654321 }, { ...r2.draftDetail.picks[0], overallPickNumber: 10, playerId: -1 });
+    const light = u => { const v = clone(r2); if (!/mRoster/.test(u)) for (const t of v.teams) delete t.roster; return v; }, go = () => pollEspnDraft(s2, { index, fetchFn: async u => { urls.push(u); return { ok: true, status: 200, json: async () => light(u) }; } });
+    const n1 = await go(), u1 = urls.length, n2 = await go();
+    ok(!/mRoster|mMatchup/.test(urls[0]) && /mDraftDetail/.test(urls[0]) && n1.length === 8 && u1 === 2 && /mRoster/.test(urls[1]), 'espn poll: no rosters in the usual read, one full read for a pick it can\'t name', JSON.stringify([n1.length, u1]));
+    ok(!n2.length && urls.length === 3, 'espn poll: and not again for the same pick', String(urls.length));
   }
 }
 
@@ -354,7 +360,8 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     const s2 = F.memoryStorage(), copies = ['rtc_stats_page', 'rtc_report_page'], fill = () => copies.forEach(k => s2.setItem(k, '{}')), left = () => copies.filter(k => s2.getItem(k) != null).length;
     save(state, s2); fill(); save({ ...state, syncedAt: '2026-12-18T13:00:00.000Z' }, s2); ok(left() === 2, 'the same league read again: the full pages keep it');
     save({ ...state, leagueId: '42' }, s2); ok(left() === 0, 'another league synced: the full pages drop the old one', left());
-    fill(); clear(s2); ok(left() === 0 && s2.getItem(STORAGE_KEY) === null, '"Forget this league" clears the full pages too', left());
+    s2.setItem('rtc_draft_hand_v1', '{}'); save({ ...state, leagueId: '43' }, s2); ok(s2.getItem('rtc_draft_hand_v1') != null, 'another league synced: picks marked by hand stay (they carry their draft)');
+    fill(); clear(s2); ok(s2.getItem('rtc_draft_hand_v1') === null, '"Forget this league" clears the picks marked by hand'); ok(left() === 0 && s2.getItem(STORAGE_KEY) === null, '"Forget this league" clears the full pages too', left());
   }
   st.setItem(STORAGE_KEY, '{not json'); ok(load(st) === null, 'load: unparseable storage is discarded');
 }

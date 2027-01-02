@@ -2,9 +2,9 @@
 // off; and the value table for the synced league (or default settings), cached until the league or the data changes.
 // Views read league data only from the saved LeagueState, which is read again here when it's too old to advise from (sync.js).
 import { loadIndex } from './adapters/players.js?v=4a849f44';
-import { load } from './state/leagueState.js?v=23d65e3d';
-import { earlierSeason, withEarlierSeason } from './state/earlierSeason.js?v=4af02bf2';
-import { currentLeague, isOld } from './sync.js?v=0340efc3';
+import { load } from './state/leagueState.js?v=08fe8704';
+import { earlierSeason, withEarlierSeason } from './state/earlierSeason.js?v=f9a2d410';
+import { currentLeague, isOld } from './sync.js?v=b8a87838';
 import { gameClock, fileClock, weekInProgress } from './engines/gameClock.js?v=a6614dfd';
 import { dataStatus, noteLines, timeText } from './engines/freshness.js?v=bf483296';
 import { leagueKdst, needsOwnScoring, kdstKeys } from './engines/kdst.js?v=8740fb5e';

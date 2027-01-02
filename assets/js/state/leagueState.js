@@ -122,4 +122,5 @@ export function load(storage = globalThis.localStorage, now = Date.now()) {
   return { state: s, stale: !(age >= 0 && age < STALE_AFTER_MS) };
 }
 
-export function clear(storage = globalThis.localStorage) { storage.removeItem(STORAGE_KEY); dropPageCopies(storage); }
+// Forgetting a league also drops the picks marked by hand on its Draft tab (views/draft.js HAND_KEY). Syncing another league keeps them: they carry their draft's id, and two drafts can run at once.
+export function clear(storage = globalThis.localStorage) { storage.removeItem(STORAGE_KEY); storage.removeItem('rtc_draft_hand_v1'); dropPageCopies(storage); }
