@@ -195,17 +195,17 @@ def predict(r, model):
         parts[s] = (z * sum(x * y for x, y in zip(B, w[s])), z)
     return sum(v for v, _ in parts.values()), parts
 
-ODDS = ('beat', 'flop', 'start')
-FLOP = 2.0            # a flop: 2+ points a week short of his price (judgement; about one pick in four)
+ODDS = ('beat', 'beat2', 'flop', 'start')     # beat: his price by any amount; beat2: by FLOP or more, the same line as a flop, the other way (what the pages show as "beats")
+FLOP = 2.0            # a flop ("bust" on the pages): 2+ points a week short of his price (judgement; about one pick in four). Beating it by as much is about one in four too
 def odds_features(pos, adp, call):
     la = math.log(max(adp, 1.0) / 60)
     return [la, call] + [float(pos == p) for p in POS] + [la * (pos == p) for p in POS]
 
 def odds(pos, adp, call, coef):
-    """The chances (0-1) that he beats his price, flops (FLOP+ points a week short), and gives you a weekly starter's
+    """The chances (0-1) that he beats his price, beats it by FLOP+ points a week, flops (FLOP+ points a week short), and gives you a weekly starter's
     points (top 12 QB, 24 RB, 30 WR, 12 TE), from the logistic fits in fit_model.py."""
     x = odds_features(pos, adp, call)
-    return {k: 1 / (1 + math.exp(-sum(a * b for a, b in zip(coef[k], x)))) for k in ODDS}
+    return {k: 1 / (1 + math.exp(-sum(a * b for a, b in zip(coef[k], x)))) for k in ODDS if k in coef}
 
 # ---------- words ----------
 REASON_MIN = 0.10     # points a week: a signal must move the call at least this much to be listed (judgement)
@@ -215,17 +215,17 @@ def reason(s, v, high):
     receiver's 24% of the targets is a small share for his price)."""
     n = int(v)
     return {
-        'expert': 'experts rank him above his price' if high else 'experts rank him below his price',
-        'targets': 'big target share for his price' if high else 'small target share for his price',
-        'hands': 'high catch rate for his price' if high else 'low catch rate for his price',
+        'expert': 'experts rank him above his ADP' if high else 'experts rank him below his ADP',
+        'targets': 'big target share for his ADP' if high else 'small target share for his ADP',
+        'hands': 'high catch rate for his ADP' if high else 'low catch rate for his ADP',
         'moved': 'new team' if v else 'same team',
         'finish': 'finished last season hot' if v > 0.5 else 'cooled off late last season' if v < -0.5 else 'finished last season steady',
         'prime': "receiver's prime years (3-5)" if v else "not in a receiver's prime years (3-5)",
         'td_rate': 'high touchdown rate last year (tends to drop)' if high else 'low touchdown rate last year (tends to rise)',
         'missed': f"missed {n} game{'' if n == 1 else 's'} last year" if n else "didn't miss a game last year",
-        'rushing': 'lots of rushing points for his price' if high else 'few rushing points for his price',
-        'chains': 'many first downs per route for his price' if high else 'few first downs per route for his price',
-        'receiving': 'lots of receiving work for his price' if high else 'little receiving work for his price',
+        'rushing': 'lots of rushing points for his ADP' if high else 'few rushing points for his ADP',
+        'chains': 'many first downs per route for his ADP' if high else 'few first downs per route for his ADP',
+        'receiving': 'lots of receiving work for his ADP' if high else 'little receiving work for his ADP',
     }[s]
 
 def reasons(r, parts):

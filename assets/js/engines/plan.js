@@ -3,7 +3,7 @@
 // It isn't a script to follow: of the eleven set plans played out over 15 seasons (data/preseason_model.json, plans), none was clearly better than taking the best man left.
 import { race, waitCost } from './availability.js?v=8b82a018';
 import { pickNoAt } from './draft.js?v=d7b332d7';
-import { QB_TE, DART_FROM_ROUND } from './preseason.js?v=bdb68c3c';
+import { QB_TE, DART_FROM_ROUND } from './preseason.js?v=d66d5e6a';
 
 /** All hand-set, no source: what gets a line. They move no call and no number. */
 export const PLAN = {

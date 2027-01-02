@@ -49,7 +49,7 @@ def players(shift=0, n=60, step=6.1):
     return rows, ent
 rows, ent = players(); words = ['kept from before ▲']; ed = E.make(3, '2027-07-31', '2027-07-31T09:30:00Z', rows, ent, model, coef, words, '2027-07-30', dict(model='a', experts=True, routes=True)); got = [dict(zip(E.FIELDS, p)) for p in ed['p']]; by = {e['id']: e for e in ent}
 ok(len(got) == sum(e['adp'] <= E.MAX_ADP for e in ent) < len(ent), 'drafted in the top 300 only')
-ok(all(all(g[k] == by[g['id']].get(k) for k in ('name', 'pos', 'team', 'adp', 'adp_sf', 'call', 'beat', 'flop', 'start', 'inj')) and [words[i] for i in g['reasons']] == by[g['id']]['reasons'] for g in got), "every number and reason is the board's, to the last decimal")
+ok(all(all(g[k] == by[g['id']].get(k) for k in ('name', 'pos', 'team', 'adp', 'adp_sf', 'call', 'beat', 'beat2', 'flop', 'start', 'inj')) and [words[i] for i in g['reasons']] == by[g['id']]['reasons'] for g in got), "every number and reason is the board's, to the last decimal")
 # what moved each man since the edition before: worked out here through board_entry, one thing changed at a time
 old_rows, old_ent = players(shift=5); two = copy.deepcopy(old_rows)
 for i, r in enumerate(two):

@@ -49,10 +49,10 @@ def set_calls(rows, seasons, train, key):
             if r['season'] == y and r['adp'] <= MAXADP: r[key] = predict(r, m)[0]
 
 def fit_odds(rows, key):
-    """Logistic fits of beating his price, flopping and giving a starter's points, on calls made without the season."""
+    """Logistic fits of beating his price, beating it by 2+ points a week, flopping and giving a starter's points, on calls made without the season."""
     from sklearn.linear_model import LogisticRegression
     X = [odds_features(r['pos'], r['adp'], r[key]) for r in rows]
-    y = dict(beat=[r['vs_price_ppr'] > 0 for r in rows], flop=[r['vs_price_ppr'] <= -FLOP for r in rows], start=[r['starter'] for r in rows])
+    y = dict(beat=[r['vs_price_ppr'] > 0 for r in rows], beat2=[r['vs_price_ppr'] >= FLOP for r in rows], flop=[r['vs_price_ppr'] <= -FLOP for r in rows], start=[r['starter'] for r in rows])
     return {k: [round(float(c), 4) for c in LogisticRegression(C=1.0, fit_intercept=False, max_iter=5000).fit(X, y[k]).coef_[0]] for k in ODDS}
 
 def season_corr(rows, key, res):
@@ -72,16 +72,16 @@ def score(rows, seasons, key):
     return out
 
 def grade_lists(t, key, coef):
-    """One season's lists, as the page would have shown them in a 12-team league: [average vs price, beat it, players]."""
+    """One season's lists, as the page would have shown them in a 12-team league: [average vs price, beat it, players, beat it by FLOP or more, flopped]."""
     out = {}
-    g = lambda q: [round(float(np.mean([r['vs_price_ppr'] for r in q])), 2), sum(r['vs_price_ppr'] > 0 for r in q), len(q)]
+    g = lambda q: [round(float(np.mean([r['vs_price_ppr'] for r in q])), 2), sum(r['vs_price_ppr'] > 0 for r in q), len(q), sum(r['vs_price_ppr'] >= FLOP for r in q), sum(r['vs_price_ppr'] <= -FLOP for r in q)]
     for name, lo, hi in POOLS:
         pool = sorted((r for r in t if lo < r['adp'] <= hi), key=lambda r: -r[key]); n = round(len(pool) * LIST_SHARE)
         out['target_' + name] = g([r for r in pool[:n] if r[key] > 0]); out['avoid_' + name] = g([r for r in pool[-n:] if r[key] < 0])
     late = [r for r in t if r['adp'] > 120]; pick = lambda f: [r for p in POS for r in sorted((r for r in late if r['pos'] == p), key=f)[:DARTS[p]]]
     mine, by_adp = pick(lambda r: -odds(r['pos'], r['adp'], r[key], coef)['start']), pick(lambda r: r['adp'])
     out['dart'] = [sum(r['starter'] for r in mine), len(mine), sum(r['starter'] for r in by_adp), g(mine)[0]]
-    out['typical'] = g([r for r in t if r['adp'] <= POOLS[-1][2]])[1:]      # everyone in the same rounds (1-10): beat it, players
+    out['typical'] = g([r for r in t if r['adp'] <= POOLS[-1][2]])[1:]      # everyone in the same rounds (1-10): beat it, players, beat it by FLOP or more, flopped
     return out
 
 def usable(rows):
@@ -174,7 +174,7 @@ def main():
 
     # the odds, fit on calls made without each season; and how often what they said happened, on seasons they hadn't seen
     coef = {str(TEST): fit_odds(fitted, 'left_out')}
-    said = {k: [] for k in ODDS}; got = {k: [] for k in ODDS}; truth = dict(beat=lambda r: r['vs_price_ppr'] > 0, flop=lambda r: r['vs_price_ppr'] <= -FLOP, start=lambda r: r['starter'])
+    said = {k: [] for k in ODDS}; got = {k: [] for k in ODDS}; truth = dict(beat=lambda r: r['vs_price_ppr'] > 0, beat2=lambda r: r['vs_price_ppr'] >= FLOP, flop=lambda r: r['vs_price_ppr'] <= -FLOP, start=lambda r: r['starter'])
     for s in seasons:
         c = fit_odds([r for r in fitted if r['season'] != s], 'left_out')
         for r in fitted:

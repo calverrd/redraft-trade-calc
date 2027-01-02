@@ -281,7 +281,7 @@ for (const width of [1280, 390]) {
   const season = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('rtc_league_state')); return (s.state || s).season; }) + 1, file = path.join(ROOT, `data/preseason/${season}.json`);
   const open = async () => { await page.goto(`${BASE}#chart`); await page.goto(`${BASE}#draft`); await page.waitForSelector('[data-draft-status]'); await page.click('[data-dview="plan"]'); await page.waitForSelector('[data-best]'); };
   if (fs.existsSync(file) && JSON.parse(fs.readFileSync(file, 'utf8')).status === 'ready' && Date.now() < Date.UTC(season, 8, 5)) {
-    await open(); ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab' && /Prices from [A-Z][a-z]{2} \d+\./.test(await page.textContent('[data-best-note]')) && await page.locator('[data-stale]').count() === 0, 'next draft: in the Pre-Season order, with the date of its prices', await page.textContent('[data-best-note]'));
+    await open(); ok(await page.getAttribute('[data-best-note]', 'data-best-note') === 'tab' && /ADP from [A-Z][a-z]{2} \d+\./.test(await page.textContent('[data-best-note]')) && await page.locator('[data-stale]').count() === 0, 'next draft: in the Pre-Season order, with the date of its prices', await page.textContent('[data-best-note]'));
     ok(/about as well as plain ADP, maybe a little better.*nobody took a second quarterback or tight end before round 10/.test(await page.textContent('[data-best-note]')), 'and says how sure that is, and what the test never did', await page.textContent('[data-best-note]'));
     old = true; await open(); ok(/something is wrong with the daily update/.test(await page.textContent('[data-stale]')), 'next draft: old prices raise an alarm before you pick');
   }

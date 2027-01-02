@@ -4,7 +4,7 @@
 // read for (its size, one quarterback or two) can change what its lists say. So the lists stand still between editions
 // (listsNow: only a man who is out or gone comes off), and a price that moves meanwhile is news beside them (sinceEdition),
 // not a new list. withEdition is for the big table, which is sorted by today's prices; never cut lists from it.
-import { rankBoard, draftLists, canList, QB_TE, TARGET_ROUNDS } from './preseason.js?v=bdb68c3c';
+import { rankBoard, draftLists, canList, QB_TE, TARGET_ROUNDS } from './preseason.js?v=d66d5e6a';
 
 // Judgement, all six, set against the summers of 2020 to 2026 with each week's expert ranks and the prices of kickoff (no summer's
 // weekly prices are kept anywhere free, so a real summer moves more than that)
@@ -19,7 +19,7 @@ const obj = (fields, row) => Object.fromEntries(fields.map((f, i) => [f, row[i]]
 /** The file as the page uses it: each edition's players as objects, reasons in words, undefined where there is no odds. */
 export function readEditions(file) {
   if (!file?.editions) return [];
-  return file.editions.map(e => ({ ...e, players: e.p.map(r => { const o = obj(file.fields, r); o.reasons = (o.reasons || []).map(i => file.words[i]); if (typeof o.beat !== 'number') delete o.beat; if (!o.inj) delete o.inj; return o; }) }));
+  return file.editions.map(e => ({ ...e, players: e.p.map(r => { const o = obj(file.fields, r); o.reasons = (o.reasons || []).map(i => file.words[i]); if (typeof o.beat !== 'number') { delete o.beat; delete o.beat2; } if (!o.inj) delete o.inj; return o; }) }));
 }
 
 /** The next edition's day after `today` ('YYYY-MM-DD'), or null after the last. */
@@ -138,7 +138,7 @@ export function listsNow(e, players) {
 export function withEdition(players, ed) {
   const by = new Map(ed.players.map(p => [p.id, p]));
   return players.map(p => { const e = by.get(p.id); if (!e) return { id: p.id, name: p.name, pos: p.pos, team: p.team, adp: p.adp, adp_sf: p.adp_sf, age: p.age, rookie: p.rookie, inj: p.inj, call: 0, reasons: [], fresh: true };
-    const o = { ...p, call: e.call, beat: e.beat, flop: e.flop, start: e.start, reasons: e.reasons }; if (typeof o.beat !== 'number') { delete o.beat; delete o.flop; delete o.start; } return o; });
+    const o = { ...p, call: e.call, beat: e.beat, beat2: e.beat2, flop: e.flop, start: e.start, reasons: e.reasons }; if (typeof o.beat !== 'number') { delete o.beat; delete o.beat2; delete o.flop; delete o.start; } return o; });
 }
 
 /** What has happened since the latest edition, for the men on its lists and anyone else in the top `top`: out (tagged since:
@@ -172,7 +172,7 @@ const TAG = { IR: ['He is on injured reserve.', 'He is off injured reserve.'], P
 const names = a => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`), rose = (from, to) => (to < from ? 'rose' : 'fell');
 /** Two numbers with as many decimals as it takes to tell them apart (3 at most). */
 const pair = (x, y, f, least) => { for (let d = least; d < 4; d++) { const s = [f(x, d), f(y, d)]; if (s[0] !== s[1]) return s; } return null; };
-const his = c => (c.oneQb ? 'His price in one-quarterback drafts' : 'His price');
+const his = c => (c.oneQb ? 'His ADP in one-quarterback drafts' : 'His ADP');
 const picks = (x, y) => pair(x, y, (v, d) => v.toFixed(d), 0) || [String(Math.round(x)), String(Math.round(y))], call = (v, d) => (Number(v.toFixed(d)) < 0 ? '\u2212' : '+') + Math.abs(v).toFixed(d), odds = (v, d) => `${(v * 100).toFixed(d)}%`;
 const went = n => { const s = n.odds ? pair(n.from, n.to, odds, 0) : pair(n.from, n.to, call, 1), what = n.odds ? 'his odds of starting' : 'our call on him'; return s ? `${what} went from ${s[0]} to ${s[1]}` : `${what} moved a hair`; }, and = c => (c.num ? `, and ${went(c.num)}` : '');
 /** One reason of a change (c of ch.why) as a sentence. */
@@ -181,7 +181,7 @@ export function sentence(c, ch) {
   const he = { gone: () => 'He is no longer in the first 300 picks.', new: () => "He wasn't in the first 300 picks last time.", out: () => TAG[c.tag]?.[0] || `He is out (${c.tag}).`, back: () => TAG[c.tag]?.[1] || `He is no longer out (${c.tag}).`,
     past: () => `${his(c)} fell ${p(c.from, c.to)}. Our calls cover the top 200.`, into: () => `${his(c)} rose ${p(c.from, c.to)}. Our calls cover the top 200.`,
     others: () => (c.by?.length ? `${names(c.by)} ${ch.joined ? 'made room' : c.by.length === 1 ? 'took his place' : 'came in'}.` : 'The players around him moved more than he did.'),
-    rounds: () => `His price ${rose(c.was, c.now)} ${p(c.was, c.now)}, into ${PART[c.to]}, where he is compared with other players.`, price: () => `${his(c)} ${rose(c.from, c.to)} ${p(c.from, c.to)}${and(c)}.`, place: () => (c.was === c.now ? `By price${c.oneQb ? ' in one-quarterback drafts' : ''} he went from ${pos}${c.from} to ${pos}${c.to}${and(c)}.` : `${his(c)} ${rose(c.was, c.now)} ${p(c.was, c.now)} (${pos}${c.from} to ${pos}${c.to})${and(c)}.`),
+    rounds: () => `His ADP ${rose(c.was, c.now)} ${p(c.was, c.now)}, into ${PART[c.to]}, where he is compared with other players.`, price: () => `${his(c)} ${rose(c.from, c.to)} ${p(c.from, c.to)}${and(c)}.`, place: () => (c.was === c.now ? `By ADP${c.oneQb ? ' in one-quarterback drafts' : ''} he went from ${pos}${c.from} to ${pos}${c.to}${and(c)}.` : `${his(c)} ${rose(c.was, c.now)} ${p(c.was, c.now)} (${pos}${c.from} to ${pos}${c.to})${and(c)}.`),
     experts: () => (c.way === 2 ? 'The experts rank him now.' : c.way === -2 ? 'The experts no longer rank him.' : `The experts moved him ${c.way > 0 ? 'up' : 'down'}${and(c)}.`), team: () => (c.from === 'FA' ? `He signed with ${c.to}.` : c.to === 'FA' ? `${c.from} let him go.` : `He went from ${c.from} to ${c.to}.`),
     own: () => { const t = went(c.num); return `${t[0].toUpperCase()}${t.slice(1)}.`; },
     basis: () => c.parts.includes('model') ? 'The model was fit again, which moved every call.' : c.parts.includes('routes') ? 'First downs per route joined the calls, which moved many of them.' : 'The expert ranks came or went for everyone, which moved every call.' };

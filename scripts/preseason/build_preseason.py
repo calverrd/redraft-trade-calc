@@ -58,7 +58,9 @@ def newest_fit(fits, target):
 
 def basis_of(model, coef, experts, unpublished):
     """What the calls rest on: the fit, and the signals that come in partway through the year. When one of these changes,
-    every player's call shifts at once, and the changes tracker says so instead of passing it off as player news."""
+    every player's call shifts at once, and the changes tracker says so instead of passing it off as player news.
+    beat2 stays out: it came later (Jan 1 2027) and no call, list or order hangs on it."""
+    coef = {k: v for k, v in coef.items() if k != 'beat2'}
     return dict(model=hashlib.sha1(json.dumps([model, coef], sort_keys=True).encode()).hexdigest()[:8], experts=bool(experts), routes=not unpublished)
 
 def add_snapshot(hist, date, players, keep=HISTORY_WEEKS, basis=None):
@@ -229,7 +231,7 @@ def build_board(target, built, state, model_file, fp_hist=(), fp_failed=False):
     add_places(rows)
     notes = []
     if state.get('season_type') != 'off' and int(state.get('season') or 0) < target:
-        notes.append(f'Early prices: few {target} drafts happen before the offseason, so ADP will move a lot.')
+        notes.append(f'Early days: few {target} drafts happen before the offseason, so ADP will move a lot.')
     if unpublished:
         notes.append(f'First downs per route for {last} come out after the season, so that signal isn\'t in the calls yet.')
     if not experts:

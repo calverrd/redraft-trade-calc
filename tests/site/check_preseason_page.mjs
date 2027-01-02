@@ -22,7 +22,7 @@ const M = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason_model.json'
 const B26 = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/preseason/2026.json'), 'utf8'));
 // how often each list was right over all 11 seasons, straight from the record: the one percentage the page shows for it
 const total = (i, ...ks) => M.record.reduce((x, r) => x + ks.reduce((y, k) => y + r[k][i], 0), 0), pc = v => `${Math.round(100 * v)}%`;
-const RATE = { target: pc(total(1, 'target_early', 'target_mid') / total(2, 'target_early', 'target_mid')), avoid: pc(1 - total(1, 'avoid_early', 'avoid_mid') / total(2, 'avoid_early', 'avoid_mid')), dart: pc(total(0, 'dart') / total(1, 'dart')) };
+const RATE = { target: pc(total(3, 'target_early', 'target_mid') / total(2, 'target_early', 'target_mid')), avoid: pc(total(4, 'avoid_early', 'avoid_mid') / total(2, 'avoid_early', 'avoid_mid')), all2: Math.round(total(1, 'typical') / total(2, 'typical')), allBust: Math.round(total(1, 'typical') / total(3, 'typical')), dart: pc(total(0, 'dart') / total(1, 'dart')) };
 const first = IDX.boards.find(b => b.status === 'ready' && b.players > 0).season;
 const sleeper = F.sleeperBodies();
 
@@ -57,20 +57,20 @@ for (const width of [1280, 390]) {
     ok(await page.locator('[data-changes-empty]').count() === 1, `${tag}: changes tracker: says tracking started, before a week of snapshots`);
     const text = k => page.textContent(`[data-tile="${k}"]`), note = await page.textContent('[data-order-note]'), shape = Object.keys(M.plans).find(s => note.includes(`in a ${s} league without keepers`));
     const [T, R] = [M.record, M.record.filter(r => r.season >= 2020)].map(x => recordTotals(x, shape)), sg = x => `${Math.abs(x) < 0.05 ? '' : x > 0 ? '+' : '−'}${Math.abs(x).toFixed(1)}`;
-    ok(await page.locator('[data-tile]').count() === 4 && await text('target') === `Targets: ${RATE.target} beat their price` && await text('avoid') === `Avoids: ${RATE.avoid} fell short of their price` && (await text('dart')).startsWith(`Dart throws: ${RATE.dart} gave a weekly starter's points`), `${tag}: track record: how often each list was right`, await page.textContent('[data-record]'));
+    ok(await page.locator('[data-tile]').count() === 4 && await text('target') === `Targets: ${RATE.target} beat their ADP by 2+ pointseveryone in rounds 1-10: about 1 in ${RATE.all2}` && await text('avoid') === `Avoids: ${RATE.avoid} busted2 or more points a week under. Everyone: about 1 in ${RATE.allBust}` && (await text('dart')).startsWith(`Dart throws: ${RATE.dart} gave a weekly starter's points`), `${tag}: track record: how often each list was right`, await page.textContent('[data-record]'));
     // one percentage per list and no other anywhere in the box, "Season by season" included (owner, Dec 22: more was confusing)
     ok(((await page.textContent('[data-record]')).match(/\d+(\.\d+)?%/g) || []).join() === [RATE.target, RATE.avoid, RATE.dart].join(), `${tag}: track record: no other percentages`, (await page.textContent('[data-record]')).match(/[^.]*%[^.]*/g)?.join(' | '));
-    ok(/picked at random would be right about half the time\. We also shuffled the past results 200 times and graded the calls the same way: (none|\d+ of the 200) did as well\./.test(await page.textContent('[data-luck]')) && /Moving random players by the same amounts averaged [−-]\d\.\d\./.test(note), `${tag}: the luck checks`, await page.textContent('[data-luck]'));
+    ok(/picked at random would do what everyone did\. We shuffled the past results 200 times and graded the calls the same way: (none|\d+ of the 200) did as well\./.test(await page.textContent('[data-luck]')) && /Moving random players by the same amounts averaged [−-]\d\.\d\./.test(note), `${tag}: the luck checks`, await page.textContent('[data-luck]'));
     // the honest discount is in sight, not behind "Season by season", and says what the held-back season really did
     const cav = await page.textContent('[data-caveat]'), lost = Object.values(M.record.at(-1).drafts).every(d => d.board[0] < d.adp[0]);
     ok(await page.locator('[data-caveat]').isVisible() && !(await page.locator('[data-season-row="2026"]').isVisible()) && cav.includes(`Expect less in a new season: we chose what the calls use already knowing how 2012-2025 turned out. 2026 was held back and run once, at the end: the calls ${heldBackVerdict(M.check.test.ppr, M.check.earlier.ppr.mean)}, and the order ${lost ? 'lost to ADP.' : ''}`), `${tag}: the caveat about picked signals shows without opening anything`, cav);
     // the order: called no better than its record supports; its margin, and how it has done with Sleeper's own prices, one tap away
     ok(await text('order') === `This order: about even with ADP, maybe a little betterahead in ${T.order.better} of 11 seasons`, `${tag}: the order tile claims no more than its record`, await text('order'));
-    ok(note.includes(`On average ${sg(T.order.diff)}, give or take ${T.order.se.toFixed(1)}. Since 2020, when the prices are Sleeper's own like this board's: ${sg(R.order.diff)}, give or take ${R.order.se.toFixed(1)}.`) && note.includes(`another team finished first in about ${Math.round((100 - T.order.first) / 10)} drafts out of 10.`), `${tag}: and says how sure it is, and how it has done since 2020`, note);
+    ok(note.includes(`On average ${sg(T.order.diff)}, give or take ${T.order.se.toFixed(1)}. Since 2020, when the ADP is Sleeper's own like this board's: ${sg(R.order.diff)}, give or take ${R.order.se.toFixed(1)}.`) && note.includes(`another team finished first in about ${Math.round((100 - T.order.first) / 10)} drafts out of 10.`), `${tag}: and says how sure it is, and how it has done since 2020`, note);
     ok((await page.textContent('[data-record]')).includes('using only the seasons before it, back to 2012.'), `${tag}: says which seasons each call learned from`);
     await page.click('[data-seasons] summary');
     ok(await page.locator('[data-season-row]').count() === M.record.length && await page.locator('[data-season-row="2026"]').isVisible(), `${tag}: season by season, every tested season (losing ones too)`);
-    ok(/held up in seasons left out of the fit: players beat their price, and busted, about as often as their odds said\. The best and worst odds to beat a price were a little too sure\./.test(await page.textContent('[data-odds-check]')), `${tag}: says how the odds held up, for busts and for beating the price`, await page.textContent('[data-odds-check]'));
+    ok(/held up in seasons left out of the fit: players beat their ADP by 2 or more points, and busted, about as often as their odds said\.$/.test(await page.textContent('[data-odds-check]')), `${tag}: says how the odds held up, for busts and for beating his ADP`, await page.textContent('[data-odds-check]'));
     await page.click('[data-seasons] summary');
     const groups = await page.$$eval('[data-group-row]', x => x.map(r => r.dataset.groupRow));
     ok(groups[0] === 'Round 1' && groups[1] === 'Round 2' && groups.length >= 10, `${tag}: overall board split by round`, groups.slice(0, 3).join());
@@ -106,7 +106,7 @@ for (const width of [1280, 390]) {
       const n = Number((await page.textContent(`[data-list="${k}"]`)).match(/\((\d+)\)/)[1]);
       ok(b.length > 0 && b.length === n && b.every(x => x === k), `${tag}: ${k} list shows its ${n} players and only them`, `${b.length} ${b.slice(0, 3)}`);
       const note = await page.textContent('[data-list-note]');
-      ok(k === 'dart' ? note.includes(`The weakest list: ${RATE.dart} did it over the last 11 seasons, about the same as taking the next players by ADP.`) : /2016-2026: [+−]\d\.\d points a week against price .*right in \d+ of \d+ seasons.*Since 2020: [+−]?\d\.\d and [+−]?\d\.\d\./.test(note), `${tag}: ${k} list says how it has done`, note);
+      ok(k === 'dart' ? note.includes(`The weakest list: ${RATE.dart} did it over the last 11 seasons, about the same as taking the next players by ADP.`) : /2016-2026: [+−]\d\.\d points a week against ADP .*right in \d+ of \d+ seasons.*Since 2020: [+−]?\d\.\d and [+−]?\d\.\d\./.test(note), `${tag}: ${k} list says how it has done`, note);
       const rd = await page.$$eval('[data-adp]', t => t.map(x => Number(x.dataset.adp)));
       ok(k === 'dart' ? rd.every(a => a > 10 * N) : rd.every(a => a <= 10 * N) && rd.some(a => a <= 5 * N) && rd.some(a => a > 5 * N), `${tag}: ${k} list covers its rounds`, rd.join());
       if (k === 'dart') ok(await page.locator('[data-start-odds]').count() === n, `${tag}: dart throws show the chance of a starter's points`);
@@ -115,13 +115,14 @@ for (const width of [1280, 390]) {
     const lb = await page.textContent('[data-lookback]');
     ok(/Drafting in this order: [+−]\d/.test(lb) && lb.includes('A losing year for the order') && lb.includes('a model that learned only from 2012-2025') && lb.includes('so nobody saw these at the time'), `${tag}: look-back: made from earlier seasons, and a losing year is said`, lb.slice(0, 400));
     // everyone who would have been flagged, by name, with how it turned out: the same players as the list buttons show
-    for (const [k, right] of [['target', v => v > 0], ['avoid', v => v < 0], ['dart', null]]) {
+    for (const k of ['target', 'avoid', 'dart']) {
       const box = `[data-look-list="${k}"]`, n = Number((await page.textContent(`[data-list="${k}"]`)).match(/\((\d+)\)/)[1]);
-      const got = await page.$$eval(`${box} [data-flagged]`, t => t.map(x => ({ id: x.dataset.flagged, right: x.dataset.right === '1', v: Number(x.lastChild.textContent.replace('−', '-')), text: x.textContent })));
+      const got = await page.$$eval(`${box} [data-flagged]`, t => t.map(x => ({ id: x.dataset.flagged, end: x.dataset.end, sign: x.firstChild.textContent, v: Number(x.lastChild.textContent.replace('−', '-')), text: x.textContent })));
       const raw = new Map(B26.players.map(p => [p.id, p])), score = await page.textContent(`${box} [data-look-score]`), usual = await page.textContent(`${box} [data-look-usual]`), head = await page.textContent(`${box} summary`);
       ok(got.length === n && got.every(g => g.text.includes(raw.get(g.id).name) && g.text.includes('ADP') && Math.abs(g.v - raw.get(g.id).vs_price) < 0.051), `${tag}: look-back names all ${n} on ${k}, with his price and result`, `${got.length}`);
-      ok(got.every(g => g.right === (right ? right(raw.get(g.id).vs_price) : !!raw.get(g.id).starter)) && score.startsWith(`${got.filter(g => g.right).length} of ${n} `) && score.endsWith(' in 2026'), `${tag}: ${k}: right and wrong marked, and counted`, score);
-      ok(usual === `Last 11 seasons: ${RATE[k]}` && head.match(/%/g).length === 1, `${tag}: ${k}: one percentage, the list's last 11 seasons, as on the coming season's page`, head);
+      const end = r => (k === 'dart' ? (r.starter ? 'yes' : 'no') : r.vs_price >= 2 ? 'hi' : r.vs_price <= -2 ? 'lo' : 'mid'), num = e => got.filter(g => g.end === e).length, SIGN = { hi: '▲', lo: '▼', mid: '•', yes: '✓', no: '✗' };
+      ok(got.every(g => g.end === end(raw.get(g.id)) && g.sign === SIGN[g.end]) && score === (k === 'dart' ? `${num('yes')} of ${n} gave a weekly starter's points in 2026` : `${num('hi')} of ${n} beat their ADP by 2+ points, ${num('lo')} busted`), `${tag}: ${k}: what happened marked, and counted`, score);
+      ok(usual === `Last 11 seasons: ${RATE[k]}${{ target: ' beat theirs by 2+', avoid: ' busted', dart: '' }[k]}` && head.match(/%/g).length === 1, `${tag}: ${k}: one percentage, the list's last 11 seasons, as on the coming season's page`, head);
     }
     const open = await page.$$eval('[data-look-list]', t => t.map(x => x.open));
     ok(width < 500 ? open.join() === 'true,false,false' : open.every(Boolean), `${tag}: look-back lists open (on a phone the first, to keep it short)`, open.join());
@@ -189,7 +190,7 @@ for (const width of [1280, 390]) {
   await page.check('[data-hide-kept]');
   ok(await page.locator(`tr[data-player="${real.id}"]`).count() === 0, `${width}: hide kept players`);
   // the prices' date is on the page; a board three days old before kickoff says the daily update is failing
-  ok(/draft board · .* · prices from [A-Z][a-z]{2} \d+/.test(await page.evaluate(first => { document.querySelector(`[data-season="${first}"]`).click(); return new Promise(r => setTimeout(() => r(document.querySelector('#view').textContent), 400)); }, first)) && await page.locator('[data-stale]').count() === 0, `${width}: says when the prices are from; fresh ones raise no alarm`);
+  ok(/draft board · .* · ADP from [A-Z][a-z]{2} \d+/.test(await page.evaluate(first => { document.querySelector(`[data-season="${first}"]`).click(); return new Promise(r => setTimeout(() => r(document.querySelector('#view').textContent), 400)); }, first)) && await page.locator('[data-stale]').count() === 0, `${width}: says when the prices are from; fresh ones raise no alarm`);
   await page.route(`**/data/preseason/${first}.json*`, async route => { const r = await route.fetch(), b = await r.json(); b.built = new Date(Date.now() - 5 * 864e5).toISOString(); return route.fulfill({ response: r, body: JSON.stringify(b) }); });
   await page.reload(); await page.waitForSelector('[data-board]');
   ok(Date.now() > Date.UTC(first, 8, 5) || (await page.locator('[data-stale]').count() === 1 && /something is wrong with the daily update/.test(await page.textContent('[data-stale]'))), `${width}: old prices raise an alarm`);

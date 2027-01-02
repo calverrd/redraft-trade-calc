@@ -120,22 +120,22 @@ ok(leaks(ps, 'add_places', lambda f: f) is False, 'and it is the leak that stops
 # ---------- price curves, odds ----------
 cv = price_curves([dict(pos=p, adp=float(a), spot_ppr=20 - 2 * math.log(a) + random.gauss(0, .5)) for p in POS for a in range(1, 240, 2)])
 ok(all(len(c) == 300 and all(c[i] < c[i - 1] for i in range(1, 300)) for c in cv.values()), 'curves: 300 points, always falling')
-coef = dict(beat=[0, .6] + [-.1] * 4 + [0] * 4, flop=[0, -.6] + [-1.1] * 4 + [0] * 4, start=[-1.5, .4] + [.5] * 4 + [0] * 4)
+coef = dict(beat=[0, .6] + [-.1] * 4 + [0] * 4, beat2=[0, .6] + [-1.2] * 4 + [0] * 4, flop=[0, -.6] + [-1.1] * 4 + [0] * 4, start=[-1.5, .4] + [.5] * 4 + [0] * 4)
 up, down = odds('WR', 80, 1.0, coef), odds('WR', 80, -1.0, coef)
-ok(up['beat'] > down['beat'] and up['flop'] < down['flop'] and up['start'] > down['start'] and all(0 < v < 1 for v in [*up.values(), *down.values()]), 'a better call: likelier to beat his price, less likely to flop')
+ok(up['beat'] > down['beat'] and up['beat2'] > down['beat2'] and up['beat2'] < up['beat'] and up['flop'] < down['flop'] and up['start'] > down['start'] and all(0 < v < 1 for v in [*up.values(), *down.values()]), 'a better call: likelier to beat his price, and to beat it by two points a week, less likely to flop')
 ok(odds('WR', 20, 0, coef)['start'] > odds('WR', 150, 0, coef)['start'], 'an earlier pick is likelier to be a weekly starter')
 
 # ---------- words ----------
 rr = reasons(row(team='CHI'), dict(moved=(-.35, 2.0), targets=(.5, 1.2), missed=(-.12, .4), hands=(.04, .3)))
-ok(rr == ['big target share for his price ▲', 'new team ▼', 'missed 2 games last year ▼'], f'reasons: biggest first, small ones left out ({rr})')
+ok(rr == ['big target share for his ADP ▲', 'new team ▼', 'missed 2 games last year ▼'], f'reasons: biggest first, small ones left out ({rr})')
 ok(reasons(row(prev=prev(g=17)), dict(missed=(.2, -1)))[0].startswith("didn't miss a game") and reasons(row(prev=prev(g=16)), dict(missed=(.2, -1)))[0].startswith('missed 1 game '), 'games missed reads right for 0 and 1')
 ok(reasons(row(prev=prev(l6=9.0)), dict(finish=(-.2, -1)))[0] == 'cooled off late last season ▼', 'a cold finish')
 ok(all(ps.reason(s, v, h) for s in SIGNALS for v in (0.0, 1.0) for h in (True, False)), 'every signal has words')
 ok(board_entry(row(yexp=0, prev=None), m, coef).get('rookie') is True and 'rookie' not in board_entry(row(), m, coef), 'rookies are marked')
 
 # ---------- board entries ----------
-e = board_entry(row(adp=250.0), m, coef); ok(e['call'] == 0 and e['reasons'] == [] and 'beat' not in e, 'no call or odds past the top 200')
-e = board_entry(row(adp=40.0, adp_sf=31.5), m, coef); ok({'call', 'beat', 'flop', 'start', 'adp_sf'} <= set(e) and 'vs_price' not in e, 'an upcoming board: call, odds, superflex price, no result')
+e = board_entry(row(adp=250.0), m, coef); ok(e['call'] == 0 and e['reasons'] == [] and 'beat' not in e and 'beat2' not in e, 'no call or odds past the top 200')
+e = board_entry(row(adp=40.0, adp_sf=31.5), m, coef); ok({'call', 'beat', 'beat2', 'flop', 'start', 'adp_sf'} <= set(e) and 'vs_price' not in e, 'an upcoming board: call, odds, superflex price, no result')
 e = board_entry(row(adp=40.0, vs_price_ppr=1.54, wk={1: (10.0, 8.0), 3: (20.0, 17.0), 16: (50.0, 40.0)}), m, coef, look=True); ok(e['vs_price'] == 1.5 and e['ppg'] == 15.0 and e['gp'] == 2, 'a look-back: result vs price, points per game through Week 15')
 
 # ---------- the daily build: which seasons, and a ready board never replaced by "waiting" ----------

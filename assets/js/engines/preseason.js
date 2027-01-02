@@ -119,23 +119,24 @@ export function fitFor(fits, season) {
 export const SLEEPER_FROM = 2020;
 
 /** The track record as totals over the seasons in record (data/preseason_model.json): for each list the average result vs
- *  price, seasons it came out right, and how many of its players beat their price (typical: of everyone in the same
- *  rounds); rate: how often a call on each list came out right (a Target beat his price, an Avoid fell short of his, a
- *  Dart throw gave a weekly starter's points); and how the board's order, and the value order it replaced (old), did
+ *  price, seasons it came out right, and how many of its players beat their ADP by any amount (beat), by two
+ *  points a week or more (by2) and busted, two or more short (bust) (typical: of everyone in the same rounds); rate: the
+ *  share of Targets that beat theirs by 2+, of Avoids that busted, of Dart throws that gave a weekly starter's points; and how the board's order, and the value order it replaced (old), did
  *  against plain ADP in the league shape given (se: standard error across seasons). */
 export function recordTotals(record, league) {
-  const mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1);
-  const list = (k, sign) => { const v = record.map(r => r[k]).filter(x => x && x[2]); return { avg: mean(v.map(x => x[0])), right: v.filter(x => x[0] * sign > 0).length, seasons: v.length, beat: v.reduce((a, x) => a + x[1], 0), n: v.reduce((a, x) => a + x[2], 0) }; };
+  const mean = a => a.reduce((x, y) => x + y, 0) / (a.length || 1), sum = (v, i) => v.reduce((a, x) => a + (x[i] || 0), 0);
+  const list = (k, sign) => { const v = record.map(r => r[k]).filter(x => x && x[2]); return { avg: mean(v.map(x => x[0])), right: v.filter(x => x[0] * sign > 0).length, seasons: v.length, beat: sum(v, 1), n: sum(v, 2), by2: sum(v, 3), bust: sum(v, 4) }; };
   const se = v => (v.length > 1 ? Math.sqrt(v.reduce((a, x) => a + (x - mean(v)) ** 2, 0) / (v.length - 1) / v.length) : 0);
   const d = record.map(r => r.drafts?.[league]).filter(Boolean), diff = d.map(x => x.board[0] - x.adp[0]), was = d.filter(x => x.old).map(x => x.old[0] - x.adp[0]);
   const target_early = list('target_early', 1), target_mid = list('target_mid', 1), avoid_early = list('avoid_early', -1), avoid_mid = list('avoid_mid', -1);
   const dart = { starters: record.reduce((a, r) => a + r.dart[0], 0), n: record.reduce((a, r) => a + r.dart[1], 0), byAdp: record.reduce((a, r) => a + r.dart[2], 0) };
-  const beat = (a, b) => (a.beat + b.beat) / (a.n + b.n || 1);
+  const of = (k, a, b) => (a[k] + b[k]) / (a.n + b.n || 1), all = record.map(r => r.typical || []);
   return {
     from: record[0]?.season, to: record[record.length - 1]?.season, seasons: record.length,
     target_early, target_mid, avoid_early, avoid_mid, dart,
-    rate: { target: beat(target_early, target_mid), avoid: 1 - beat(avoid_early, avoid_mid), dart: dart.starters / (dart.n || 1) },
-    typical: { beat: record.reduce((a, r) => a + (r.typical?.[0] || 0), 0), n: record.reduce((a, r) => a + (r.typical?.[1] || 0), 0) },
+    rate: { target: of('by2', target_early, target_mid), avoid: of('bust', avoid_early, avoid_mid), dart: dart.starters / (dart.n || 1) },
+    other: { target: of('bust', target_early, target_mid), avoid: of('by2', avoid_early, avoid_mid) },       // the wrong way round: Targets that busted, Avoids that beat theirs by 2+
+    typical: { beat: sum(all, 0), n: sum(all, 1), by2: sum(all, 2), bust: sum(all, 3) },
     order: { diff: mean(diff), se: se(diff), better: diff.filter(x => x > 0).length, seasons: diff.length, first: mean(d.map(x => x.board[2])), firstAdp: mean(d.map(x => x.adp[2])) },
     old: { diff: mean(was), lost: was.filter(x => x < 0).length, seasons: was.length },
   };

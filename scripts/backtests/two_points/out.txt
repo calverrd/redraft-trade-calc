@@ -1,0 +1,7 @@
+the widest gap between the two sets of odds, on any man: 0.4 points
+men fitted 2375 + 2026 166 | the file's odds fits come back to within {'2026': 0.002600000000000005, '2027': 0.0046000000000001595} | lists that differ: []
+the middle square, what the two fits leave over (read only, no rule): said -> happened [[36, 37, 238], [49, 51, 475], [54, 54, 949], [58, 60, 475], [63, 59, 238]]
+beat2: said -> happened [[13, 12, 238], [17, 19, 475], [21, 21, 949], [27, 28, 475], [36, 32, 238]] | worst 4 | PASSES
+Targets: 245 men, beat it 141 (57.6%), by 2+ 82 (33.5%), busts 39 (15.9%)
+Avoids: 244 men, beat it 95 (38.9%), by 2+ 36 (14.8%), busts 81 (33.2%)
+Everyone, rounds 1-10: 1226 men, beat it 569 (46.4%), by 2+ 293 (23.9%), busts 311 (25.4%)

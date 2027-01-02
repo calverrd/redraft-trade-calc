@@ -36,7 +36,7 @@ MIN_PLAYERS = 150   # players in the top MAXADP: 165 to 173 at the kickoffs of 2
 KEEP = 0.9          # share of last week's top MAXADP still on the board (all 179 were, three snapshots running), of the top MAXADP
                     # with an expert place when there are expert ranks (99% and up), and of the ones who aren't rookies with a last
                     # season (96% and up)
-FIELDS = ('id', 'name', 'pos', 'team', 'adp', 'adp_sf', 'call', 'beat', 'flop', 'start', 'inj', 'experts', 'price_place', 'reasons', 'moves')
+FIELDS = ('id', 'name', 'pos', 'team', 'adp', 'adp_sf', 'call', 'beat', 'beat2', 'flop', 'start', 'inj', 'experts', 'price_place', 'reasons', 'moves')
 
 
 def kickoff(season):

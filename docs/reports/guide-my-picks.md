@@ -67,7 +67,19 @@ The same evening the owner: "Turn 'flop' into 'busts'." Every word a reader sees
 
 Then the owner: "Try showing a mock up of what it would look like with gradients of red, yellow, and green. So targets stick out." Of two drawings they took the first: each colour goes from pale to full as its number grows (`SHADE` in guide.js: busts 15 to 42, short 12 to 36, beats 40 to 62, about the 10th and the 95th of 100 men on the 2027 board's first ten rounds; hand-set, display only). In dark the paler squares have light words (`LIGHT`, whichever reads better).
 
-The page's test has 241 checks now. Three faults put in by hand (two green squares, sums off 100, numbers under the wrong heading) are caught.
+The page's test had 241 checks then. Three faults put in by hand (two green squares, sums off 100, numbers under the wrong heading) are caught.
+
+**January 1, later: the same line both ways.** The owner: "does a player beat his adp. And particularly, does he beat his adp by 2ppg or does a player bust their adp by 2ppg." So green is now his chance of scoring 2 or more points a week over what his ADP usually gets, red 2 or more under, and yellow everything between ("Close"). What the four paragraphs above say about the middle square and its colours was true until then.
+
+- **The new odds** (`beat2`): plan, rule and run in `scripts/backtests/two_points/`. Said and happened on seasons left out, five groups: 13 and 12, 17 and 19, 21 and 21, 27 and 28, 36 and 32. Every player's other odds, his call, the lists and the order are the ones on file; Targets are sorted by the new number. The middle square, read only: 36 and 37, 49 and 51, 54 and 54, 58 and 60, 63 and 59.
+- **The record by the same line** (2016-2026, rounds 1-10): Targets beat it by 2+ 82 of 245 times and busted 39; Avoids 36 and 81 of 244; everyone 293 and 311 of 1,226. By position: `by_position.py`.
+- **"ADP", not "price"**, on every line a reader sees in the guide, the full board, the Draft tab's list and the weekly log. The code keeps `price`.
+- **What an ADP usually gets** is on each line: the curve the calls are made against, full PPR, a missed week counted as a waiver player, by the one-quarterback ADP. It is one curve per position over every season from 2012. Whether fewer seasons would say it better isn't tested yet.
+- **Colours:** busts 15 to 42, close 30 to 80, beats 15 to 36 (`SHADE`, hand-set, display only). On the full board green and red are about the best and worst seventh (`BEAT_GOOD` .28, `BEAT_BAD` .18, were .52 and .40 for the old odds; hand-set, display only).
+- **Looking back,** the square that came true has a ring and his points stand beside it, in place of right and wrong: a Target who lands within 2 is neither.
+- The summer table still counts beating it by any amount, and says so.
+
+The guide page's test has 244 checks now. Two more faults put in by hand (the old odds in the green square, a ring for any beat at all) are caught.
 
 Not checked by a second model yet.
 

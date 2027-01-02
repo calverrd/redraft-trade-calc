@@ -13,7 +13,7 @@ The owner asked for recommendations he can trust to be predictive when he drafts
 
 - **Order:** Sleeper's ADP, with each player moved by his call, at most one round. Superflex leagues use Sleeper's superflex ADP.
 - **Call:** points a week above or below his price, from eleven signals known before the draft.
-- **Odds:** each top-200 player's chance to beat his price, and to flop (2+ points a week short of it).
+- **Odds:** each top-200 player's chance to beat his price, to beat it by 2+ points a week, and to flop (2+ short of it).
 - **Lists:** Targets and Avoids are the top and bottom fifth of calls in rounds 1-5 and 6-10. Dart throws are the likeliest late picks at each position to give a weekly starter's points.
 - **Track record:** on the page, season by season, losing seasons included. In percent it shows one number per list, how often that list was right over the last 11 seasons, the same as on the look-back (owner, Dec 22: the others were confusing). The rest is in words or points, and the numbers behind the words are below.
 - **2026 look-back:** names everyone the lists would have flagged at kickoff (Targets, Avoids, Dart throws, in the league's own size), each with his price, his result and whether the call came out right. Each list shows its 2026 count and that same 11-season percentage. Made from 2012-2025 only.
@@ -193,7 +193,7 @@ Four things would have gone wrong on the way and are fixed (Dec 22):
 | Calls times 1.2 | The ridge shrinks them: results were 1.2 points per point called on seasons left out |
 | A weekly starter: top 12 QB, 24 RB, 30 WR, 12 TE by roster-spot points, and more than a waiver player gives | The starting spots of a 12-team league with a flex or so. The second half was added while building the look-back: in 2014, 2017 and 2026 the 12th best tight end was no better than waivers, so tight ends who gave no more than a waiver pickup (or never played) were counted. It changed four graded players in 2012-2026 |
 | Three standard deviations | Judgement: no single odd number runs a call |
-| Flop = 2+ points a week short | Judgement: about one pick in four |
+| Flop = 2+ points a week short, and the same distance over for "beats" | Judgement: about one pick in four each way |
 | A fifth of each pool; 3 QB, 5 RB, 5 WR, 3 TE darts per 12 teams | 15% and 25% lists did about as well; darts are judgement |
 | Reasons from 0.10 points a week | Judgement, display only |
 | One-round cap | Half a round to no cap scored about the same on average; one round was steadiest in the 10-team shape |
