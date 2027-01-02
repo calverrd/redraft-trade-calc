@@ -44,3 +44,4 @@ The owner, Jan 1 2027: "Drop it for now but I want us to continue testing it whe
 - **An ESPN player the site knows only as `espn:<id>`** could be counted twice beside a mark. On this page he's now the board's man of that name and position.
 - **Last sale** is the latest of the league's and yours; marks from before a draft was started over are dropped.
 - Not read in a browser by Fable; an iPhone's keyboard when a pick lands while typing: try it at July's practice.
+- **Check 50 (Jan 2): the mends hold,** played out again with Fable's own code in ten cases (within 2.1 points). Taken from it: keepers don't hide a restarted draft, a short first name matches on the same team, and the Players and Odds views say the odds are if you pass on him. Left: the Odds view works out 15 picks on every poll (0.1 seconds on a Mac): time it on a phone in July.

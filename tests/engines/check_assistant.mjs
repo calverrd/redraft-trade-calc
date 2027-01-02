@@ -1,5 +1,5 @@
 // The draft assistant's logic: node tests/engines/check_assistant.mjs
-import { openStarts, withHand, withSold, saleProblem, assist, auctionAssist, LISTED, SHOWN } from '../../assets/js/engines/assistant.js';
+import { openStarts, withHand, withSold, saleProblem, byName, assist, auctionAssist, LISTED, SHOWN } from '../../assets/js/engines/assistant.js';
 import { boardGrid } from '../../assets/js/engines/draft.js';
 import { boardOdds, waitCost } from '../../assets/js/engines/availability.js';
 let pass = 0; const fails = [], ok = (c, n, x = '') => { if (c) pass++; else fails.push(`${n}${x ? ` (${x})` : ''}`); }, same = (a, b, n) => ok(JSON.stringify(a) === JSON.stringify(b), n, JSON.stringify(a));
@@ -53,6 +53,11 @@ const at = made => { const g = boardGrid({ rounds: 10, numTeams: 12, slotToTeam:
   same([say({}), say({ amount: '40' }), say({ amount: 1 })], ['', '', ''], 'a sale that can stand, up to the most the team can pay and down to the minimum');
   const bad = [say({ playerId: null }), say({ playerId: 'a' }), say({ teamId: '' }), say({ teamId: '2' }), say({ amount: '' }), say({ amount: '0' }), say({ amount: '3.5' }), say({ amount: 'x' }), say({ amount: '41' }), say({ amount: '4', minBid: 5 })];
   ok(bad.every(Boolean) && new Set(bad).size === 7, 'no player, a sold one, no team, a full team, no price, a price nobody can pay: each says why', JSON.stringify(bad));
+}
+{ // a player the league names by an id we don't know
+  const M = (id, name, pos, nflTeam) => ({ id, name, pos, nflTeam }), who = byName([M('1', 'Joshua Palmer', 'WR', 'BUF'), M('2', "D'Andre Smith Jr.", 'RB', 'DET'), M('3', 'Mike Brown', 'WR', 'CHI'), M('4', 'Mike Brown', 'WR', 'LV'), M('5', 'Tre Jones', 'RB', 'NYG'), M('6', 'Ty Jones', 'RB', 'NYG'), M('7', 'Solo', 'WR', 'CHI')]);
+  same([who(M('x', 'Dandre Smith', 'RB', '')), who(M('x', 'Josh Palmer', 'WR', 'BUF')), who(M('x', 'Solo', 'WR', 'LV'))], ['2', '1', '7'], 'the same name, or a short first name on the same team');
+  same([who(M('x', 'Josh Palmer', 'WR', 'LAC')), who(M('x', 'Josh Palmer', 'TE', 'BUF')), who(M('x', 'Mike Brown', 'WR', 'CHI')), who(M('x', 'Troy Jones', 'RB', 'NYG')), who(M('x', 'Sam', 'WR', 'CHI')), who(undefined)], [null, null, null, null, null, null], 'another team or position, two who fit, or nobody: no guess');
 }
 { // an auction: the three who go for the most at each position, what you can't pay, who can outbid you
   const men = [['a', 'RB', 50.4], ['b', 'RB', 61], ['c', 'RB', 12], ['d', 'RB', 8], ['e', 'RB', 3], ['f', 'WR', 40], ['g', 'QB', 0], ['i', 'K', 1]], $ = new Map(men.map(m => [m[0], m[2]])), rows = men.map(([id, pos]) => ({ id, pos }));

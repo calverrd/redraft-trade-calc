@@ -12,7 +12,7 @@ import { save, load } from '../state/leagueState.js?v=08fe8704';
 import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=464f5b72';
 import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=d7b332d7';
 import { boardOdds, SLID } from '../engines/availability.js?v=ca69738f';
-import { assist, auctionAssist, openStarts, withHand, withSold, saleProblem, COSTLY } from '../engines/assistant.js?v=509b0674';
+import { assist, auctionAssist, openStarts, withHand, withSold, saleProblem, byName, COSTLY } from '../engines/assistant.js?v=5818bf62';
 import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=dc398778';
 import { pollEspnDraft } from '../adapters/espn.js?v=f8e07162';
 import { nextDraft } from './nextDraft.js?v=95bb87ae';
@@ -74,10 +74,9 @@ export async function render(el) {
   const rowById = new Map(rows.map(r => [r.id, r]));
   const nameOf = id => rowById.get(id)?.name || state.players[id]?.name || index.player(id)?.name || id;
   const posOf = id => rowById.get(id)?.pos || state.players[id]?.pos || index.player(id)?.pos || '';
-  // an ESPN player the site has no ESPN id for comes as "espn:<id>": on this page he's the board's man of that name and position, if there's one
-  const bare = n => searchKey(String(n || '').replace(/[\s,]+(jr|sr|ii|iii|iv|v)\.?$/i, '')), byName = new Map(); for (const r of [...rows, ...[...orders.values()].flatMap(o => o.rows)]) { const k = `${bare(r.name)}|${r.pos}`; byName.set(k, byName.has(k) && byName.get(k) !== r.id ? null : r.id); }
-  const sameMan = id => (String(id).startsWith('espn:') && byName.get(`${bare(state.players[id]?.name)}|${state.players[id]?.pos}`)) || id;
-  const lastNo = () => state.draft.picks.reduce((m, p) => Math.max(m, p.pickNo || 0), 0);
+  // an ESPN player the site has no ESPN id for comes as "espn:<id>": on this page he's the board's man of that name (engines/assistant.js byName)
+  const named = byName([...rows, ...[...orders.values()].flatMap(o => o.rows)]), sameMan = id => (String(id).startsWith('espn:') && named(state.players[id])) || id;
+  const lastNo = () => state.draft.picks.reduce((m, p) => Math.max(m, p.isKeeper ? 0 : p.pickNo || 0), 0);   // a keeper sits at his pick from the start
   const joined = auction ? withSold : withHand;   // how the league's own picks replace the ones marked by hand
   // opens on the next-draft plan once a keeper league's draft is done; a redraft league has no plan, so it stays on the board
   const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, tilt: TILT.default, spread: 'top', q: '',
@@ -237,7 +236,7 @@ export async function render(el) {
     const openBefore = no => B.grid.flat().filter(c => c.pickNo < no && !c.keeper && !c.planned).length + 1;
     const card = r => h('div', { class: 'db-card', 'data-card': r.id }, h('b', {}, r.name), h('span', { class: 'text-slate-500' }, ` ${r.pos}${r.team || r.nflTeam ? ' · ' + (r.team || r.nflTeam) : ''} · ADP ${fmt(r.price, 1)}`), badge(list.lists.get(r.id)),
       typeof r.beat === 'number' ? h('span', { class: 'text-slate-500' }, ` · beats his ADP by 2+ points ${Math.round(100 * r.beat2)}%, busts ${Math.round(100 * r.flop)}%`) : null,
-      !at.has(r.id) && me.length ? h('div', { class: 'mt-2 flex flex-wrap items-center gap-1.5' }, h('span', { class: NOTE }, 'Still there at your picks:'), ...me.map(c => hm(O.at(c.pickNo).get(r.id), `${cellLabel(c)} ${pct(O.at(c.pickNo).get(r.id))}`))) : null,
+      !at.has(r.id) && me.length ? h('div', { class: 'mt-2 flex flex-wrap items-center gap-1.5' }, h('span', { class: NOTE }, 'Still there at your picks, if you pass on him until then:'), ...me.map(c => hm(O.at(c.pickNo).get(r.id), `${cellLabel(c)} ${pct(O.at(c.pickNo).get(r.id))}`))) : null,
       at.has(r.id) ? null : goneBtn(r, O, B.grid, 'mt-2'));
     for (let i = 0; i < shown.length; i += N) {
       const row = shown.slice(i, i + N), left = row.filter(r => !at.has(r.id)).length;
@@ -273,7 +272,7 @@ export async function render(el) {
         ...cols.map((c, j) => h('td', { class: `hm${g && g.pickNo === c.pickNo ? ' went' : ''}`, style: heat(P[j].get(r.id)) }, pct(P[j].get(r.id)))))]; });
     return h('section', { class: PANEL, 'aria-label': 'Odds he is still there', 'data-heat': '1' },
       h('div', { class: 'flex flex-wrap items-center gap-2' }, posChips(), segGroup('Which picks', segBtn(mineOnly, 'My picks', { onclick: () => { S.every = false; draw(); } }), segBtn(!mineOnly, 'Every pick', { onclick: () => { S.every = true; draw(); } }))),
-      h('p', { class: `${NOTE} my-2` }, O.done ? 'This draft is over: these are the odds as they stood before the first pick. An outlined cell is where he went.' : `The chance each player is still there, from his ADP and who's gone so far.${up ? ` ${cellLabel(cols0[0])} is up now, so it isn't shown.` : ''}`),
+      h('p', { class: `${NOTE} my-2` }, O.done ? 'This draft is over: these are the odds as they stood before the first pick. An outlined cell is where he went.' : `The chance each player is still there, from his ADP and who's gone so far${myCells(O).length ? ', if you pass on him at your own picks before it' : ''}.${up ? ` ${cellLabel(cols0[0])} is up now, so it isn't shown.` : ''}`),
       low.length ? h('p', { class: `${NOTE} mb-2`, 'data-sunk': String(low.length) }, h('b', {}, `Under 3% to reach ${cellLabel(cols[0])}: `), low.slice(0, 8).map(r => r.name).join(', ') + (low.length > 8 ? ` and ${low.length - 8} more` : '') + '.') : null,
       h('div', { class: 'overflow-x-auto' }, h('table', { class: 'hm-t' }, h('thead', {}, h('tr', {}, h('th', { class: 'who' }), ...head())), h('tbody', {}, ...body))),
       all > L.length ? h('button', { type: 'button', class: 'mt-2 w-full rounded py-2 text-sm bg-slate-100 dark:bg-slate-800', onclick: () => { S.moreO = true; draw(); } }, `Show all ${all}`) : null);

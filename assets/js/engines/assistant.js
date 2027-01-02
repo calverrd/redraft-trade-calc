@@ -32,6 +32,15 @@ export function withSold(picks, hand) {
   return { picks: [...picks, ...left], hand: left };
 }
 
+/** Who on the board is this man? For a player a league names by an id the site doesn't know. rows: the board's ({id, name, pos, nflTeam or team}). Returns f({name, pos, nflTeam}) -> id or
+ *  null: the same name (without Jr. or III) and position, or else the same first letter, last name, position and team (Josh and Joshua). Two men who fit are nobody. */
+export function byName(rows) {
+  const key = s => String(s || '').normalize('NFD').toLowerCase().replace(/[^a-z0-9]/g, ''), bare = n => String(n || '').trim().replace(/[\s,]+(jr|sr|ii|iii|iv|v)\.?$/i, '');
+  const keys = (n, pos, team) => { const [first, ...rest] = bare(n).split(/\s+/), last = key(rest.join('')); return [`${key(bare(n))}|${pos}`, ...(team && last ? [`${key(first)[0]}.${last}|${pos}|${team}`] : [])]; }, at = new Map();
+  for (const r of rows) for (const k of keys(r.name, r.pos, r.nflTeam || r.team)) at.set(k, at.has(k) && at.get(k) !== r.id ? null : r.id);
+  return p => { const k = p?.name ? keys(p.name, p.pos, p.nflTeam).find(x => at.has(x)) : null; return (k && at.get(k)) || null; };
+}
+
 /** What's wrong with a sale typed in by hand, in words, or '' when it can stand. teams: liveInflation's or the page's own ({teamId, name, openSpots, maxBid}). */
 export function saleProblem({ playerId, teamId, amount, teams, taken, minBid = 1 }) {
   const t = teams.find(x => x.teamId === teamId), n = Number(amount);
