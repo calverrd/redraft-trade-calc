@@ -1,0 +1,109 @@
+stamp: plan list_sizes/PLAN.md sha256 0d94b412a163, commit 55487b1 at 2027-01-01T22:14:08-06:00; script sha256 2bc43cf5285a; run started 2027-01-01T22:14:09-06:00
+J177. 5553 drafted men, 2012-2026; 12 teams; 2,400 drafts a summer a list; 2026 Weeks 1-14, no champion
+  what a call of 1 point was worth, strict, from others: 2012 0.48 2013 0.51 2014 0.62 2015 0.47 2016 0.48 2017 0.49 2018 0.45 2019 0.57 2020 0.60 2021 0.59 2022 0.26 2023 0.32 2024 0.55 2025 0.40 2026 0.62
+  what a call of 1 point was worth, ours, from others: 2012 1.00 2013 1.00 2014 0.96 2015 0.98 2016 0.99 2017 0.99 2018 0.97 2019 0.99 2020 1.00 2021 1.00 2022 0.96 2023 0.97 2024 1.00 2025 0.99 2026 1.00
+  what a call of 1 point was worth, strict, from earlier: 2016 0.22 2017 0.19 2018 0.40 2019 0.58 2020 0.49 2021 0.20 2022 0.37 2023 0.49 2024 0.58 2025 0.36 2026 0.62
+  what a call of 1 point was worth, ours, from earlier: 2016 1.00 2017 1.00 2018 1.00 2019 1.00 2020 1.00 2021 1.00 2022 1.00 2023 1.00 2024 1.00 2025 1.00 2026 1.00
+  the first 120 men: full moves 6.7 picks on average, 32 in 100 a whole round; right-sized 4.6 picks on average, 15 in 100 a whole round
+
+FULL PPR, calls from the other summers, 2012-2026
+  points a week against the other teams | best player by ADP | strict, full moves | strict, right-sized | our list, full moves | our list, right-sized
+    2012 | 2.4 | -1.2 | 1.4 | -0.1 | -0.1
+    2013 | 1.5 | 4.6 | 2.4 | 4.4 | 4.4
+    2014 | 1.9 | 2.6 | 3.4 | 6.7 | 7.5
+    2015 | 1.0 | 3.5 | 3.4 | 5.9 | 6.0
+    2016 | 2.4 | -4.9 | -2.9 | -2.6 | -2.6
+    2017 | 1.4 | 6.3 | 6.4 | 8.2 | 7.9
+    2018 | 1.9 | 2.9 | 3.5 | 6.6 | 6.6
+    2019 | 1.8 | 4.6 | 4.0 | 9.5 | 9.5
+    2020 | 3.1 | -2.3 | -2.6 | -0.7 | -0.7
+    2021 | 3.2 | 2.4 | 2.0 | 1.7 | 1.7
+    2022 | 2.3 | 5.4 | 4.7 | 7.1 | 7.2
+    2023 | 2.4 | 5.8 | 5.2 | 5.9 | 6.2
+    2024 | 1.8 | -0.0 | 2.1 | 2.3 | 2.3
+    2025 | 2.1 | 2.7 | 2.3 | 2.8 | 2.8
+    2026 | 2.1 | 0.3 | -0.2 | -0.8 | -0.8
+    average | 2.09 | 2.16 | 2.34 | 3.80 | 3.86
+    first in 100 | 12.2 | 12.1 | 12.6 | 15.9 | 16.1
+    playoffs in 100 | 57.5 | 58.8 | 59.3 | 64.3 | 64.4
+    title in 100 | 10.1 | 11.1 | 10.3 | 12.8 | 13.1
+  strict, right-sized against best player by ADP: points a week +0.26 [95% -1.38, +1.89], better in 10 of 15; 97.5% [-1.66, +2.17] | titles in 100 +0.2 [95% -2.4, +2.8], better in 8 of 14
+  strict, right-sized against strict, full moves: points a week +0.18 [95% -0.53, +0.89], better in 6 of 15; 97.5% [-0.65, +1.01] | titles in 100 -0.8 [95% -3.4, +1.7], better in 8 of 14
+  strict, full moves against best player by ADP: points a week +0.08 [95% -1.86, +2.02], better in 9 of 15; 97.5% [-2.19, +2.34] | titles in 100 +1.0 [95% -3.8, +5.8], better in 8 of 14
+  our list, right-sized against best player by ADP: points a week +1.78 [95% -0.50, +4.05], better in 10 of 15; 97.5% [-0.89, +4.44] | titles in 100 +3.0 [95% -0.6, +6.5], better in 10 of 14
+  our list, right-sized against our list, full moves: points a week +0.06 [95% -0.06, +0.19], better in 7 of 15; 97.5% [-0.08, +0.21] | titles in 100 +0.2 [95% -0.1, +0.5], better in 6 of 14
+
+FULL PPR, calls from earlier summers only, 2016-2026
+  points a week against the other teams | best player by ADP | strict, full moves | strict, right-sized | our list, full moves | our list, right-sized
+    2016 | 2.4 | -1.7 | 0.7 | -0.5 | -0.5
+    2017 | 1.4 | 4.7 | 2.8 | 3.3 | 3.3
+    2018 | 1.9 | -1.5 | -2.0 | 8.7 | 8.7
+    2019 | 1.8 | 6.4 | 6.1 | 9.4 | 9.4
+    2020 | 3.1 | -2.1 | 1.1 | 0.3 | 0.3
+    2021 | 3.2 | 4.5 | 3.6 | 3.9 | 3.9
+    2022 | 2.3 | 1.8 | 5.1 | 7.8 | 7.8
+    2023 | 2.4 | 4.8 | 4.7 | 7.0 | 7.0
+    2024 | 1.8 | -0.8 | 1.1 | 0.7 | 0.7
+    2025 | 2.1 | 3.4 | 3.1 | 2.8 | 2.8
+    2026 | 2.1 | 0.3 | -0.2 | -0.8 | -0.8
+    average | 2.22 | 1.82 | 2.37 | 3.88 | 3.88
+    first in 100 | 12.4 | 12.1 | 13.4 | 17.1 | 17.1
+    playoffs in 100 | 58.1 | 57.8 | 59.6 | 64.9 | 64.9
+    title in 100 | 10.1 | 13.1 | 11.6 | 13.4 | 13.4
+  strict, right-sized against best player by ADP: points a week +0.15 [95% -1.53, +1.83], better in 6 of 11; 97.5% [-1.84, +2.13] | titles in 100 +1.4 [95% -0.9, +3.7], better in 8 of 10
+  strict, right-sized against strict, full moves: points a week +0.56 [95% -0.66, +1.77], better in 4 of 11; 97.5% [-0.88, +1.99] | titles in 100 -1.5 [95% -6.3, +3.3], better in 5 of 10
+  strict, full moves against best player by ADP: points a week -0.41 [95% -2.59, +1.77], better in 5 of 11; 97.5% [-2.99, +2.17] | titles in 100 +2.9 [95% -3.3, +9.2], better in 5 of 10
+  our list, right-sized against best player by ADP: points a week +1.66 [95% -0.99, +4.30], better in 7 of 11; 97.5% [-1.47, +4.78] | titles in 100 +3.2 [95% -0.8, +7.3], better in 7 of 10
+  our list, right-sized against our list, full moves: points a week +0.00 [95% +0.00, +0.00], better in 0 of 11; 97.5% [+0.00, +0.00] | titles in 100 +0.0 [95% +0.0, +0.0], better in 0 of 10
+
+HALF PPR, calls from the other summers, 2012-2026
+  points a week against the other teams | best player by ADP | strict, full moves | strict, right-sized | our list, full moves | our list, right-sized
+    2012 | 2.0 | -0.8 | 0.8 | -1.2 | -1.2
+    2013 | 1.3 | 2.2 | 1.5 | 3.2 | 3.2
+    2014 | 1.8 | 2.1 | 2.0 | 5.4 | 5.4
+    2015 | 0.9 | -0.1 | 2.7 | 5.5 | 5.4
+    2016 | 2.4 | -6.1 | -3.0 | -2.6 | -2.6
+    2017 | 1.3 | 5.9 | 5.2 | 7.1 | 7.1
+    2018 | 1.7 | 3.1 | 3.1 | 5.7 | 5.8
+    2019 | 1.7 | 3.7 | 3.4 | 8.6 | 8.6
+    2020 | 2.7 | -3.8 | -3.5 | -2.1 | -2.1
+    2021 | 2.9 | 1.1 | 2.4 | 0.1 | 0.1
+    2022 | 2.1 | 4.5 | 4.3 | 5.1 | 5.8
+    2023 | 2.1 | 4.6 | 5.1 | 5.9 | 6.0
+    2024 | 1.7 | -1.7 | 1.0 | -0.2 | -0.2
+    2025 | 1.7 | 0.9 | 1.7 | 2.7 | 2.7
+    2026 | 1.8 | -1.3 | -0.3 | -1.8 | -1.8
+    average | 1.87 | 0.96 | 1.77 | 2.76 | 2.82
+    first in 100 | 12.2 | 10.5 | 12.0 | 14.5 | 14.7
+    playoffs in 100 | 57.5 | 55.1 | 57.9 | 62.1 | 62.3
+    title in 100 | 10.1 | 10.0 | 9.9 | 11.9 | 11.8
+  strict, right-sized against best player by ADP: points a week -0.10 [95% -1.67, +1.47], better in 9 of 15; 97.5% [-1.94, +1.74] | titles in 100 -0.2 [95% -3.2, +2.7], better in 6 of 14
+  strict, right-sized against strict, full moves: points a week +0.82 [95% +0.12, +1.51], better in 10 of 15; 97.5% [+0.00, +1.63] | titles in 100 -0.0 [95% -2.0, +2.0], better in 8 of 14
+  strict, full moves against best player by ADP: points a week -0.92 [95% -2.88, +1.05], better in 7 of 15; 97.5% [-3.21, +1.38] | titles in 100 -0.2 [95% -4.8, +4.4], better in 7 of 14
+  our list, right-sized against best player by ADP: points a week +0.95 [95% -1.32, +3.22], better in 9 of 15; 97.5% [-1.71, +3.60] | titles in 100 +1.7 [95% -1.5, +4.9], better in 9 of 14
+  our list, right-sized against our list, full moves: points a week +0.06 [95% -0.04, +0.16], better in 3 of 15; 97.5% [-0.06, +0.18] | titles in 100 -0.0 [95% -0.2, +0.2], better in 3 of 14
+
+HALF PPR, calls from earlier summers only, 2016-2026
+  points a week against the other teams | best player by ADP | strict, full moves | strict, right-sized | our list, full moves | our list, right-sized
+    2016 | 2.4 | -1.5 | -0.6 | -1.9 | -1.9
+    2017 | 1.3 | 4.6 | 2.4 | 3.6 | 3.6
+    2018 | 1.7 | -2.1 | -2.5 | 8.2 | 8.2
+    2019 | 1.7 | 5.2 | 4.3 | 7.7 | 7.7
+    2020 | 2.7 | -2.3 | 0.3 | -1.2 | -1.2
+    2021 | 2.9 | 4.1 | 3.4 | 2.9 | 2.9
+    2022 | 2.1 | 1.0 | 4.4 | 4.9 | 4.9
+    2023 | 2.1 | 3.4 | 3.6 | 6.2 | 6.2
+    2024 | 1.7 | -1.5 | 0.1 | 1.1 | 1.1
+    2025 | 1.7 | 3.2 | 2.8 | 2.7 | 2.7
+    2026 | 1.8 | -1.3 | -0.3 | -1.8 | -1.8
+    average | 2.01 | 1.18 | 1.64 | 2.95 | 2.95
+    first in 100 | 12.6 | 10.8 | 12.2 | 15.5 | 15.5
+    playoffs in 100 | 58.1 | 56.9 | 57.5 | 63.5 | 63.5
+    title in 100 | 10.2 | 13.1 | 11.2 | 12.9 | 12.9
+  strict, right-sized against best player by ADP: points a week -0.38 [95% -1.95, +1.20], better in 6 of 11; 97.5% [-2.24, +1.48] | titles in 100 +1.0 [95% -1.5, +3.5], better in 7 of 10
+  strict, right-sized against strict, full moves: points a week +0.46 [95% -0.64, +1.56], better in 6 of 11; 97.5% [-0.84, +1.76] | titles in 100 -1.8 [95% -6.7, +3.1], better in 6 of 10
+  strict, full moves against best player by ADP: points a week -0.84 [95% -2.93, +1.26], better in 5 of 11; 97.5% [-3.31, +1.64] | titles in 100 +2.8 [95% -3.8, +9.5], better in 5 of 10
+  our list, right-sized against best player by ADP: points a week +0.94 [95% -1.64, +3.51], better in 7 of 11; 97.5% [-2.11, +3.98] | titles in 100 +2.7 [95% -1.9, +7.3], better in 7 of 10
+  our list, right-sized against our list, full moves: points a week +0.00 [95% +0.00, +0.00], better in 0 of 11; 97.5% [+0.00, +0.00] | titles in 100 +0.0 [95% +0.0, +0.0], better in 0 of 10
+
+THE RULE: the strict list with right-sized moves is NOT SHOWN to beat ADP

@@ -109,3 +109,8 @@ is. (Our order against plain ADP, +0.43 [+0.05, +0.82], is flattered: its signal
 
 **What follows, once Fable has read it:** the whole plan goes into the guide's plan tab as advice, with "11 or 12 titles in 100 against 10" and the half PPR number beside it; straight VORP as what to avoid; the level ones in one line. Spent: no other
 plan, VORP form or cut on 2012-2025's titles. 2026 is added once, in January, to these same plans. Not asked: the whole plan on top of our own order.
+
+## After the check (Jan 1 2027, check 47)
+The checker's own simulator gives the same numbers (+0.109 fair shares for the whole plan, ours +0.106) and couldn't break the result in full PPR. **The plan still doesn't go into the guide as advice that passed:** counted among all twenty plans tried its p is about .15 and not .048; with any one summer left out it stays under .05 in only 3 of 14; half PPR
+halves it; it isn't shown better than the five-round shape alone (+0.035 [-0.028, +0.097]). All four were run again here and hold. It may be named as a lean that breaks ties, after 2026 is in, with "one of twenty plans we tried".
+Words for the page: straight VORP is "an order by points over the waiver wire alone, ignoring your roster", not "VORP"; "level" becomes "not shown to help or hurt". Not tried, for its own plan: a man's value times the share of weeks he'd be in your lineup, given who you hold.
