@@ -2,6 +2,7 @@
 import fs from 'node:fs';
 import { expectedPpw, adjustedAdp, isSuperflex, rankBoard, tiers, draftLists, recordTotals, closestShape, weeklyChanges, fitFor, dartsByAdp, canList, kickoff, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, TIER_SIZE, TARGET_ROUNDS, DART_FROM_ROUND, DARTS, LIST_SHARE, QB_TE } from '../../assets/js/engines/preseason.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
+globalThis.RTC_LATE_LIST = true;   // the late dart throws: off the site, still tested here (engines/preseason.js lateList)
 
 let pass = 0; const fails = [];
 const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${extra ? ` (${extra})` : ''}`); };

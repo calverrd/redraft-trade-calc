@@ -77,6 +77,15 @@ export function tiers(list, depth = list.length, key = 'ppw') {
  *  (inj) are on no list: the backtest left out players known to miss Week 1. */
 export const LIST_SHARE = 0.2;                         // the backtest's: 15% and 25% did about as well
 export const TARGET_ROUNDS = 10, DART_FROM_ROUND = 11;
+/** The late dart throws are off the site (the owner, Jan 1 2027: "Drop it for now but I want us to continue testing it when we work on the preseason guide"). No list beat taking the next man by ADP.
+ *  The code stays for those tests: globalThis.RTC_LATE_LIST = true brings the list back, which the engine tests do. */
+export const lateList = () => globalThis.RTC_LATE_LIST === true;
+/** What Targets and Avoids have done when each season's signals are picked again without that season, from earlier seasons only: the shares the pages show. The record in data/preseason_model.json is kinder,
+ *  because its signals were chosen with every season in view. Source: dynasty repo, scripts/backtests/guide_pick_again/out/lab.txt (J169, run once Jan 1 2027), "WITHOUT THEM, AS IN 2027", checked by a second model
+ *  (docs/guide-fixes-after-check-47.md). n players in rounds 1-10; by2 beat their ADP by 2+ points a week, bust 2+ under; avg against their ADP. order: the same kind of list drafted straight down against ADP
+ *  (scripts/backtests/our_list, J176's strict list, full PPR): points a week, its 95% range, seasons ahead. Worked out again at the spring refit. */
+export const PICKED_AGAIN = { from: 2016, to: 2026, seasons: 11, target: { n: 247, by2: 73, bust: 58, avg: 0.53 }, avoid: { n: 243, by2: 49, bust: 74, avg: -0.40 }, all: { n: 1233, by2: 292, bust: 317 },
+  order: { from: 2012, to: 2026, diff: 0.08, lo: -1.86, hi: 2.02, better: 9, seasons: 15 } };
 export const DARTS = { QB: 3, RB: 5, WR: 5, TE: 3 };   // in a 12-team league, as backtested; scaled to the league
 /** The season's first game: the Thursday after Labor Day (2012-2026: right but for 2012 and 2026, a day earlier). */
 export function kickoff(season) {
@@ -104,7 +113,7 @@ export function draftLists(ranked, numTeams) {
     for (const r of pool.slice(0, n)) if (r.call > 0) out.set(r.id, 'target');
     for (const r of pool.slice(pool.length - n)) if (n && r.call < 0) out.set(r.id, 'avoid');
   }
-  for (const r of lateByPos(ranked, numTeams, (a, b) => b.start - a.start || a.price - b.price)) out.set(r.id, 'dart');
+  if (lateList()) for (const r of lateByPos(ranked, numTeams, (a, b) => b.start - a.start || a.price - b.price)) out.set(r.id, 'dart');
   return out;
 }
 
@@ -142,7 +151,7 @@ export function recordTotals(record, league) {
   };
 }
 
-/** The order's record in a few words. all, recent: recordTotals().order over the whole record and since SLEEPER_FROM.
+/** (Off the page since Jan 1 2027: its record flatters itself, see PICKED_AGAIN.order.) The order's record in a few words. all, recent: recordTotals().order over the whole record and since SLEEPER_FROM.
  *  "Better" takes two standard errors in both, "probably a little better" one in both (judgement). */
 export function orderVerdict(all, recent) {
   const by = n => all.diff >= n * all.se && recent.diff >= n * recent.se && all.diff > 0;

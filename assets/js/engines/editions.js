@@ -4,7 +4,7 @@
 // read for (its size, one quarterback or two) can change what its lists say. So the lists stand still between editions
 // (listsNow: only a man who is out or gone comes off), and a price that moves meanwhile is news beside them (sinceEdition),
 // not a new list. withEdition is for the big table, which is sorted by today's prices; never cut lists from it.
-import { rankBoard, draftLists, canList, QB_TE, TARGET_ROUNDS } from './preseason.js?v=d66d5e6a';
+import { rankBoard, draftLists, canList, QB_TE, TARGET_ROUNDS } from './preseason.js?v=99d3a025';
 
 // Judgement, all six, set against the summers of 2020 to 2026 with each week's expert ranks and the prices of kickoff (no summer's
 // weekly prices are kept anywhere free, so a real summer moves more than that)

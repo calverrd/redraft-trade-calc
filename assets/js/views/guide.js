@@ -1,13 +1,13 @@
-// The draft guide, on the Pre-Season tab beside the full board: targets, avoids, late-round names, each position by itself, who should be
+// The draft guide, on the Pre-Season tab beside the full board: targets, avoids, each position by itself, who should be
 // there at each of your picks, what changed since the last weekly edition, and one page to print. (owner, Dec 30 2026: "i want targets,
-// busts, and late round dart throws"; "an evolving draft guide over the summer")
+// busts, and late round dart throws"; "an evolving draft guide over the summer"). The late dart throws are switched off since Jan 1 2027 (engines/preseason.js lateList).
 // Nothing is worked out here. Calls, odds and lists: engines/preseason.js and editions.js. My picks and the sheet: engines/plan.js. How the calls
 // have done: data/preseason_model.json. What each part of the draft has bought: data/preseason/positions.json, copied out of two filed lab runs.
 import { h } from './dom.js?v=f1d33c6b';
-import { tiers, QB_TE, TARGET_ROUNDS, fitFor, expectedPpw } from '../engines/preseason.js?v=d66d5e6a';
-import { myPicks, sheet, SHEET } from '../engines/plan.js?v=a4524d41';
+import { tiers, QB_TE, TARGET_ROUNDS, fitFor, expectedPpw, PICKED_AGAIN as PA, lateList } from '../engines/preseason.js?v=99d3a025';
+import { myPicks, sheet, SHEET } from '../engines/plan.js?v=832d9b76';
 import { boardGrid } from '../engines/draft.js?v=d7b332d7';
-import { editionFor, editionLog, closeCalls, words, nextDay } from '../engines/editions.js?v=e142bb3e';
+import { editionFor, editionLog, closeCalls, words, nextDay } from '../engines/editions.js?v=213d0830';
 
 const TABS = [['target', 'Targets'], ['avoid', 'Avoids'], ['dart', 'Late round'], ['pos', 'Positions'], ['picks', 'My picks'], ['news', 'What changed'], ['sheet', 'Print']];
 const NAME = { QB: ['Quarterbacks', 'quarterback'], RB: ['Running backs', 'running back'], WR: ['Receivers', 'receiver'], TE: ['Tight ends', 'tight end'] };
@@ -35,7 +35,7 @@ const did = diff => (Math.abs(diff) < 0.15 ? 'made no difference' : `${diff > 0 
  *  now: editions.js boardNow's answer (ranked, lists, eds and what has happened since), file: the editions file, first: the day they start, curves, settings, today, changes: () => the board's own weekly changes, toBoard} */
 export function guide(x) {
   const root = h('div', { class: 'gd', 'data-guide': String(x.season) }), out = h('div', { class: 'gd-out' });
-  const tabs = TABS.filter(([k]) => (k !== 'news' || !x.look) && (k !== 'pos' || x.facts)); if (!tabs.some(([k]) => k === G.tab)) G.tab = 'target';
+  const tabs = TABS.filter(([k]) => (k !== 'news' || !x.look) && (k !== 'pos' || x.facts) && (k !== 'dart' || lateList())); if (!tabs.some(([k]) => k === G.tab)) G.tab = 'target';
   const { N, ranked, lists, kept, facts, totals: T } = x, round = p => Math.ceil(p / N), at = p => { const n = Math.max(1, Math.round(p)), r = round(n); return `${r}.${String(n - (r - 1) * N).padStart(2, '0')}`; };
   const tier = new Map(); for (const p of QB_TE) for (const [id, t] of tiers(ranked.filter(r => r.pos === p), Math.round(SHEET[p] * N / 12))) tier.set(id, t);
   const on = k => ranked.filter(r => lists.get(r.id) === k && !kept.has(r.id)), keptOn = k => ranked.filter(r => lists.get(r.id) === k && kept.has(r.id)).length;
@@ -46,7 +46,7 @@ export function guide(x) {
   // The line is the same both ways (owner, later that evening: "does he beat his adp by 2ppg or does a player bust their adp by 2ppg"): preseason.py FLOP, 2 points a week under what his ADP usually gets is a bust (the code says flop), 2 or more over beats it, and the middle one is everything between
   // Each colour deepens with its number (owner, the same evening: "gradients of red, yellow, and green. So targets stick out", the first of two drawings). [from, to]: pale at the one, full at the
   // other, about the 5th or 10th and the 95th of 100 men on the 2027 board's first ten rounds (hand-set, display only; close runs wider, so it stays the quiet one). LIGHT: under this depth the words on it are light in dark mode, whichever reads better
-  const SHADE = { flop: [15, 42], near: [30, 80], beat2: [15, 36] }, LIGHT = { flop: 0.85, near: 0.5, beat2: 0.75 }, deep = (key, v) => Math.max(0, Math.min(1, (v - SHADE[key][0]) / (SHADE[key][1] - SHADE[key][0])));
+  const SHADE = { flop: [15, 37], near: [30, 80], beat2: [15, 36] }, LIGHT = { flop: 0.85, near: 0.5, beat2: 0.75 }, deep = (key, v) => Math.max(0, Math.min(1, (v - SHADE[key][0]) / (SHADE[key][1] - SHADE[key][0])));
   const SQ = [['flop', 'lo', 'Busts'], ['near', 'mid', 'Close'], ['beat2', 'hi', 'Beats']], chances = r => { const f = Math.round(100 * r.flop), b = Math.round(100 * r.beat2); return { flop: f, beat2: b, near: Math.max(0, 100 - f - b) }; };
   const END = r => (r.vs_price >= 2 ? 'beat2' : r.vs_price <= -2 ? 'flop' : 'near');     // a look-back: which of the three it was
   // what players at his position and ADP usually get a week, off the curve the call was made against: full PPR, a missed week counted as a waiver player. By his one-quarterback ADP, the only one the curves know
@@ -71,7 +71,7 @@ export function guide(x) {
   const H = (t, ...more) => h('h3', { class: 'gd-sec' }, t, ...more);
   const byRounds = k => { const rows = on(k).sort((a, b) => (k === 'target' ? b.beat2 - a.beat2 : b.flop - a.flop)), early = r => round(r.price) <= 5, n = keptOn(k);
     return [h('div', { class: 'gd-lists' }, men('Rounds 1 to 5', rows.filter(early), k), men(`Rounds 6 to ${TARGET_ROUNDS}`, rows.filter(r => !early(r)), k)), n ? h('p', { class: 'gd-q', 'data-kept-note': '1' }, `${n} more ${n === 1 ? 'is' : 'are'} kept in your league.`) : null]; };
-  const span = `${T.from} to ${T.to}`, any = k => pc(T.typical[k] / (T.typical.n || 1)), nT = T.target_early.n + T.target_mid.n, nA = T.avoid_early.n + T.avoid_mid.n;
+  const PAs = `${PA.from} to ${PA.to}`, again = (l, k) => pc(PA[l][k] / PA[l].n);
 
   // ---------- your picks: the synced league's own when it has them, else a spot in a snake draft ----------
   const kd = x.settings.starterSlots.filter(s => ['K', 'DST'].includes(s.slot)).reduce((a, s) => a + s.count, 0);
@@ -113,8 +113,8 @@ export function guide(x) {
 
   // ---------- the tabs ----------
   const V = {
-    target: () => [say('Players we like more than their ADP', 'Players drafted at each spot average so many points a week. Green is his chance of beating that by 2 or more, yellow of landing within 2, and red of a bust, 2 or more under. Our targets beat it by 2 or more ', B(pc(T.rate.target)), ` of the time in ${span} (${nT} players) and busted ${pc(T.other.target)}. For everyone in rounds 1 to ${TARGET_ROUNDS} it was ${any('by2')} and ${any('bust')}. We never move a player more than one round from his ADP.`), ...byRounds('target')],
-    avoid: () => [say('Players who cost too much', 'Red is his chance of a bust: 2 or more points a week under the average for his ADP. These busted ', B(pc(T.rate.avoid)), ` of the time in ${span} (${nA} players) and beat it by 2 or more only ${pc(T.other.avoid)}. For everyone in rounds 1 to ${TARGET_ROUNDS} it was ${any('bust')} and ${any('by2')}.`,
+    target: () => [say('Players we like more than their ADP', 'Players drafted at each spot average so many points a week. Green is his chance of beating that by 2 or more, yellow of landing within 2, and red of a bust, 2 or more under. Our targets beat it by 2 or more ', B(again('target', 'by2')), ` of the time in ${PAs} (${PA.target.n} players) and busted ${again('target', 'bust')}, in a test that picked each season’s signals without seeing it. For everyone in rounds 1 to ${TARGET_ROUNDS} it was ${again('all', 'by2')} and ${again('all', 'bust')}. We never move a player more than one round from his ADP.`), ...byRounds('target')],
+    avoid: () => [say('Players who cost too much', 'Red is his chance of a bust: 2 or more points a week under the average for his ADP. These busted ', B(again('avoid', 'bust')), ` of the time in ${PAs} (${PA.avoid.n} players) and beat it by 2 or more ${again('avoid', 'by2')}, in a test that picked each season’s signals without seeing it. For everyone in rounds 1 to ${TARGET_ROUNDS} it was ${again('all', 'bust')} and ${again('all', 'by2')}, so the gap is small and could be luck.`,
       ' We tried to build a separate bust list from age, injuries, workload and touchdowns, and it did no better than this one.'), ...byRounds('avoid')],
     dart: () => [say('Dart throws for the last rounds', B('No proven edge here.'), ` ${pc(T.rate.dart)} of our late picks became starters, against ${pc(T.dart.byAdp / (T.dart.n || 1))} for simply taking the next player in draft order. We’ve tried four ways to beat that and none did. Use this as a list of names, not a ranking, and drop these players first when a better free agent shows up.`),
       h('div', { class: 'gd-lists' }, ...QB_TE.map(p => men(NAME[p][0], on('dart').filter(r => r.pos === p).sort((a, b) => b.start - a.start), 'dart')))],
@@ -154,9 +154,9 @@ export function guide(x) {
         h('table', { class: 'gd-tb part' }, h('thead', {}, h('tr', {}, h('th', {}, h('span', { class: 'sr-only' }, 'Part of the draft')), ...['Weekly starter', `Top ${p === 'QB' || p === 'TE' ? 5 : 12}`, 'Busts', 'Missed 4+ games'].map(c => h('th', {}, c)))), h('tbody', {}, ...b.map(q => h('tr', {}, h('th', { scope: 'row' }, cap(q.part)), ...[q.starter, q.top, q.flop, q.missed].map(v => h('td', {}, `${v}%`))))))),
       h('div', { class: 'gd-two' }, card('What waiting two rounds costs', ...F.wait.map(w => row(`From pick ${w[0]}`, `${W(w[1])} points a week`))),
         card('Why early ones bust', h('p', {}, B(`${F.flops.pct}%`), ` of those from rounds 1 to 5 were busts (${F.flops.n} of ${F.flops.of}). ${F.flops.missed}% of the busts missed 4 or more games. The other ${100 - F.flops.missed}% played and scored too little.`)),
-        card('How our calls have done', h('p', {}, 'Targets beat their ADP by 2 or more points a week ', B(`${C.target2} of ${C.targets}`), ` times (${share(C.target2, C.targets)}%; everyone in rounds 1 to 10, ${share(C.typical2, C.everyone)}%). Avoids busted `, B(`${C.avoidBust} of ${C.avoids}`), ` (${share(C.avoidBust, C.avoids)}%; everyone, ${share(C.typicalBust, C.everyone)}%). ${p === 'TE' ? 'That is too few to tell if our tight end calls work. ' : ''}No position’s calls are clearly better or worse than the others’. Most of these seasons helped pick our signals, so expect a little less from a new one.`)),
+        card('How our calls have done', h('p', {}, 'Targets beat their ADP by 2 or more points a week ', B(`${C.target2} of ${C.targets}`), ` times (${share(C.target2, C.targets)}%; everyone in rounds 1 to 10, ${share(C.typical2, C.everyone)}%). Avoids busted `, B(`${C.avoidBust} of ${C.avoids}`), ` (${share(C.avoidBust, C.avoids)}%; everyone, ${share(C.typicalBust, C.everyone)}%). ${p === 'TE' ? 'That is too few to tell if our tight end calls work. ' : ''}No position’s calls are clearly better or worse than the others’. Most of these seasons helped pick our signals. Tested more strictly, with all positions together, targets beat it by 2 or more ${again('target', 'by2')} of the time and avoids busted ${again('avoid', 'bust')}.`)),
         card('What moves our calls most', ...weight.map(k => row(`${k[1] > 0 ? '▲' : '▼'} ${SIGNAL[k[0]] || k[0]}`, ['rounds 1-5', 'rounds 6-10', 'round 11 on'][k[2]])))),
-      h('div', { class: 'gd-two' }, short('Targets', 'target', 'Beats', r => r.beat2), short('Avoids', 'avoid', 'Busts', r => r.flop), short('Late round', 'dart', 'Starts', r => r.start)),
+      h('div', { class: 'gd-two' }, short('Targets', 'target', 'Beats', r => r.beat2), short('Avoids', 'avoid', 'Busts', r => r.flop), ...(lateList() ? [short('Late round', 'dart', 'Starts', r => r.start)] : [])),
       card('Tiers', h('p', {}, 'A new tier starts where the points drop. In our draft tests, picking by tiers did no better than taking the next player in order. ', h('span', { class: 'gd-tg' }, '● Target'), '  ', h('span', { class: 'gd-dn' }, '▼ Avoid')), h('div', { class: `gd-tiers ${p === 'QB' || p === 'TE' ? 'two' : ''}` }, ...list))];
   }
 

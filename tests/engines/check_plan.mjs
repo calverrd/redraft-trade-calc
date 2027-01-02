@@ -5,6 +5,7 @@ import { race, waitCost } from '../../assets/js/engines/availability.js';
 import { pickNoAt } from '../../assets/js/engines/draft.js';
 import { rankBoard, draftLists, tiers, QB_TE, DART_FROM_ROUND } from '../../assets/js/engines/preseason.js';
 import { DEFAULT_SETTINGS } from '../../assets/js/engines/vorp.js';
+globalThis.RTC_LATE_LIST = true;   // the late dart throws: off the site, still tested here (engines/preseason.js lateList)
 
 let pass = 0; const fails = [];
 const ok = (c, name, extra = '') => { if (c) pass++; else fails.push(`${name}${extra ? ` (${extra})` : ''}`); };

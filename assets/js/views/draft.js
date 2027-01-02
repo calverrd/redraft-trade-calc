@@ -16,9 +16,9 @@ import { assist, openStarts, withHand, COSTLY } from '../engines/assistant.js?v=
 import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=dc398778';
 import { pollEspnDraft } from '../adapters/espn.js?v=f8e07162';
 import { nextDraft } from './nextDraft.js?v=95bb87ae';
-import { fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=d66d5e6a';
-import { boardNow } from '../engines/editions.js?v=e142bb3e';
-import { LIST_BADGE } from './preseason.js?v=c055fbd7';
+import { fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=99d3a025';
+import { boardNow } from '../engines/editions.js?v=213d0830';
+import { LIST_BADGE } from './preseason.js?v=44f899bc';
 
 // How often new picks are read while a draft is on (Jan 1 2027, the owner: "update basically constantly during a draft"): every 3 s from Sleeper (two small
 // reads, 40 a minute; Sleeper asks for under 1,000) and every 5 s from ESPN (the draft's part of the league only). Before a draft starts, and after a read that

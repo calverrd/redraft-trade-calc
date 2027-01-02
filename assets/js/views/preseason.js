@@ -8,10 +8,10 @@ import { h, ACC, POS_TEXT, searchKey } from './dom.js?v=f1d33c6b';
 import { getModel, fmt, myTeam } from '../model.js?v=b35382b7';
 import { marketFormat } from '../engines/trade.js?v=0e4b964c';
 import { buildKeeperCtx, solve } from '../engines/keeper.js?v=5987267d';
-import { tiers, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=d66d5e6a';
+import { tiers, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND, PICKED_AGAIN as PA, lateList } from '../engines/preseason.js?v=99d3a025';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=331c4983';
-import { boardNow } from '../engines/editions.js?v=e142bb3e';
-import { guide } from './guide.js?v=116cb91f';
+import { boardNow } from '../engines/editions.js?v=213d0830';
+import { guide } from './guide.js?v=d996b3da';
 import { nextDraft } from './nextDraft.js?v=95bb87ae';
 
 const MODEL_URL = './data/preseason_model.json';
@@ -22,7 +22,7 @@ const editionsUrl = s => `./data/preseason/editions/${s}.json`;
 const FACTS_URL = './data/preseason/positions.json';
 const MODE_KEY = 'rtc_pre_view_v1';   // the guide or the full board, as it was left
 const modeSaved = () => { try { return localStorage.getItem(MODE_KEY) === 'board' ? 'board' : 'guide'; } catch { return 'guide'; } };
-const LISTS = [['all', 'All'], ['target', 'Targets'], ['avoid', 'Avoids'], ['dart', 'Dart throws']];
+const LISTS = [['all', 'All'], ['target', 'Targets'], ['avoid', 'Avoids'], ['dart', 'Dart throws']].filter(([k]) => k !== 'dart' || lateList());
 export const LIST_BADGE = { target: ['Target', 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'], avoid: ['Avoid', 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'], dart: ['Dart', 'bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200'] };
 const VIEWS = ['Overall', 'QB', 'RB', 'WR', 'TE', 'K', 'DST'];
 const OVERALL_ROWS = 250;    // display: the top 250 overall (about 20 rounds of a 12-team draft)
@@ -233,23 +233,23 @@ export async function render(el) {
   // One percentage per list, how often it was right over the whole record. Everything else in words or points (owner, Dec 22:
   // the other percentages were confusing; they are in docs/reports/preseason-model.md).
   function recordBox() {
-    const T = totals, luck = model.check.luck, moves = model.check.random_moves[shape];
+    const T = totals, moves = model.check.random_moves[shape];
     const tile = (key, title, big, line) => h('div', { class: 'rounded bg-slate-50 dark:bg-slate-800/60 px-2 py-1.5', 'data-tile': key }, h('div', {}, `${title}: `, h('span', { class: 'font-semibold' }, big)), line && h('div', { class: MUTED }, line));
     const last = model.record[model.record.length - 1], lastDrafts = last.drafts?.[shape], picked = fitFor(model.fit_seasons, last.season), ck = model.check, O = model.odds_check.beat2;
     const tooSure = O[0][1] - O[0][0] >= 3 && O[4][0] - O[4][1] >= 3;   // 3 points or more off at both ends (judgement)
-    const oneIn = k => Math.round(T.typical.n / T.typical[k]);      // in words, so each list keeps its one percentage
+    const oneIn = k => Math.round(PA.all.n / PA.all[k]), O2 = PA.order;      // in words, so each list keeps its one percentage
     const cell = (x, sign) => h('td', { class: `px-1 sm:px-2 tabular-nums ${x == null ? '' : x * sign > 0 ? GOOD : BAD}` }, x == null ? '—' : sgn(x));
     return h('section', { class: BOX, 'aria-label': 'Track record', 'data-record': '1' },
       h('h3', { class: 'font-semibold' }, 'How good are these calls?'),
       h('p', { class: `${MUTED} mt-1 mb-2` }, `The last ${T.seasons} seasons (${T.from}-${T.to}), each one called using only the seasons before it, back to ${picked[0]}.`),
-      h('div', { class: 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 sm:gap-2' },
-        tile('order', 'This order', orderVerdict(T.order, recent.order), `ahead in ${T.order.better} of ${T.order.seasons} seasons`),
-        tile('target', 'Targets', `${pct(T.rate.target)} beat their ADP by 2+ points`, `everyone in rounds 1-${TARGET_ROUNDS}: about 1 in ${oneIn('by2')}`),
-        tile('avoid', 'Avoids', `${pct(T.rate.avoid)} busted`, `2 or more points a week under. Everyone: about 1 in ${oneIn('bust')}`),
-        tile('dart', 'Dart throws', `${pct(T.rate.dart)} gave a weekly starter's points`, 'no edge: the next players by ADP did as well')),
-      h('p', { class: `${MUTED} mt-2`, 'data-luck': '1' }, `Is it just luck? Targets and Avoids picked at random would do what everyone did. We shuffled the past results ${luck.runs} times and graded the calls the same way: ${luck.as_good ? `${luck.as_good} of the ${luck.runs}` : 'none'} did as well.`),
+      h('div', { class: `grid grid-cols-1 ${lateList() ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'} gap-1.5 sm:gap-2` },
+        tile('order', 'This order', 'about level with ADP', `ahead in ${O2.better} of ${O2.seasons} seasons of simulated drafts`),
+        tile('target', 'Targets', `${pct(PA.target.by2 / PA.target.n)} beat their ADP by 2+ points`, `everyone in rounds 1-${TARGET_ROUNDS}: about 1 in ${oneIn('by2')}`),
+        tile('avoid', 'Avoids', `${pct(PA.avoid.bust / PA.avoid.n)} busted`, `2 or more points a week under. Everyone: about 1 in ${oneIn('bust')}`),
+        lateList() ? tile('dart', 'Dart throws', `${pct(T.rate.dart)} gave a weekly starter's points`, 'no edge: the next players by ADP did as well') : null),
+      h('p', { class: `${MUTED} mt-2`, 'data-luck': '1' }, 'Is it just luck? Partly. These shares come from our strictest test: each season was called with signals picked without looking at it. Targets still beat their ADP by 2 or more points more often than Avoids did. That Avoids bust more than everyone else isn\'t proven.'),
       // the honest discount, in sight: the signals were chosen knowing how these seasons went; only the last one was held back
-      h('p', { class: `${MUTED} mt-1`, 'data-caveat': '1' }, `Expect less in a new season: we chose what the calls use already knowing how ${picked[0]}-${picked[1]} turned out. ${last.season} was held back and run once, at the end: the calls ${heldBackVerdict(ck.test.ppr, ck.earlier.ppr.mean)}${lastDrafts ? `, and the order ${lastDrafts.board[0] > lastDrafts.adp[0] ? 'beat' : 'lost to'} ADP` : ''}.`),
+      h('p', { class: `${MUTED} mt-1`, 'data-caveat': '1' }, `The season by season table below is kinder than that: we chose what the calls use already knowing how ${picked[0]}-${picked[1]} turned out. Expect about half its averages in a new season. ${last.season} was held back and run once, at the end: the calls ${heldBackVerdict(ck.test.ppr, ck.earlier.ppr.mean)}${lastDrafts ? `, and the order ${lastDrafts.board[0] > lastDrafts.adp[0] ? 'beat' : 'lost to'} ADP` : ''}.`),
       h('details', { class: 'mt-2', 'data-seasons': '1' }, h('summary', { class: 'cursor-pointer font-medium' }, 'Season by season'),
         h('div', { class: 'overflow-x-auto mt-2' }, h('table', { class: 'text-sm' },
           h('thead', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' },
@@ -259,8 +259,8 @@ export async function render(el) {
             cell(r.target_early[0], 1), cell(r.target_mid[0], 1), cell(r.avoid_early[0], -1), cell(r.avoid_mid[0], -1), cell(d ? d.board[0] - d.adp[0] : null, 1)); })))),
         h('p', { class: `${MUTED} mt-2` }, `Points a week. Lists: full PPR, 12-team drafts, against their ADP, so Avoids are right when they're below zero. Green = right that season. On average: Targets ${sgn(T.target_early.avg)} and ${sgn(T.target_mid.avg)}, Avoids ${sgn(T.avoid_early.avg)} and ${sgn(T.avoid_mid.avg)}.`),
         // since SLEEPER_FROM the draft positions are the board's own, and the order has been closer to even
-        h('p', { class: `${MUTED} mt-1`, 'data-order-note': '1' }, `Order: against straight ADP, in about 2,000 simulated drafts and seasons a year, in a ${shape} league without keepers, played with what players really scored. On average ${sgn(T.order.diff)}, give or take ${fmt(T.order.se, 1)}. Since ${SLEEPER_FROM}, when the ADP is Sleeper's own like this board's: ${sgn(recent.order.diff)}, give or take ${fmt(recent.order.se, 1)}. Moving random players by the same amounts averaged ${sgn(moves.average)}. One draft is still mostly luck: even with this order, another team finished first in about ${Math.round((100 - T.order.first) / 10)} drafts out of 10.`),
-        h('p', { class: `${MUTED} mt-1`, 'data-odds-check': '1' }, `The odds in the table below held up in seasons left out of the fit: players beat their ADP by 2 or more points, and busted, about as often as their odds said${tooSure ? '. The best and worst odds to beat it were a little too sure' : ''}.`)));
+        h('p', { class: `${MUTED} mt-1`, 'data-order-note': '1' }, `Order: against straight ADP, in about 2,000 simulated drafts and seasons a year, in a ${shape} league without keepers, played with what players really scored. On average ${sgn(T.order.diff)}, give or take ${fmt(T.order.se, 1)}. Since ${SLEEPER_FROM}, when the ADP is Sleeper's own like this board's: ${sgn(recent.order.diff)}, give or take ${fmt(recent.order.se, 1)}. Moving random players by the same amounts averaged ${sgn(moves.average)}. With the signals picked without each season, the order was ${sgn(O2.diff)} against ADP (full PPR, ${O2.from}-${O2.to}, somewhere between ${sgn(O2.lo)} and ${sgn(O2.hi)}), so treat it as level. One draft is still mostly luck: even with this order, another team finished first in about ${Math.round((100 - T.order.first) / 10)} drafts out of 10.`),
+        h('p', { class: `${MUTED} mt-1`, 'data-odds-check': '1' }, `The odds in the table below: in seasons left out of the fit, but not of the choosing, players beat their ADP by 2 or more points, and busted, about as often as their odds said${tooSure ? '. The best and worst odds to beat it were a little too sure' : ''}. In the stricter test the highest odds came true less often: about 1 time in 3 when they said nearly 4 in 10.`)));
   }
 
   // the look-back season: everyone this league's lists would have flagged before it started, and how each one turned out
@@ -278,15 +278,15 @@ export async function render(el) {
     const rounds = (k, name, rs) => rs.length ? [h('p', { class: `${MUTED} mt-2`, 'data-look-rounds': `${k}-${early(rs[0]) ? 'early' : 'mid'}` }, `${name}: ${sgn(rs.reduce((a, r) => a + r.vs_price, 0) / rs.length)} points a week against ADP`), h('ul', {}, ...rs.map(row(k)))] : [];
     // one percentage per list, its own over the whole record, as on the coming season's page; this season's is a plain count (owner, Dec 22: more was confusing)
     const card = (k, title, what, score, ...parts) => h('details', { class: 'rounded bg-slate-50 dark:bg-slate-800/60 px-2 py-1.5', open: wide || k === 'target', 'data-look-list': k },
-      h('summary', { class: 'cursor-pointer' }, h('span', { class: 'font-semibold' }, title), ` ${what}`, h('span', { class: 'block text-sm', 'data-look-score': '1' }, score), h('span', { class: 'block text-sm', 'data-look-usual': '1' }, `Last ${totals.seasons} seasons: ${pct(totals.rate[k])}${usual[k] ? ` ${usual[k]}` : ''}`)), ...parts);
+      h('summary', { class: 'cursor-pointer' }, h('span', { class: 'font-semibold' }, title), ` ${what}`, h('span', { class: 'block text-sm', 'data-look-score': '1' }, score), h('span', { class: 'block text-sm', 'data-look-usual': '1' }, `Last ${totals.seasons} seasons: ${pct(k === 'dart' ? totals.rate.dart : PA[k][k === 'target' ? 'by2' : 'bust'] / PA[k].n)}${usual[k] ? ` ${usual[k]}` : ''}`)), ...parts);
     const t = on('target'), a = on('avoid'), d = on('dart'), hits = rs => `${rs.filter(over).length} of ${rs.length} beat their ADP by 2+ points, ${rs.filter(bust).length} busted`, usual = { target: `beat theirs by 2+`, avoid: 'busted', dart: '' };
     return h('section', { class: BOX, 'data-lookback': '1' }, h('h3', { class: 'font-semibold' }, `Who it would have flagged before the ${board.season} season`),
       h('p', { class: `${MUTED} mt-1 mb-2` }, `Called with what was known at kickoff: that week's ADP and expert ranks, and a model that learned only from ${fit[0]}-${fit[1]}. ${board.season === 2026 ? 'The model was built in December 2026, so nobody saw these at the time. ' : ''}By Week ${board.weeks}: ▲ = beat his ADP by 2 or more points a week, ▼ = busted, 2 or more under, • = in between. The number is points a week against his ADP (PPR; a missed week counts as a waiver player).`),
-      h('div', { class: 'grid gap-2 lg:grid-cols-3 items-start' },
+      h('div', { class: `grid gap-2 ${lateList() ? 'lg:grid-cols-3' : 'lg:grid-cols-2'} items-start` },
         card('target', 'Targets', '(breakouts)', hits(t), ...rounds('target', 'Rounds 1-5', t.filter(early)), ...rounds('target', `Rounds 6-${TARGET_ROUNDS}`, t.filter(r => !early(r)))),
         card('avoid', 'Avoids', '(busts)', hits(a), ...rounds('avoid', 'Rounds 1-5', a.filter(early)), ...rounds('avoid', `Rounds 6-${TARGET_ROUNDS}`, a.filter(r => !early(r)))),
-        card('dart', 'Dart throws', '(late rounds)', `${d.filter(r => r.starter).length} of ${d.length} gave a weekly starter's points in ${board.season}`, h('p', { class: `${MUTED} mt-2` }, '✓ = a top-12 QB or TE, top-24 RB or top-30 WR among drafted players'), h('ul', {}, ...d.map(row('dart'))))),
-      h('p', { class: `${MUTED} mt-2` }, ...(rec ? [`Drafting in this order: ${sgn(rec.board[0] - rec.adp[0])} points a week against straight ADP. ${rec.board[0] < rec.adp[0] ? 'A losing year for the order. ' : ''}`] : []), `The ${totals.seasons}-season numbers are from 12-team drafts. For the reasons and odds, tap Targets, Avoids or Dart throws below.`));
+        !lateList() ? null : card('dart', 'Dart throws', '(late rounds)', `${d.filter(r => r.starter).length} of ${d.length} gave a weekly starter's points in ${board.season}`, h('p', { class: `${MUTED} mt-2` }, '✓ = a top-12 QB or TE, top-24 RB or top-30 WR among drafted players'), h('ul', {}, ...d.map(row('dart'))))),
+      h('p', { class: `${MUTED} mt-2` }, ...(rec ? [`Drafting in this order: ${sgn(rec.board[0] - rec.adp[0])} points a week against straight ADP. ${rec.board[0] < rec.adp[0] ? 'A losing year for the order. ' : ''}`] : []), `The ${totals.seasons}-season numbers are from 12-team drafts. For the reasons and odds, tap Targets${lateList() ? ', Avoids or Dart throws' : ' or Avoids'} below.`));
   }
 
   // ---------- draft plans that were tested ----------
@@ -319,8 +319,8 @@ export async function render(el) {
 
 // what each list means, with its record (data/preseason_model.json): T the whole record, m the seasons since SLEEPER_FROM
 const LIST_NOTE = {
-  target: (T, m, N) => `The strongest calls in rounds 1-5 and in rounds 6-${TARGET_ROUNDS}, a fifth of each. ${T.from}-${T.to}: ${sgn(T.target_early.avg)} points a week against ADP in rounds 1-5 (right in ${T.target_early.right} of ${T.target_early.seasons} seasons) and ${sgn(T.target_mid.avg)} in rounds 6-${TARGET_ROUNDS} (${T.target_mid.right} of ${T.target_mid.seasons}). Since ${m.from}: ${sgn(m.target_early.avg)} and ${sgn(m.target_mid.avg)}. Rounds of ${N}.`,
-  avoid: (T, m, N) => `The weakest calls in rounds 1-5 and in rounds 6-${TARGET_ROUNDS}, a fifth of each. ${T.from}-${T.to}: ${sgn(T.avoid_early.avg)} points a week against ADP in rounds 1-5 (right in ${T.avoid_early.right} of ${T.avoid_early.seasons} seasons) and ${sgn(T.avoid_mid.avg)} in rounds 6-${TARGET_ROUNDS} (${T.avoid_mid.right} of ${T.avoid_mid.seasons}). Since ${m.from}: ${sgn(m.avoid_early.avg)} and ${sgn(m.avoid_mid.avg)}. Too early at his ADP, not a player to skip everywhere. Rounds of ${N}.`,
+  target: (T, m, N) => `The strongest calls in rounds 1-5 and in rounds 6-${TARGET_ROUNDS}, a fifth of each. ${T.from}-${T.to}: ${sgn(T.target_early.avg)} points a week against ADP in rounds 1-5 (right in ${T.target_early.right} of ${T.target_early.seasons} seasons) and ${sgn(T.target_mid.avg)} in rounds 6-${TARGET_ROUNDS} (${T.target_mid.right} of ${T.target_mid.seasons}). Since ${m.from}: ${sgn(m.target_early.avg)} and ${sgn(m.target_mid.avg)}. In our strictest test, all rounds: ${sgn(PA.target.avg)}. Rounds of ${N}.`,
+  avoid: (T, m, N) => `The weakest calls in rounds 1-5 and in rounds 6-${TARGET_ROUNDS}, a fifth of each. ${T.from}-${T.to}: ${sgn(T.avoid_early.avg)} points a week against ADP in rounds 1-5 (right in ${T.avoid_early.right} of ${T.avoid_early.seasons} seasons) and ${sgn(T.avoid_mid.avg)} in rounds 6-${TARGET_ROUNDS} (${T.avoid_mid.right} of ${T.avoid_mid.seasons}). Since ${m.from}: ${sgn(m.avoid_early.avg)} and ${sgn(m.avoid_mid.avg)}. In our strictest test, all rounds: ${sgn(PA.avoid.avg)}. Too early at his ADP, not a player to skip everywhere. Rounds of ${N}.`,
   dart: (T, m, N) => `From round ${DART_FROM_ROUND} on, the likeliest at each position to give you a weekly starter's points (top 12 QB or TE, 24 RB, 30 WR). The weakest list: ${pct(T.rate.dart)} did it over the last ${T.seasons} seasons, about the same as taking the next players by ADP. Rounds of ${N}.`,
 };
 
@@ -353,7 +353,7 @@ function changesBox(board, hist, curves, settings) {
     if (other) out.push(`${p.list === p.now ? 'was' : 'now'} ${ONE[other]}`);
     return out.join(' · ');
   };
-  const tagged = (key, items, verb) => ['target', 'avoid', 'dart'].map(k => group(`${verb} ${LISTS.find(l => l[0] === k)[1]}`, `${key}-${k}`, (items || []).filter(p => p.list === k), why));
+  const tagged = (key, items, verb) => LISTS.slice(1).map(([k]) => group(`${verb} ${LISTS.find(l => l[0] === k)[1]}`, `${key}-${k}`, (items || []).filter(p => p.list === k), why));
   // what the calls rest on changed since then (build_preseason.basis_of): every call shifts at once, so say it isn't player news
   const SHIFT = { model: 'the model was refit', experts: board.basis?.experts ? 'expert ranks joined the calls' : 'expert ranks dropped out of the calls', routes: board.basis?.routes ? 'first downs per route joined the calls' : 'first downs per route dropped out of the calls' };
   const shift = c.shifted.map(k => SHIFT[k]).filter(Boolean), listed = (c.joined?.length || 0) + (c.left?.length || 0) > 0;
