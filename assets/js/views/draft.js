@@ -11,14 +11,14 @@ import { getModel, fmt, myTeam, teamName } from '../model.js?v=b35382b7';
 import { save, load } from '../state/leagueState.js?v=08fe8704';
 import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=464f5b72';
 import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=d7b332d7';
-import { boardOdds, SLID } from '../engines/availability.js?v=8b82a018';
-import { assist, auctionAssist, openStarts, withHand, withSold, saleProblem, COSTLY } from '../engines/assistant.js?v=127460c7';
+import { boardOdds, SLID } from '../engines/availability.js?v=ca69738f';
+import { assist, auctionAssist, openStarts, withHand, withSold, saleProblem, COSTLY } from '../engines/assistant.js?v=509b0674';
 import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=dc398778';
 import { pollEspnDraft } from '../adapters/espn.js?v=f8e07162';
 import { nextDraft } from './nextDraft.js?v=95bb87ae';
 import { fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=99d3a025';
 import { boardNow } from '../engines/editions.js?v=213d0830';
-import { LIST_BADGE } from './preseason.js?v=44f899bc';
+import { LIST_BADGE } from './preseason.js?v=da591554';
 
 // How often new picks are read while a draft is on (Jan 1 2027, the owner: "update basically constantly during a draft"): every 3 s from Sleeper (two small
 // reads, 40 a minute; Sleeper asks for under 1,000) and every 5 s from ESPN (the draft's part of the league only). Before a draft starts, and after a read that
@@ -74,6 +74,10 @@ export async function render(el) {
   const rowById = new Map(rows.map(r => [r.id, r]));
   const nameOf = id => rowById.get(id)?.name || state.players[id]?.name || index.player(id)?.name || id;
   const posOf = id => rowById.get(id)?.pos || state.players[id]?.pos || index.player(id)?.pos || '';
+  // an ESPN player the site has no ESPN id for comes as "espn:<id>": on this page he's the board's man of that name and position, if there's one
+  const bare = n => searchKey(String(n || '').replace(/[\s,]+(jr|sr|ii|iii|iv|v)\.?$/i, '')), byName = new Map(); for (const r of [...rows, ...[...orders.values()].flatMap(o => o.rows)]) { const k = `${bare(r.name)}|${r.pos}`; byName.set(k, byName.has(k) && byName.get(k) !== r.id ? null : r.id); }
+  const sameMan = id => (String(id).startsWith('espn:') && byName.get(`${bare(state.players[id]?.name)}|${state.players[id]?.pos}`)) || id;
+  const lastNo = () => state.draft.picks.reduce((m, p) => Math.max(m, p.pickNo || 0), 0);
   const joined = auction ? withSold : withHand;   // how the league's own picks replace the ones marked by hand
   // opens on the next-draft plan once a keeper league's draft is done; a redraft league has no plan, so it stays on the board
   const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, tilt: TILT.default, spread: 'top', q: '',
@@ -90,8 +94,10 @@ export async function render(el) {
   function draw() {
     const P = S.view === 'plan' ? plan() : null;
     const live = S.view === 'live';
-    if (live && S.hand.length) { const left = state.draft.status === 'complete' ? [] : joined(state.draft.picks, S.hand).hand; if (left.length !== S.hand.length) setHand(left); }
-    const picks = live ? joined(state.draft.picks, S.hand).picks : [];
+    const feed = live ? state.draft.picks.map(p => ({ ...p, playerId: sameMan(p.playerId) })) : [], top = lastNo();
+    // a mark made when the league was more than twice as far along is from before the draft was started over (ESPN keeps one id for both)
+    if (live && S.hand.length) { const left = state.draft.status === 'complete' ? [] : joined(feed, S.hand.filter(p => !(p.after > 2 * top))).hand; if (left.length !== S.hand.length) setHand(left); }
+    const picks = live ? joined(feed, S.hand).picks : [];
     const keepers = live ? picks.filter(p => p.isKeeper).map(p => ({ playerId: p.playerId, teamId: p.teamId, round: p.round, cost: auction ? p.amount : p.round, placed: true }))
       : (P?.kept || []);
     const taken = new Set([...picks.map(p => p.playerId), ...keepers.map(k => k.playerId)]);
@@ -112,7 +118,7 @@ export async function render(el) {
 
     if (!auction) {
       const season = live ? state.season : P?.season ?? state.season + 1, B = gridOf(live ? state.draft.slotToTeam : P?.slotToTeam || {}, picks, live ? [] : (P?.kept || []), season), list = pool(orders.get(season));
-      const O = boardOdds(list.rows, B.grid, { kept: new Set(keepers.map(k => k.playerId)) });
+      const O = boardOdds(list.rows, B.grid, { kept: new Set(keepers.map(k => k.playerId)), me: mine });
       kids.push(assistant(list, O, live ? picks : keepers.map(k => ({ playerId: k.playerId, teamId: k.teamId })), B.grid));
       kids.push(segGroup('Draft board view', ...BOARDS.map(([k, t]) => segBtn(S.board === k, t, { 'data-board': k, onclick: () => { S.board = k; try { localStorage.setItem(VIEW_KEY, k); } catch { /* not remembered */ } draw(); } }, 'px-4 py-2'))));
       kids.push(S.board === 'players' ? playersBoard(list, B, O) : S.board === 'odds' ? oddsBoard(list, B, O) : snakeBoard(B));
@@ -131,7 +137,7 @@ export async function render(el) {
   function goneBtn(r, O, grid, cls = '') {
     const c = canMark() && O.now ? grid.flat().find(x => x.pickNo === O.now) : null; if (!c) return null;
     return h('button', { type: 'button', 'data-gone': r.id, 'aria-label': `${r.name} is gone: mark him drafted at ${cellLabel(c)}`, class: `shrink-0 w-12 rounded py-1 text-xs bg-slate-100 dark:bg-slate-800 ${cls}`,
-      onclick: () => { setHand([...S.hand, { pickNo: c.pickNo, round: c.round, teamId: c.ownerId, playerId: r.id, isKeeper: false }]); S.open = null; draw(); } }, 'Gone');
+      onclick: () => { setHand([...S.hand, { pickNo: c.pickNo, round: c.round, teamId: c.ownerId, playerId: r.id, isKeeper: false, after: lastNo() }]); S.open = null; draw(); } }, 'Gone');
   }
 
   const gridOf = (slotToTeam, picks, planned, season) => {
@@ -164,12 +170,12 @@ export async function render(el) {
       h('p', {}, h('b', {}, up && state.draft.status === 'drafting' && S.view === 'live' ? `You're on the clock at ${cellLabel(c)}` : `Your next pick: ${cellLabel(c)}`), h('span', { class: 'text-sm text-slate-500' }, away ? ` · ${away} pick${away === 1 ? '' : 's'} away` : up ? ' · up now' : '')),
       made ? h('p', { class: NOTE, 'data-last': String(made.pickNo) }, `Last pick: ${cellLabel(made)} ${nameOf(made.playerId)} to ${teamName(state, made.teamId)}${made.hand ? ' (marked by you)' : ''}`, S.hand.length ? [' ', h('button', { type: 'button', 'data-undo': '1', class: 'rounded px-2 py-1 bg-slate-100 dark:bg-slate-800', onclick: () => { setHand(S.hand.slice(0, -1)); draw(); } }, `Undo ${short(nameOf(S.hand[S.hand.length - 1].playerId))}`)] : null) : null,
       h('p', { class: `mt-1 text-sm ${A.late && open.length ? 'text-rose-700 dark:text-rose-300 font-semibold' : ''}`, 'data-needs': '1' }, open.length ? `Still to start: ${open.map(spotName).join(', ')}. ${me.length} pick${me.length === 1 ? '' : 's'} left${A.late ? ', so each one has to fill a spot' : ''}.` : `Your starting lineup is full. ${me.length} pick${me.length === 1 ? '' : 's'} left for the bench.`),
-      A.best ? h('p', { class: 'text-sm', 'data-first': A.best.id }, `${away ? 'Likely best left' : 'Best left'} by ${list.adp ? 'ADP' : 'market value'}: `, h('b', {}, A.best.name), ` (${A.best.pos})`) : null,
+      A.best ? h('p', { class: 'text-sm', 'data-first': A.best.id }, `${away ? 'Likely best left' : 'Best left'} by ${list.adp ? 'ADP' : 'market value'}: `, h('b', {}, A.best.name), ` (${A.best.pos})${away ? `, ${pct(A.sure)} to be there` : ''}`) : null,
       h('div', { class: 'mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5', 'data-wait': '1' }, ...A.tiles.map(x => posTile(x,
         h('div', { class: 'flex items-center gap-1.5' }, ...posHead(x),...(x.men.length ? cols.map(k => h('span', { class: `${NOTE} w-11 text-center shrink-0` }, k)) : []), canMark() && x.men.length ? h('span', { class: 'w-12 shrink-0', 'aria-hidden': 'true' }) : null),
         x.men.length ? h('ul', {}, ...x.men.map(man)) : h('p', { class: `${NOTE} py-1` }, 'Nobody likely to be there.'),
         x.lost != null ? h('p', { class: `text-xs ${x === worst && x.lost >= COSTLY ? 'font-semibold text-rose-700 dark:text-rose-300' : 'text-slate-500 dark:text-slate-400'}`, 'data-lost': x.lost.toFixed(2) }, `Waiting to ${then}: ${lessBy(x.lost)} a week`) : null))),
-      h('p', { class: `${NOTE} mt-2` }, `${cols.length ? `The colored numbers are his chance to still be there at ${cols.join(' and ')}. ` : ''}${then ? `Waiting is the points a week you'd expect to lose at that position by passing now. ` : ''}${list.lists.size ? 'Target and Avoid are our calls. Drafted straight off our list, 2012–2026, we about tied plain ADP, so use them to break a tie.' : ''}${canMark() ? ' Gone marks a player drafted if a pick is slow to show.' : ''}`));
+      h('p', { class: `${NOTE} mt-2` }, `${cols.length ? `The colored numbers are his chance to still be there at ${cols.join(' and ')}${then && away ? ', the second one if you pass on him at the first' : then ? ' if you pass on him now' : ''}. ` : ''}${then ? `Waiting is the points a week you'd expect to lose at that position by passing now. ` : ''}${list.lists.size ? 'Target and Avoid are our calls. Drafted straight off our list, 2012–2026, we about tied plain ADP, so use them to break a tie.' : ''}${canMark() ? ' Gone marks a player drafted if a pick is slow to show.' : ''}`));
   }
 
   const spotName = s => `${s.count} ${({ FLEX: 'flex', SF: 'superflex', RB_WR_FLEX: 'RB/WR flex', WR_TE_FLEX: 'WR/TE flex', DST: 'defense', K: 'kicker' })[s.slot] || s.slot}`;
@@ -185,7 +191,7 @@ export async function render(el) {
       const key = searchKey(s.q), hits = s.id || !key ? [] : others.filter(r => searchKey(label(r)) === key || searchKey(r.name) === key), id = s.id || (hits.length === 1 ? hits[0].id : null);
       s.msg = hits.length > 1 ? 'Two players have that name: pick one from the list.' : saleProblem({ playerId: id, teamId: s.team, amount: s.amount, teams, taken, minBid });
       if (s.msg) { draw(); return; }
-      S.sale = null; setHand([...S.hand, { pickNo: null, round: null, teamId: s.team, playerId: id, isKeeper: false, amount: Number(s.amount) }]); draw();
+      S.sale = null; setHand([...S.hand, { pickNo: null, round: null, teamId: s.team, playerId: id, isKeeper: false, amount: Number(s.amount), after: lastNo() }]); draw();
     };
     return h('form', { class: 'mt-1 flex flex-wrap items-center gap-1.5', 'data-sale-form': s.id || 'other', 'aria-label': s.id ? `${nameOf(s.id)}: who got him, and for how much` : 'Mark a sale', onsubmit: e => { e.preventDefault(); save(); } },
       s.id ? null : [field('q', 'input', { type: 'text', list: 'sale-names', placeholder: 'Player', 'aria-label': 'Player', autocomplete: 'off', class: `${box} w-full` }), h('datalist', { id: 'sale-names' }, ...others.map(r => h('option', { value: label(r) })))],
@@ -204,7 +210,7 @@ export async function render(el) {
     const rivals = teams.filter(t => t.teamId !== mine).map(t => t.maxBid), mark = canMark(), others = mark ? [...left, ...(order?.rows || []).filter(r => !rowById.has(r.id) && !taken.has(r.id))] : [];
     if (S.sale && (!mark || taken.has(S.sale.id))) S.sale = null;   // the league sold him meanwhile
     const open = openStarts(had.map(posOf), state.settings.starterSlots), A = auctionAssist({ rows: left, price, open, max: full ? Infinity : me.maxBid, rivals }), usd = v => `$${fmt(Math.max(0, Math.round(v)))}`, need = open.reduce((a, s) => a + s.count, 0);
-    const shown = new Set(A.tiles.flatMap(x => x.men.map(m => m.row.id))), form = id => S.sale && S.sale.id === id ? saleForm(teams, taken, others) : null, lastSale = picks.filter(p => !p.isKeeper).pop(), lastMark = S.hand[S.hand.length - 1];
+    const shown = new Set(A.tiles.flatMap(x => x.men.map(m => m.row.id))), form = id => S.sale && S.sale.id === id ? saleForm(teams, taken, others) : null, lastSale = picks.filter(p => !p.isKeeper).sort((a, b) => (a.pickNo ?? a.after + 0.5) - (b.pickNo ?? b.after + 0.5)).pop(), lastMark = S.hand[S.hand.length - 1];
     const small = 'rounded px-2 py-1 text-xs bg-slate-100 dark:bg-slate-800';
     return h('section', { class: PANEL, style: 'border-left:4px solid #D97757', 'aria-label': 'Draft assistant', 'data-money': '1' },
       full ? h('p', {}, h('b', {}, 'Your team is full')) : h('p', {}, h('b', {}, `You have ${usd(me.remainingCash)} for ${me.openSpots} spot${me.openSpots === 1 ? '' : 's'}`), h('span', { class: 'text-sm text-slate-500' }, ` · most you can bid: ${usd(me.maxBid)}`)),

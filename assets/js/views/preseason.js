@@ -11,7 +11,7 @@ import { buildKeeperCtx, solve } from '../engines/keeper.js?v=5987267d';
 import { tiers, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND, PICKED_AGAIN as PA, lateList } from '../engines/preseason.js?v=99d3a025';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=331c4983';
 import { boardNow } from '../engines/editions.js?v=213d0830';
-import { guide } from './guide.js?v=d996b3da';
+import { guide } from './guide.js?v=08122a3b';
 import { nextDraft } from './nextDraft.js?v=95bb87ae';
 
 const MODEL_URL = './data/preseason_model.json';

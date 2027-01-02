@@ -34,6 +34,11 @@ const at = made => { const g = boardGrid({ rounds: 10, numTeams: 12, slotToTeam:
   ok(A.at === 5 && A.tiles.every(t => t.men.every(m => m.here >= LISTED)) && A.tiles.some(t => t.men.some(m => m.here < 1)), 'two picks away: nobody under the line, and the chance to be there shows'); ok(A.tiles.map(t => t.state).join() === 'set,flex,need,need', 'quarterback set, back only for the flex', A.tiles.map(t => t.state).join());
   ok(JSON.stringify(assist({ rows: rows.map(r => ({ ...r, beat2: Math.random(), spots: 9 })), odds: O, mine, open: [] }).tiles.map(t => t.men.map(m => m.row.id))) === JSON.stringify(A.tiles.map(t => t.men.map(m => m.row.id))), 'our calls change no order');
 }
+{ // twelfth of twelve, before the draft: the name on top is the likeliest best left, not the first who might be
+  const g = boardGrid({ rounds: 10, numTeams: 12, slotToTeam: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, String(i + 1)])), picks: [] }).grid, O = boardOdds(rows, g, { me: '12' }), A = assist({ rows, odds: O, mine: [12, 13, 36], open: openStarts([], SLOTS) }), M = O.at(12), first = rows.find(r => M.get(r.id) >= LISTED);
+  const q = rows.map((r, i) => M.get(r.id) * rows.slice(0, i).reduce((a, x) => a * (1 - M.get(x.id)), 1)), top = rows[q.indexOf(Math.max(...q))]; ok(A.best.id === top.id && A.best.id !== first.id && A.sure === M.get(top.id) && A.sure > 1.5 * M.get(first.id), 'the likeliest best left, with his chance', JSON.stringify([A.best.id, A.sure, first.id, M.get(first.id)]));
+  ok(A.tiles.every(t => t.lost < 1e-9 && t.men.every(m => Math.abs(m.here - m.back) < 1e-9)), 'two picks in a row: waiting costs nothing');
+}
 {
   const { O } = at([]), A = assist({ rows, odds: O, mine: [116], open: openStarts(['RB'], SLOTS) }); ok(A.then === null && A.late && A.tiles.every(t => t.lost === null && t.men.every(m => m.back === null)), 'the last pick: nothing to wait for, and it has to fill a spot');
   ok(assist({ rows, odds: O, mine: [], open: [] }) === null, 'no picks left: nothing to show');

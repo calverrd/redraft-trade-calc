@@ -1,7 +1,7 @@
 // The draft assistant's logic (no DOM). Jan 1 2027, the owner: "build the draft assistant that way, starting from ADP": who's left, who lasts to your
 // next pick, what waiting costs and what your team still needs. Our calls are tags beside the names and change no order: drafted straight off our list,
 // 2012-2026, we about tied plain ADP (scripts/backtests/our_list, list_sizes), so nothing here says "take him".
-import { waitCost } from './availability.js?v=8b82a018';
+import { waitCost } from './availability.js?v=ca69738f';
 
 /** A man is listed for your pick when he has this chance or better to be there, and this many a position (judgement: three names fit a phone's tile). */
 export const LISTED = 0.1, SHOWN = 3;
@@ -43,8 +43,11 @@ export function saleProblem({ playerId, teamId, amount, teams, taken, minBid = 1
   return n > t.maxBid ? `${t.name} can't pay more than $${t.maxBid}.` : '';
 }
 
+/** The man likeliest to be the best left by ADP at a pick: the first by ADP with a chance can be one who is nearly always gone. here: rows in ADP order. */
+function likeliest(here, A) { let none = 1, top = null, most = 0; for (const r of here) { const p = A.get(r.id) || 0, q = none * p; if (q > most) { most = q; top = r; } none *= 1 - p; } return top; }
+
 /** What to look at for your next pick. rows: players in ADP order ({id, pos, price, ppw}); odds: availability.js boardOdds; mine: your open picks' numbers;
- *  open: openStarts. Returns {at, then, best, tiles: [{pos, state: 'need' | 'flex' | 'set', count, men: [{row, here, back}], lost}], late}: here / back =
+ *  open: openStarts. Returns {at, then, best (likeliest to be the best left by ADP), sure (his chance to be there), tiles: [{pos, state: 'need' | 'flex' | 'set', count, men: [{row, here, back}], lost}], late}: here / back =
  *  his chance to be there at this pick and at the one after it (null on your last pick); lost = points a week lost by waiting; late = every pick you have
  *  left is needed for a starting spot. */
 export function assist({ rows, odds, mine, open, positions = ['QB', 'RB', 'WR', 'TE'] }) {
@@ -55,7 +58,8 @@ export function assist({ rows, odds, mine, open, positions = ['QB', 'RB', 'WR', 
     const own = open.filter(s => s.eligible.length === 1 && s.eligible[0] === pos).reduce((a, s) => a + s.count, 0), flex = open.some(s => s.eligible.length > 1 && s.eligible.includes(pos));
     return { pos, state: own ? 'need' : flex ? 'flex' : 'set', count: own, men: here.filter(r => r.pos === pos).slice(0, SHOWN).map(row => ({ row, here: A.get(row.id), back: B ? B.get(row.id) ?? 0 : null })), lost: W.get(pos)?.lost ?? null, to: W.get(pos)?.to ?? null };
   });
-  return { at, then, best: here[0] || null, tiles, late: open.reduce((a, s) => a + s.count, 0) >= mine.length };
+  const best = likeliest(here, A);
+  return { at, then, best, sure: best ? A.get(best.id) : null, tiles, late: open.reduce((a, s) => a + s.count, 0) >= mine.length };
 }
 
 /** The same look at an auction. rows: players left ({id, pos}); price: id -> what he'd go for now (the tab's live prices); open: openStarts; max: the most you

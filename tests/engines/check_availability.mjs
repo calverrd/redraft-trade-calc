@@ -33,5 +33,21 @@ const full = Array.from({ length: 12 }, (_, i) => ({ pickNo: i + 1, teamId: 'A',
 ok(over.done && over.now === null && over.at(1).get('x1') === 1 && over.at(12).get('x1') < 0.05 && over.open.length === 12, 'a finished draft is read as it stood before pick 1');
 const W = waitCost(P, before, 1, 8); ok(W.length === 4 && W.every(w => w.lost > 0 && w.from.pos === w.pos && w.to.price >= w.from.price) && W.find(w => w.pos === 'RB').from.id === 'x5', 'waiting costs something at every position, and x1, a keeper, is nobody\'s best left', JSON.stringify(W.map(w => [w.pos, w.from.id, w.to.id, +w.lost.toFixed(2)])));
 ok(waitCost(P, before, 8, 8).every(w => Math.abs(w.lost) < 1e-12), 'waiting no picks costs nothing');
+// your own picks in between (Jan 2 2027, a check): nobody can take him from you there
+const sl12 = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [i + 1, String(i + 1)])), G12 = (picks = []) => boardGrid({ rounds: 15, numTeams: 12, slotToTeam: sl12, picks }).grid, diff = (a, b) => Math.max(...[...a].map(([k, v]) => Math.abs(v - b.get(k))));
+{ const g = G12(), a = boardOdds(P, g, { me: '12' }), b = boardOdds(P, g);
+  ok(diff(a.at(12), a.at(13)) < 1e-9 && waitCost(P, a, 12, 13).every(w => Math.abs(w.lost) < 1e-9) && diff(b.at(12), b.at(13)) > 0.02, 'at the turn: the same odds at both picks, nothing lost by waiting');
+  ok(diff(a.at(12), b.at(12)) < 1e-9 && diff(a.start(40), b.start(40)) === 0, 'up to your first pick, and before the draft, nothing changes'); ok([...a.at(36)].every(([k, v]) => v <= a.at(13).get(k) + 1e-9 && v >= b.at(36).get(k) - 1e-6), 'further on: never up, and never under the odds that count your picks as somebody else\'s');
+  const gone = Array.from({ length: 11 }, (_, i) => ({ pickNo: i + 1, teamId: String(i + 1), playerId: `x${i + 1}` })), up = boardOdds(P, G12(gone), { me: '12' }); ok([...up.at(13).values()].every(v => v === 1), 'on the clock at 12: everybody is still there at 13'); }
+{ // the same draft played out 8,000 times: the others take whoever arrives next, you take the best left by ADP but pass on him: how often he's still there
+  let s = 20270102; const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return (s + 0.5) / 4294967296; }, D = 8000;
+  const play = (me, own, want) => { const X = P.filter(p => p.price > want - 25 && p.price < want + 25), n = X.map(() => 0);
+    for (let d = 0; d < D; d++) { const T = P.map((p, i) => { const u = rnd(); return [Math.log(p.price + RACE.a) + RACE.s * Math.log(u / (1 - u)), i]; }).sort((a, b) => a[0] - b[0]).map(t => t[1]);
+      X.forEach((x, j) => { const xi = x.price - 1, out = new Uint8Array(P.length); let k = 0, b = 0;
+        for (let no = 1; no < want && !out[xi]; no++) if (own.includes(no)) { b = 0; while (out[b] || b === xi) b++; out[b] = 1; } else { while (out[T[k]]) k++; out[T[k]] = 1; }
+        if (!out[xi]) n[j]++; }); }
+    return O => { const L = X.map((x, j) => Math.abs(O.at(want).get(x.id) - n[j] / D)); return [Math.max(...L), L.reduce((a, b) => a + b, 0) / L.length].map(v => Number(v.toFixed(4))); }; };
+  const old = boardOdds(P, G12()); for (const [me, own, want] of [['5', [5], 20], ['5', [5, 20], 29], ['11', [11], 14], ['11', [11, 14], 35]]) { const miss = play(me, own, want), m = miss(boardOdds(P, G12(), { me })), o = miss(old); if (process.env.SHOW) console.log(me, want, 'now', m, 'before', o);
+    ok(m[0] < 0.02 && m[1] < 0.005, `spot ${me}, pick ${want}: played out, the odds are how often he's there`, JSON.stringify(m)); if (want === 14) ok(o[0] > 0.03 && o[1] > 0.005, 'near the turn, odds that count your own pick are off, and this would catch it', JSON.stringify(o)); } }
 ok(RACE.shape === 'L' && RACE.a > 0 && RACE.s > 0, 'the fitted numbers are in');
 console.log(`${pass} passed${fails.length ? `, ${fails.length} FAILED:\n  ${fails.join('\n  ')}` : ''}`); process.exit(fails.length ? 1 : 0);

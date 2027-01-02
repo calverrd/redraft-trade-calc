@@ -36,3 +36,11 @@ The rest by May, practice drafts from July, used for real in August. Nothing goe
 
 ## The late dart throws
 The owner, Jan 1 2027: "Drop it for now but I want us to continue testing it when we work on the preseason guide." The list comes off the page with the next change to the guide; new ideas for late picks get their own plans.
+
+## Check 48 (Fable, Jan 2 2027) and what was done
+- **Your own pick counted as one that could take him.** At the turn (picks 12 and 13) the card said 74% and a cost of waiting where nobody picks in between. `availability.js` now leaves your picks out (`passing`): each man's odds are his odds if you pass on him.
+  Played out 8,000 times from two spots: within 1.3 points everywhere; before, up to 4 points off at picks 11 and 14, and no worse far from the turn. The Players and Odds views use the same numbers.
+- **"Likely best left"** named the first man by ADP with a 10% chance. It names the one likeliest to be the best left, with his chance.
+- **An ESPN player the site knows only as `espn:<id>`** could be counted twice beside a mark. On this page he's now the board's man of that name and position.
+- **Last sale** is the latest of the league's and yours; marks from before a draft was started over are dropped.
+- Not read in a browser by Fable; an iPhone's keyboard when a pick lands while typing: try it at July's practice.

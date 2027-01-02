@@ -15,3 +15,5 @@
 - **5:** red's top is 37, so the 95th man is as deep in red as in green.
 - **6:** the late dart throws are off every page (`lateList()`). The code and its tests stay: `globalThis.RTC_LATE_LIST = true`, or `LATE=1` for the page tests.
 - **8** is still to file. Fable and Neon haven't read these changes.
+
+**Jan 2, check 48:** the numbers and sentences all match their sources; one trace of the late list was left ("and 0 late-round names to start from", the first update of the summer): gone, with a test.
