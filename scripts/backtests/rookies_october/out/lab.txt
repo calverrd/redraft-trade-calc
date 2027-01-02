@@ -1,0 +1,7 @@
+stamp: plan rookies_october/PLAN.md sha256 53bc5489e36f, commit 0f9053a at 2027-01-01T21:44:37-06:00; script sha256 82eea2f77a3e; run started 2027-01-01T21:44:49-06:00
+J174. The rest-of-season build as it stands (J157), 2021-2025, PPR, points a team game left through Week 17
+  Tuesday, after Weeks 4, 6 and 8: rookies went on to score +0.32 a game more than we said, next to the other men [95% -0.40, +1.05] (247 rows of 103 rookies) | 2021 +1.13 2022 -0.10 2023 +0.42 2024 +1.36 2025 -0.84 | RB +0.06 (105) TE +0.83 (39) WR +0.40 (103)
+      after Weeks 10, 12 and 14: +0.05 [-0.70, +0.83] (110 rookies)
+  weekend, after Weeks 4, 6 and 8: rookies went on to score +0.10 a game more than we said, next to the other men [95% -0.58, +0.79] (247 rows of 103 rookies) | 2021 +0.79 2022 -0.32 2023 +0.27 2024 +1.08 2025 -1.02 | RB -0.09 (105) TE +0.41 (39) WR +0.16 (103)
+      after Weeks 10, 12 and 14: +0.00 [-0.73, +0.76] (110 rookies)
+  THE RULE: no pass

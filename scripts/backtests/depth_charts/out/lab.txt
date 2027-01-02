@@ -1,0 +1,17 @@
+stamp: plan depth_charts/PLAN.md sha256 54b33de341ad, commit 0791dc0 at 2027-01-01T21:36:05-06:00; script sha256 32312ca0ef91; run started 2027-01-01T21:36:07-06:00
+J172. 2371 drafted men at picks 1-200 and 1391 at picks 121-250, 2013-2026, Weeks 1-15, no experts' ranks; the last depth chart before Week 1
+  from the others: the ten signals +0.145, with the chart +0.151; the chart adds +0.007 [97.5% -0.026, +0.040], better in 9 of 14
+  from earlier seasons only: the ten signals +0.142, with the chart +0.140; the chart adds -0.002 [97.5% -0.042, +0.038], better in 5 of 10
+  QUESTION 1 (the calls, picks 1-200): no pass
+
+  late picks, 121 to 250
+  from the others: listed first string, hits over the price less the others' +4.6 in 100 [97.5% -0.4, +9.6], the right way in 11 of 14; log loss saved per 100 men +0.32 | dart throws that became weekly starters: by the chart 58 of 224 (25.9%), by the price 59 (26.3%); -0.4 in 100 [-4.0, +3.1]
+  from earlier seasons only: listed first string, hits over the price less the others' +6.1 in 100 [97.5% +1.6, +10.5], the right way in 8 of 10; log loss saved per 100 men +0.38 | dart throws that became weekly starters: by the chart 40 of 160 (25.0%), by the price 41 (25.6%); -0.6 in 100 [-5.3, +4.0]
+  QUESTION 2 (dart throws): no pass
+
+  what the chart says about late picks, 2013-2026 (not corrected for the price)
+    QB: first string 47 of 186 (25%), picked 177th | second or lower 2 of 26 (8%), picked 223th | not on a chart 0 of 3 (0%), picked 241th
+    RB: first string 10 of 48 (21%), picked 154th | second or lower 27 of 327 (8%), picked 188th | not on a chart 0 of 44 (0%), picked 230th
+    WR: first string 41 of 289 (14%), picked 183th | second or lower 11 of 174 (6%), picked 204th | not on a chart 4 of 63 (6%), picked 236th
+    TE: first string 35 of 153 (23%), picked 178th | second or lower 9 of 60 (15%), picked 192th | not on a chart 3 of 18 (17%), picked 236th
+  listed against drafted, picks 1-200: higher than his price +0.47 a week against the price (112 men); as his price +0.04 a week against the price (1962 men); lower -0.72 a week against the price (239 men)
