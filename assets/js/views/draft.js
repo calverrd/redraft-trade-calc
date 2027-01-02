@@ -17,7 +17,7 @@ import { pollEspnDraft } from '../adapters/espn.js?v=c5f8658f';
 import { nextDraft } from './nextDraft.js?v=f3a17d9c';
 import { fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
 import { boardNow } from '../engines/editions.js?v=aef78a42';
-import { LIST_BADGE } from './preseason.js?v=cce44aa8';
+import { LIST_BADGE } from './preseason.js?v=b329bd07';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
@@ -156,7 +156,7 @@ export async function render(el) {
     const kept = new Set([...at].filter(([, c]) => c.keeper || c.planned).map(([id]) => id)); let k = 0; for (const r of list.rows) r.inDraft = kept.has(r.id) ? null : ++k;
     const openBefore = no => B.grid.flat().filter(c => c.pickNo < no && !c.keeper && !c.planned).length + 1;
     const card = r => h('div', { class: 'db-card', 'data-card': r.id }, h('b', {}, r.name), h('span', { class: 'text-slate-500' }, ` ${r.pos}${r.team || r.nflTeam ? ' · ' + (r.team || r.nflTeam) : ''} · ADP ${fmt(r.price, 1)}`), badge(list.lists.get(r.id)),
-      typeof r.beat === 'number' ? h('span', { class: 'text-slate-500' }, ` · beats his price ${Math.round(100 * r.beat)}%, flops ${Math.round(100 * r.flop)}%`) : null,
+      typeof r.beat === 'number' ? h('span', { class: 'text-slate-500' }, ` · beats his price ${Math.round(100 * r.beat)}%, busts ${Math.round(100 * r.flop)}%`) : null,
       !at.has(r.id) && me.length ? h('div', { class: 'mt-2 flex flex-wrap items-center gap-1.5' }, h('span', { class: NOTE }, 'Still there at your picks:'), ...me.map(c => hm(O.at(c.pickNo).get(r.id), `${cellLabel(c)} ${pct(O.at(c.pickNo).get(r.id))}`))) : null);
     for (let i = 0; i < shown.length; i += N) {
       const row = shown.slice(i, i + N), left = row.filter(r => !at.has(r.id)).length;
@@ -244,12 +244,12 @@ export async function render(el) {
     return h('section', { class: 'rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3', 'aria-label': 'Best available' },
       h('h3', { class: 'font-semibold' }, 'Best available'),
       h('p', { class: 'text-xs text-slate-500 dark:text-slate-400', 'data-best-note': order ? 'tab' : 'market' }, order
-        ? `In the Pre-Season tab's order: ADP, with each player moved by his tested call (Move). ${isSuperflex(state.settings) ? "Superflex has only six seasons of prices to test on, and the calls showed no clear gain over ADP there." : "In tests on past seasons it did about as well as plain ADP, maybe a little better, and no fixed plan (zero RB, early QB) did clearly better. In that test nobody took a second quarterback or tight end before round 10, which this list won't stop you from doing."} Beats price / Flops: his odds. Need = a starting spot you haven't filled.${order.age ? ` Prices from ${order.age.date}.` : ''}`
+        ? `In the Pre-Season tab's order: ADP, with each player moved by his tested call (Move). ${isSuperflex(state.settings) ? "Superflex has only six seasons of prices to test on, and the calls showed no clear gain over ADP there." : "In tests on past seasons it did about as well as plain ADP, maybe a little better, and no fixed plan (zero RB, early QB) did clearly better. In that test nobody took a second quarterback or tight end before round 10, which this list won't stop you from doing."} Beats price / Busts: his odds. Need = a starting spot you haven't filled.${order.age ? ` Prices from ${order.age.date}.` : ''}`
         : "By market value over replacement: the Pre-Season tab has no board for this draft yet. Drop = how much is lost if you wait for the next one at his position. Need = a starting spot you haven't filled."),
       ...(order?.age?.stale ? [h('p', { class: 'mt-1 text-sm text-rose-700 dark:text-rose-300', role: 'alert', 'data-stale': '1' }, `These prices are from ${order.age.date}. They update every morning, so something is wrong with the daily update. Check Sleeper's ADP before you pick.`)] : []),
       h('div', { class: 'mt-2 flex flex-wrap items-center gap-3' }, chips, h('label', { class: 'flex items-center gap-1 text-sm' }, need, 'Need only')),
       h('div', { class: 'overflow-x-auto' }, h('table', { class: 'mt-2 w-full text-sm', 'data-best': '1' },
-        h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, ...(order ? ['#', 'Player', 'ADP', 'Move', 'Beats price', 'Flops', ''] : ['#', 'Player', 'Value', 'Over repl.', 'Drop', '']).map(t => h('th', { class: 'py-1 pr-1 sm:pr-2' }, t)))),
+        h('thead', {}, h('tr', { class: 'text-left text-xs text-slate-500 dark:text-slate-400' }, ...(order ? ['#', 'Player', 'ADP', 'Move', 'Beats price', 'Busts', ''] : ['#', 'Player', 'Value', 'Over repl.', 'Drop', '']).map(t => h('th', { class: 'py-1 pr-1 sm:pr-2' }, t)))),
         h('tbody', {}, ...list.map((r, i) => h('tr', { class: 'border-t border-slate-100 dark:border-slate-800', 'data-best-player': r.id },
           td('text-slate-500 dark:text-slate-400', String(i + 1)),
           td('', r.name, badge(order?.lists.get(r.id)), r.inj ? [' ', h('span', { class: `text-[10px] px-1.5 rounded ${LIST_BADGE.avoid[1]}` }, r.inj)] : null, ' ',

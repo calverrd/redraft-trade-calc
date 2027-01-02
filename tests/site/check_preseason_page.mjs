@@ -70,7 +70,7 @@ for (const width of [1280, 390]) {
     ok((await page.textContent('[data-record]')).includes('using only the seasons before it, back to 2012.'), `${tag}: says which seasons each call learned from`);
     await page.click('[data-seasons] summary');
     ok(await page.locator('[data-season-row]').count() === M.record.length && await page.locator('[data-season-row="2026"]').isVisible(), `${tag}: season by season, every tested season (losing ones too)`);
-    ok(/held up in seasons left out of the fit: players beat their price, and flopped, about as often as their odds said\. The best and worst odds to beat a price were a little too sure\./.test(await page.textContent('[data-odds-check]')), `${tag}: says how the odds held up, for flops and for beating the price`, await page.textContent('[data-odds-check]'));
+    ok(/held up in seasons left out of the fit: players beat their price, and busted, about as often as their odds said\. The best and worst odds to beat a price were a little too sure\./.test(await page.textContent('[data-odds-check]')), `${tag}: says how the odds held up, for busts and for beating the price`, await page.textContent('[data-odds-check]'));
     await page.click('[data-seasons] summary');
     const groups = await page.$$eval('[data-group-row]', x => x.map(r => r.dataset.groupRow));
     ok(groups[0] === 'Round 1' && groups[1] === 'Round 2' && groups.length >= 10, `${tag}: overall board split by round`, groups.slice(0, 3).join());

@@ -37,9 +37,11 @@ html.dark .gd { --ink: #f3f5f8; --mut: #98a2b1; --line: rgba(255, 255, 255, .08)
 .gd-list { --sq: 36px; --end: 20px; } .gd-list.back { --end: 44px; } .gd-list.one { --sq: 46px; }   /* a square's side; what stands right of the squares (the arrow, and last season's mark) */
 .gd-lh { display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; padding-right: var(--end); } .gd .gd-lh h3 { font-size: 15px; margin: 0 0 6px; }
 .gd-sqh { display: flex; gap: 4px; margin-bottom: 6px; font-size: 11px; color: var(--mut); } .gd-sqh span { min-width: var(--sq); text-align: center; white-space: nowrap; } .gd-sqh .on { color: var(--ink); font-weight: 700; }
-/* red, yellow, green: the dynasty site's three, with dark words on them in either theme */
+/* red, yellow, green, from pale to full by --t (guide.js SHADE); dark words on them, light ones on the pale half in dark */
 .gd-sq { display: flex; gap: 4px; } .gd-sq i { width: var(--sq); height: 36px; border-radius: 9px; display: grid; place-items: center; font-style: normal; font-size: 13px; font-weight: 700; letter-spacing: -.01em; color: #0f172a; border: 1px solid rgba(15, 23, 42, .1); }
-.gd-sq .lo { background: #e67c73; } .gd-sq .mid { background: #ffd666; } .gd-sq .hi { background: #57bb8a; } .gd-sq .st { color: var(--on); background: color-mix(in srgb, var(--fill) 13%, transparent); border-color: color-mix(in srgb, var(--fill) 38%, transparent); }
+.gd-sq .lo { --a: #e25c52; --z: #fdf0ee; } .gd-sq .mid { --a: #ffcd46; --z: #fff9e6; } .gd-sq .hi { --a: #34ac75; --z: #eaf7f0; } .gd-sq :is(.lo, .mid, .hi) { background: var(--a); background: color-mix(in srgb, var(--a) var(--t, 100%), var(--z)); }
+html.dark .gd-sq .lo { --z: #2c1a1c; } html.dark .gd-sq .mid { --z: #2a2416; } html.dark .gd-sq .hi { --z: #142821; } html.dark .gd-sq i:not(.st) { border-color: rgba(255, 255, 255, .09); } html.dark .gd-sq .pale { color: #f3f5f8; }
+.gd-sq .st { color: var(--on); background: color-mix(in srgb, var(--fill) 13%, transparent); border-color: color-mix(in srgb, var(--fill) 38%, transparent); }
 .gd-went { width: 14px; text-align: center; font-size: 15px; }
 .gd-man { border-top: 1px solid var(--line); }
 .gd details > summary { list-style: none; cursor: pointer; } .gd details > summary::-webkit-details-marker { display: none; }

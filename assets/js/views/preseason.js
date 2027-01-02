@@ -1,6 +1,6 @@
 // Pre-Season tab: draft rankings for the synced league's format (default 12-team PPR without one), overall by round and
 // by position in tiers. The order is Sleeper's ADP with each player moved by his backtested call, at most a round; every
-// player shows the odds that he beats his price or flops, and why. Target / Avoid / Dart throw lists, a weekly changes
+// player shows the odds that he beats his price or busts, and why. Target / Avoid / Dart throw lists, a weekly changes
 // tracker, draft plans that were tested, and the track record: every number about how the calls did comes from
 // data/preseason_model.json, written by scripts/preseason/fit_model.py. The 2026 board is a look-back: what the board
 // would have said before the season (model fit on 2012-2025), next to how each player did.
@@ -11,7 +11,7 @@ import { buildKeeperCtx, solve } from '../engines/keeper.js?v=5987267d';
 import { tiers, weeklyChanges, recordTotals, closestShape, fitFor, priceAge, orderVerdict, heldBackVerdict, SLEEPER_FROM, isSuperflex, QB_TE, TARGET_ROUNDS, DART_FROM_ROUND } from '../engines/preseason.js?v=bdb68c3c';
 import { savedKeeperRules, savedKeeperLocks } from './keepers.js?v=3d7e82c7';
 import { boardNow } from '../engines/editions.js?v=aef78a42';
-import { guide } from './guide.js?v=349b8485';
+import { guide } from './guide.js?v=f079ed04';
 import { nextDraft } from './nextDraft.js?v=f3a17d9c';
 
 const MODEL_URL = './data/preseason_model.json';
@@ -188,7 +188,7 @@ export async function render(el) {
         h('th', { class: 'pr-1 sm:pr-2', title: `${sf ? 'Sleeper superflex ADP' : 'Sleeper PPR ADP'} (and position rank by ADP)` }, 'ADP'),
         h('th', { class: 'pr-1 sm:pr-2', title: 'How many picks earlier (▲) or later (▼) than his ADP this board takes him, at most a round' }, 'Move'),
         h('th', { class: 'pr-1 sm:pr-2', title: 'Chance he gives you more than his draft price usually does' }, 'Beats price'),
-        h('th', { class: 'pr-1 sm:pr-2', title: 'Chance he falls 2 or more points a week short of his price' }, 'Flops'),
+        h('th', { class: 'pr-1 sm:pr-2', title: 'Chance he falls 2 or more points a week short of his price' }, 'Busts'),
         ...(look ? [h('th', { class: 'pr-1 sm:pr-2', title: `Points a week against his price (weeks he missed count as a waiver player), then PPR points per game and games played, Weeks 1-${board.weeks}` }, 'Result')] : []));
       let last = null;
       const rows = [];
@@ -259,7 +259,7 @@ export async function render(el) {
         h('p', { class: `${MUTED} mt-2` }, `Points a week. Lists: full PPR, 12-team drafts, against their draft price, so Avoids are right when they're below zero. Green = right that season. On average: Targets ${sgn(T.target_early.avg)} and ${sgn(T.target_mid.avg)}, Avoids ${sgn(T.avoid_early.avg)} and ${sgn(T.avoid_mid.avg)}.`),
         // since SLEEPER_FROM the prices are the board's own, and the order has been closer to even
         h('p', { class: `${MUTED} mt-1`, 'data-order-note': '1' }, `Order: against straight ADP, in about 2,000 simulated drafts and seasons a year, in a ${shape} league without keepers, played with what players really scored. On average ${sgn(T.order.diff)}, give or take ${fmt(T.order.se, 1)}. Since ${SLEEPER_FROM}, when the prices are Sleeper's own like this board's: ${sgn(recent.order.diff)}, give or take ${fmt(recent.order.se, 1)}. Moving random players by the same amounts averaged ${sgn(moves.average)}. One draft is still mostly luck: even with this order, another team finished first in about ${Math.round((100 - T.order.first) / 10)} drafts out of 10.`),
-        h('p', { class: `${MUTED} mt-1`, 'data-odds-check': '1' }, `The odds in the table below held up in seasons left out of the fit: players beat their price, and flopped, about as often as their odds said${tooSure ? '. The best and worst odds to beat a price were a little too sure' : ''}.`)));
+        h('p', { class: `${MUTED} mt-1`, 'data-odds-check': '1' }, `The odds in the table below held up in seasons left out of the fit: players beat their price, and busted, about as often as their odds said${tooSure ? '. The best and worst odds to beat a price were a little too sure' : ''}.`)));
   }
 
   // the look-back season: everyone this league's lists would have flagged before it started, and how each one turned out
@@ -305,7 +305,7 @@ export async function render(el) {
       h('ul', { class: 'list-disc ml-5 mt-2 space-y-1' },
         h('li', {}, `The price is Sleeper's ADP${sf ? ' for superflex drafts' : ''}. It's hard to beat, so it sets the order and the calls only adjust it, by a round at most.`),
         h('li', {}, `The call comes from eleven things known before the draft: experts ranking him above or below his price, share of his team's targets, catch rate, a new team, how he finished last season, a receiver's prime years, a quarterback's touchdown rate and rushing, games missed, first downs per route, and a running back's receiving work. Each counts against what's normal for his position and price, and some count more in certain rounds. It learned from ${fit[0]}-${fit[1]}, PPR and half-PPR results together. Its points are full PPR: in half PPR the calls point the same way, worth about ${Math.round(100 * (1 - model.check.slope_half / model.check.slope))}% less.`),
-        h('li', {}, 'Beats price: the chance he gives you more than players at his position and ADP usually do. Flops: the chance he falls 2 or more points a week short. A missed week counts as a waiver-wire player, the way your lineup would fill it.'),
+        h('li', {}, 'Beats price: the chance he gives you more than players at his position and ADP usually do. Busts: the chance he falls 2 or more points a week short. A missed week counts as a waiver-wire player, the way your lineup would fill it.'),
         h('li', {}, `The board used to rank by value over a replacement starter. In simulated drafts that lost to plain ADP in ${totals.old.lost} of ${totals.old.seasons} seasons, by ${fmt(Math.abs(totals.old.diff), 1)} points a week on average, because it takes quarterbacks and tight ends too early.`),
         h('li', {}, 'Tested and left out, because they didn\'t help: age, second-year breakouts, rookies, team offense, targets left behind by departed players, teammates drafted ahead, touchdown luck, and last season\'s points against his price.'),
         h('li', {}, `Late rounds are mostly luck. From pick 121 on, ${late('TE')} of tight ends and ${late('QB')} of quarterbacks became weekly starters, against ${late('WR')} of receivers and ${late('RB')} of running backs.`)));
