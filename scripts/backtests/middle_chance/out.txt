@@ -1,0 +1,29 @@
+players 2386 seasons 14 ranked top 200
+leftover under 0: 0  under 5%: 15
+two formulas               log loss 1.0487  brier3 0.6329
+one formula, three ways    log loss 1.0484  brier3 0.6329
+flop given short           log loss 1.0485  brier3 0.6329
+picks      1-6    n   75  happened flop/short/beat [39, 12, 49]  two [38, 10, 51]  three-way [37, 13, 49]  given [36, 13, 51]
+picks   6.01-12   n   79  happened flop/short/beat [28, 27, 46]  two [33, 18, 49]  three-way [33, 18, 49]  given [33, 18, 49]
+picks  12.01-24   n  171  happened flop/short/beat [29, 19, 51]  two [29, 23, 48]  three-way [29, 23, 48]  given [29, 23, 48]
+picks  24.01-60   n  492  happened flop/short/beat [26, 26, 48]  two [25, 27, 47]  three-way [25, 27, 48]  given [26, 27, 47]
+picks  60.01-120  n  765  happened flop/short/beat [24, 32, 44]  two [24, 30, 46]  three-way [24, 31, 46]  given [24, 30, 46]
+picks 120.01-200  n  804  happened flop/short/beat [23, 32, 45]  two [23, 33, 44]  three-way [23, 33, 44]  given [23, 33, 44]
+QB 1 24 n 24 happened [17, 33, 50] two [23, 28, 49] three-way [22, 29, 49] given [22, 29, 49]
+QB 24.01 60 n 56 happened [29, 25, 46] two [23, 28, 49] three-way [22, 28, 49] given [22, 28, 49]
+RB 1 24 n 160 happened [36, 16, 48] two [37, 16, 48] three-way [37, 16, 47] given [36, 16, 48]
+RB 24.01 60 n 165 happened [28, 24, 48] two [29, 26, 45] three-way [29, 25, 46] given [30, 25, 45]
+WR 1 24 n 124 happened [31, 19, 51] two [29, 19, 52] three-way [29, 20, 51] given [29, 20, 52]
+WR 24.01 60 n 214 happened [24, 25, 50] two [25, 26, 49] three-way [25, 26, 49] given [25, 26, 49]
+TE 1 24 n 17 happened [12, 35, 53] two [24, 33, 43] three-way [24, 34, 42] given [24, 34, 43]
+TE 24.01 60 n 57 happened [28, 32, 40] two [20, 33, 47] three-way [20, 34, 46] given [20, 34, 47]
+two middle said->happened [(12, 17, 120), (22, 21, 238), (27, 29, 597), (31, 32, 716), (34, 29, 477), (35, 35, 239)]
+three-way middle said->happened [(14, 16, 120), (21, 22, 238), (27, 29, 597), (31, 31, 716), (34, 32, 477), (36, 31, 239)]
+given middle said->happened [(14, 18, 120), (21, 21, 238), (27, 29, 597), (31, 31, 716), (34, 31, 477), (36, 34, 239)]
+---low end
+under 0.05: n 15  happened flop/short/beat [8, 1, 6]  two [43.6, 2.8, 53.5]  given [38.5, 8.0, 53.5]  three-way [41.5, 8.4, 50.1] pos {'QB': 0, 'RB': 14, 'WR': 1, 'TE': 0}
+under 0.08: n 28  happened flop/short/beat [13, 4, 11]  two [44.0, 4.9, 51.2]  given [39.8, 9.0, 51.2]  three-way [42.5, 9.4, 48.1] pos {'QB': 0, 'RB': 25, 'WR': 3, 'TE': 0}
+under 0.11: n 43  happened flop/short/beat [18, 7, 18]  two [42.9, 6.6, 50.4]  given [39.6, 10.0, 50.4]  three-way [41.8, 10.3, 47.9] pos {'QB': 0, 'RB': 38, 'WR': 5, 'TE': 0}
+under 0.14: n 63  happened flop/short/beat [23, 9, 31]  two [40.2, 8.5, 51.3]  given [37.6, 11.1, 51.3]  three-way [39.2, 11.4, 49.4] pos {'QB': 0, 'RB': 51, 'WR': 12, 'TE': 0}
+given v two, log loss summed by season [-0.25, 0.0, 0.04, -0.03, 0.24, -0.17, 0.04, -0.04, -0.11, 1.4, 0.1, -0.41, -0.06, -0.13] better in 6 of 14
+flop moves by more than 2 points for 39 of 2386

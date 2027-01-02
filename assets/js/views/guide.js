@@ -41,25 +41,28 @@ export function guide(x) {
   const on = k => ranked.filter(r => lists.get(r.id) === k && !kept.has(r.id)), keptOn = k => ranked.filter(r => lists.get(r.id) === k && kept.has(r.id)).length;
 
   // ---------- one man, on Targets, Avoids or Late round ----------
-  const MAIN = { target: ['beat', 'beats his price'], avoid: ['flop', 'flops'], dart: ['start', 'becomes a starter'] };
+  const MAIN = { target: 'beat', avoid: 'flop', dart: 'start' };   // what each list is sorted on
+  // his three chances, a coloured square each (owner, Jan 1 2027: "turn those into 3 squares (one red, one yellow, and one green and put the percentage for each in the square)"). Whole numbers that add up to 100.
+  // The middle one is short of his price by less than a flop (preseason.py FLOP, 2 points a week): a man who beats it by any amount is in the green, so red and yellow together are his chance of falling short
+  const SQ = [['flop', 'lo', 'Flops'], ['near', 'mid', 'Short'], ['beat', 'hi', 'Beats']], chances = r => { const f = Math.round(100 * r.flop), b = Math.round(100 * r.beat); return { flop: f, beat: b, near: Math.max(0, 100 - f - b) }; };
   const RIGHT = { target: r => r.vs_price > 0, avoid: r => r.vs_price < 0, dart: r => !!r.starter };
   function man(r, k) {
-    const [f, b] = [r.flop, r.beat], mid = Math.max(0, 1 - f - b), w = Math.max(1, Math.round(r.adjAdp)), far = Math.abs(r.price - r.adjAdp) >= N - 0.01;
+    const c = chances(r), line = `lops (2+ points a week short) ${c.flop}%, a little short ${c.near}%, beats his price ${c.beat}%`, w = Math.max(1, Math.round(r.adjAdp)), far = Math.abs(r.price - r.adjAdp) >= N - 0.01;
     const signs = (r.reasons || []).map(t => ({ t: t.replace(/\s*[▲▼]/, ''), up: t.includes('▲'), dn: t.includes('▼') })).filter(s => s.up || s.dn).slice(0, 4);
     const flip = k === 'target' ? (w === 1 ? ['Worth the ', B('first pick'), ' of the draft.'] : far ? ['Worth taking up to a round early, from about ', B(`pick ${w}`), '. We never go further than that.'] : ['Worth taking from about ', B(`pick ${w}`), '. If he climbs past that, leave him.'])
       : k === 'avoid' ? (far ? ['Wait a full round, until about ', B(`pick ${w}`), '. We never move anyone further than that.'] : ['Wait until about ', B(`pick ${w}`), '. Before that, let someone else take him.']) : null;
     const went = x.look && Number.isFinite(r.vs_price) ? RIGHT[k](r) : null, id = `${k}:${r.id}`;
     return h('details', { class: 'gd-man', 'data-man': r.id, 'data-list': k, open: G.open.has(id) || null, ontoggle: e => { G.open[e.currentTarget.open ? 'add' : 'delete'](id); } },
       h('summary', {}, mark(r.pos, 1), h('div', { class: 'gd-nm' }, h('b', {}, r.name, ...inj(r)), h('span', { class: 'gd-q' }, k === 'dart' ? `${r.team || 'FA'}, goes at ${Math.max(1, Math.round(r.price))}` : `${r.team || 'FA'}, goes at ${Math.max(1, Math.round(r.price))}, worth ${w}`)),
-        h('div', { class: 'gd-bar', 'aria-hidden': 'true' }, ...(k === 'dart' ? [h('i', { class: 'st', style: `width:${r.start * 100}%` }), h('i', { class: 'mid', style: `width:${100 - r.start * 100}%` })] : [h('i', { class: 'lo', style: `width:${f * 100}%` }), h('i', { class: 'mid', style: `width:${mid * 100}%` }), h('i', { class: 'hi', style: `width:${b * 100}%` })])),
-        h('div', { class: 'gd-big' }, h('b', { 'data-main': '1' }, pc(r[MAIN[k][0]])), went === null ? null : h('span', { class: went ? 'gd-up' : 'gd-dn' }, went ? '✓ right' : '✗ wrong'))),
+        h('div', { class: 'gd-sq', role: 'img', 'aria-label': k === 'dart' ? `becomes a starter ${pc(r.start)}` : `f${line}` }, ...(k === 'dart' ? [h('i', { class: 'st', 'data-main': '1' }, pc(r.start))] : SQ.map(([key, cls]) => h('i', { class: cls, 'data-main': key === MAIN[k] ? '1' : null }, `${c[key]}%`)))),
+        went === null ? null : h('span', { class: `gd-went ${went ? 'gd-up' : 'gd-dn'}` }, went ? '✓' : '✗', h('span', { class: 'sr-only' }, went ? ' right' : ' wrong'))),
       h('div', { class: 'gd-more' },
-        h('p', { class: 'gd-q' }, `${NAME[r.pos][1][0].toUpperCase()}${NAME[r.pos][1].slice(1)}, ${[r.team || 'FA', r.rookie ? 'rookie' : r.age].filter(Boolean).join(', ')}. Goes at ${at(r.price)}${k === 'dart' ? '' : `, worth ${at(w)}`}. Flops ${pc(f)}, close to his price ${pc(mid)}, beats it ${pc(b)}.`),
+        h('p', { class: 'gd-q' }, `${NAME[r.pos][1][0].toUpperCase()}${NAME[r.pos][1].slice(1)}, ${[r.team || 'FA', r.rookie ? 'rookie' : r.age].filter(Boolean).join(', ')}. Goes at ${at(r.price)}${k === 'dart' ? '' : `, worth ${at(w)}`}. F${line}.`),
         h('div', { class: 'gd-pills' }, ...(signs.length ? signs.map(s => h('span', { class: `gd-pl ${s.up ? 'up' : 'dn'}` }, `${s.up ? '▲' : '▼'} ${s.t}`)) : [h('span', { class: 'gd-q' }, 'No strong sign either way: his odds come from his price.')])),
         flip ? h('p', { class: 'gd-flip' }, ...flip) : null,
         went === null ? null : h('p', { class: 'gd-flip', 'data-went': went ? '1' : '0' }, h('span', { class: went ? 'gd-up' : 'gd-dn' }, went ? '✓ Right. ' : '✗ Wrong. '), k === 'dart' ? (went ? 'He became a weekly starter. ' : 'He didn’t become a weekly starter. ') : '', r.gp ? `${sg(r.vs_price)} points a week against his price, ${r.gp} game${r.gp === 1 ? '' : 's'}.` : 'He didn’t play.')));
   }
-  const men = (title, rows, k) => h('section', { class: 'gd-card gd-list' }, h('div', { class: 'gd-lh' }, h('h3', {}, title), h('span', { class: 'gd-q' }, MAIN[k][1])), rows.length && k !== 'dart' ? h('p', { class: 'gd-kl', 'data-key': '1' }, h('i', { class: 'lo' }), 'flops', h('i', { class: 'mid' }), 'close to his price', h('i', { class: 'hi' }), 'beats it') : null, ...(rows.length ? rows.map(r => man(r, k)) : [h('p', { class: 'gd-q' }, 'Nobody.')]));
+  const men = (title, rows, k) => h('section', { class: `gd-card gd-list${x.look ? ' back' : ''}${k === 'dart' ? ' one' : ''}` }, h('div', { class: 'gd-lh' }, h('h3', {}, title), rows.length ? h('div', { class: 'gd-sqh', 'data-key': '1', 'aria-hidden': 'true' }, ...(k === 'dart' ? [h('span', {}, 'Becomes a starter')] : SQ.map(([key, , t]) => h('span', { class: key === MAIN[k] ? 'on' : null }, t)))) : null), ...(rows.length ? rows.map(r => man(r, k)) : [h('p', { class: 'gd-q' }, 'Nobody.')]));
   const H = (t, ...more) => h('h3', { class: 'gd-sec' }, t, ...more);
   const byRounds = k => { const rows = on(k).sort((a, b) => (k === 'target' ? b.beat - a.beat : b.flop - a.flop)), early = r => round(r.price) <= 5, n = keptOn(k);
     return [h('div', { class: 'gd-lists' }, men('Rounds 1 to 5', rows.filter(early), k), men(`Rounds 6 to ${TARGET_ROUNDS}`, rows.filter(r => !early(r)), k)), n ? h('p', { class: 'gd-q', 'data-kept-note': '1' }, `${n} more ${n === 1 ? 'is' : 'are'} kept in your league.`) : null]; };
@@ -106,7 +109,7 @@ export function guide(x) {
   // ---------- the tabs ----------
   const V = {
     target: () => [say('Players we like more than their price', 'Our targets beat their price ', B(pc(T.rate.target)), ` of the time in ${span} (${nT} players). A typical player did ${pc(usual)} of the time. That means more points a week than players drafted there usually score. We never move a player more than one round from his price.`), ...byRounds('target')],
-    avoid: () => [say('Players who cost too much', 'These came up short of their price ', B(pc(T.rate.avoid)), ` of the time in ${span} (${nA} players). A typical player did ${pc(1 - usual)} of the time. A flop is at least two points a week under his price.`,
+    avoid: () => [say('Players who cost too much', 'These came up short of their price ', B(pc(T.rate.avoid)), ` of the time in ${span} (${nA} players). A typical player did ${pc(1 - usual)} of the time. Red and yellow together are his chance of falling short, and red is a flop: two or more points a week under his price.`,
       ...(facts ? [' ', B(`${Math.round(facts.flop.avoid)}%`), ` of them flopped, against ${Math.round(facts.flop.all)}% of everyone in rounds 1 to ${TARGET_ROUNDS}.`] : []), ' We tried to build a separate bust list from age, injuries, workload and touchdowns, and it did no better than this one.'), ...byRounds('avoid')],
     dart: () => [say('Dart throws for the last rounds', B('No proven edge here.'), ` ${pc(T.rate.dart)} of our late picks became starters, against ${pc(T.dart.byAdp / (T.dart.n || 1))} for simply taking the next player in draft order. We’ve tried four ways to beat that and none did. Use this as a list of names, not a ranking, and drop these players first when a better free agent shows up.`),
       h('div', { class: 'gd-lists' }, ...QB_TE.map(p => men(NAME[p][0], on('dart').filter(r => r.pos === p).sort((a, b) => b.start - a.start), 'dart')))],

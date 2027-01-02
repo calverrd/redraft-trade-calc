@@ -57,6 +57,14 @@ Checked: `tests/site/check_guide_page.mjs` (201 checks in four parts; phone, des
 
 **December 31, the shorter page.** Shown the first version beside it on a phone, the owner: "Yes. I like the compressed shorter version." Targets, Avoids and Late round are one line a player (where he goes, where he's worth taking, a bar and his odds; the reasons open under him). My picks: rounds 1 to 3 are open, the others are one line that names up to three men, targets first. Three rounds and three names are display choices. No number, list or order changed. The checks are 218 now (60, 55, 29, 74).
 
+**January 1, three squares for the bar.** The owner: "on the red, grey, and green bars, turn those into 3 squares (one red, one yellow, and one green and put the percentage for each in the square)." Targets and Avoids have them, under the headings Flops, Short and Beats; the one a list is sorted on is in bold. The big number beside the bar went, because it stood in a square already. Late round has one chance, so one box. The three are whole numbers that add up to 100, and the words under a man say the same three.
+
+The middle one used to read "close to his price". It isn't: a man who beats his price by any amount is in the green, so the middle is short of it by less than a flop (2 points a week). It says "a little short" now, and Avoids says that red and yellow together are his chance of falling short. No number, list or order changed.
+
+The middle is what the two odds fits leave over, and nobody had graded it. `scripts/backtests/middle_chance/read.py` (a reading, 2,386 men of the top 200, 2012-2025, each season unseen): in order of what it says, 12, 22, 27, 31, 34 and 35 in 100; what happened, 17, 21, 29, 32, 29 and 35. It's low at the very bottom, mostly first-round backs: 15 men were under 5%, and 1 of them ended there (8 flopped, 6 beat their price). Two other forms, one fit for all three and the flop given that he falls short, do no better (log loss 1.0484 and 1.0485 against 1.0487; the second is ahead in 6 of 14 seasons), so the odds stay as they are.
+
+The page's test has 233 checks now, and three faults put in by hand (two green squares, sums off 100, numbers under the wrong heading) are caught.
+
 Not checked by a second model yet.
 
 ## First check (Fable, December 30, stopped on its usage limit before a verdict)

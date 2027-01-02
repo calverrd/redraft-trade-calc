@@ -17,7 +17,7 @@ import { pollEspnDraft } from '../adapters/espn.js?v=c5f8658f';
 import { nextDraft } from './nextDraft.js?v=f3a17d9c';
 import { fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=bdb68c3c';
 import { boardNow } from '../engines/editions.js?v=aef78a42';
-import { LIST_BADGE } from './preseason.js?v=f7521e66';
+import { LIST_BADGE } from './preseason.js?v=cce44aa8';
 
 // Polling interval while a draft is on: 10 s for Sleeper (a pick clock is usually 30 s or more, so a new pick shows
 // within a third of one); 20 s for ESPN (each poll re-reads the whole league). Judgement, not measured.
