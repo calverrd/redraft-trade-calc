@@ -1,6 +1,6 @@
 // A keeper league that has moved here from ESPN (Dec 31, 2026; the owner's auction league will): its last season there, read once and kept on this device.
 // Sleeper starts such a league with nothing behind it, so nobody would have a price and somebody kept twice already would look keepable again.
-import { fetchEspnLeague, espnKeeperHistory, PAST_VIEWS } from '../adapters/espn.js?v=f8e07162';
+import { fetchEspnLeague, espnKeeperHistory, PAST_VIEWS } from '../adapters/espn.js?v=ca0dd747';
 
 const KEY = 'rtc_keeper_before';
 const all = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } };

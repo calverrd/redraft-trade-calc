@@ -163,8 +163,10 @@ for (const [label, tbl, settings, st] of [['made-up league', table, state.settin
   const st = structuredClone(state);
   st.draft = { ...st.draft, draftId: 'd1', status: 'drafting', lastPickSeen: 2, picks: st.draft.picks.filter(p => p.pickNo <= 2) };
   const t = st.teams[0].teamId, known = Object.keys(st.players).find(id => !st.draft.picks.some(p => p.playerId === id));
+  const first = st.draft.picks.find(p => p.pickNo === 1), second = st.draft.picks.find(p => p.pickNo === 2);
   const raw = [
-    { pick_no: 2, round: 1, roster_id: t, player_id: st.draft.picks.find(p => p.pickNo === 2).playerId, metadata: { position: 'WR' } },   // already on the board
+    { pick_no: 1, round: first.round, roster_id: first.teamId, player_id: first.playerId, is_keeper: first.isKeeper, metadata: { amount: first.amount, position: 'RB' } },
+    { pick_no: 2, round: 1, roster_id: second.teamId, player_id: second.playerId, is_keeper: second.isKeeper, metadata: { amount: second.amount, position: 'WR' } },   // already on the board
     { pick_no: 3, round: 1, roster_id: t, player_id: known, metadata: { amount: '12' } },
     { pick_no: 4, round: 1, roster_id: t, player_id: '99001', metadata: { first_name: 'New', last_name: 'Rookie', position: 'RB', team: 'NYJ' } },
     { pick_no: 5, round: 1, roster_id: t, player_id: '99002', metadata: { first_name: 'Line', last_name: 'Backer', position: 'LB' } },
@@ -175,6 +177,28 @@ for (const [label, tbl, settings, st] of [['made-up league', table, state.settin
   ok(st.players['99001']?.name === 'New Rookie' && st.players['99001'].pos === 'RB', "poll: a player newer than players.json is filled from the pick's own data, as a sync does");
   ok(!st.players['99002'] && st.draft.lastPickSeen === 5, 'poll: a non-fantasy pick is left out, and lastPickSeen moves past it (not read again)', String(st.draft.lastPickSeen));
   ok((await pollSleeperDraft(st, { index, fetchJson: async () => raw })).length === 0 && st.draft.picks.length === 4, 'poll: reading the same picks again adds nothing');
+}
+
+// ---------- a live draft follows its league: undone, changed and restarted picks ----------
+{
+  const { pollSleeperDraft, sleeperLeagueNow } = await import('../../assets/js/adapters/sleeper.js');
+  const st = structuredClone(state), [t1, t2] = st.teams.map(t => t.teamId), ids = Object.keys(st.players).slice(0, 5), P = (no, id, team = t1, more = {}) => ({ pick_no: no, round: 1, roster_id: team, player_id: id, metadata: { amount: '10' }, ...more });
+  st.draft = { ...st.draft, draftId: 'follow1', status: 'drafting', lastPickSeen: 0, picks: [] };
+  const read = raw => pollSleeperDraft(st, { index, fetchJson: async () => raw }), now = () => st.draft.picks.slice().sort((a, b) => a.pickNo - b.pickNo).map(p => `${p.pickNo}:${ids.indexOf(p.playerId)}`).join();
+  await read([P(1, ids[0]), P(2, ids[1]), P(3, ids[2])]); ok(now() === '1:0,2:1,3:2', 'follow: three picks', now());
+  await read([P(1, ids[0]), P(2, ids[1])]); ok(now() === '1:0,2:1,3:2', 'follow: one short answer takes nothing off', now());
+  await read([P(1, ids[0]), P(2, ids[1]), P(3, ids[2])]); await read([P(1, ids[0]), P(2, ids[1])]); ok(now() === '1:0,2:1,3:2', 'follow: nor do two with a full one between', now());
+  await read([P(1, ids[0]), P(2, ids[1])]); ok(now() === '1:0,2:1' && st.draft.lastPickSeen === 2, 'follow: a pick undone comes off at the second read without it', `${now()} ${st.draft.lastPickSeen}`);
+  await read([P(1, ids[0]), P(2, ids[1]), P(3, ids[2])]); await read([P(1, ids[0]), P(2, ids[1]), P(4, ids[2])]); ok(now() === '1:0,2:1,4:2', 'follow: a player moved to another number is there once', now());
+  const ch = await read([P(1, ids[0], t2, { metadata: { amount: '33' } }), P(2, ids[1], t1, { is_keeper: true }), P(4, ids[2])]), p = n => st.draft.picks.find(x => x.pickNo === n); ok(ch.length === 2 && p(1).teamId === t2 && p(1).amount === 33 && p(2).isKeeper && st.draft.picks.length === 3, 'follow: a price, a team or a keeper put right', JSON.stringify(ch));
+  const lb = P(4, '99002', t1, { metadata: { first_name: 'Line', last_name: 'Backer', position: 'LB' } }); await read([P(1, ids[0]), P(2, ids[1]), lb]); await read([P(1, ids[0]), P(2, ids[1]), lb]); ok(now() === '1:0,2:1' && st.draft.lastPickSeen === 4, 'follow: made over with a man this site leaves out', now());
+  await read([]); ok(now() === '1:0,2:1', 'follow: one empty answer keeps the board', now()); await read(null); await read([]); ok(!st.draft.picks.length && st.draft.lastPickSeen === 0, 'follow: started over, the board is empty', now());
+  const body = { [`/league/${st.leagueId}`]: { draft_id: 'new9' }, [`/league/${st.leagueId}/traded_picks`]: [{ season: '2026', round: 2, roster_id: t1, owner_id: t2 }] }, L = await sleeperLeagueNow(st, { fetchJson: async q => body[q] });
+  ok(L.moved && L.draftId === 'new9' && JSON.stringify(st.tradedPicks) === JSON.stringify([{ season: 2026, round: 2, originalTeamId: t1, ownerTeamId: t2 }]), 'follow: a pick traded during the draft, and the league\'s new draft', JSON.stringify(st.tradedPicks));
+  const L2 = await sleeperLeagueNow(st, { fetchJson: async () => { throw new Error('down'); } }); ok(!L2.moved && L2.draftId === null && st.tradedPicks.length === 1, 'follow: a failed read changes nothing');
+  // every live read has an end and skips the cache
+  const real = globalThis.fetch, asked = []; globalThis.fetch = async (u, o) => { asked.push([u, o]); return { ok: true, json: async () => [] }; }; await pollSleeperDraft(st, { index }); globalThis.fetch = real;
+  ok(asked.length === 1 && asked[0][1].signal instanceof AbortSignal && asked[0][1].cache === 'no-store' && /\?t=\d+$/.test(asked[0][0]), 'follow: a live read has a time limit and skips the cache', JSON.stringify(asked[0]));
 }
 
 // ---------- the board ----------

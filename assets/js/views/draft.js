@@ -7,23 +7,26 @@
 // After the season's draft is done, "Next draft" plans the next one: the Keepers tab's keepers (its locks and picks)
 // placed in the round or at the price they cost, in the projected draft order.
 import { h, ACC, warnings, segGroup, segBtn, searchKey } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, myTeam, teamName } from '../model.js?v=d2f7d550';
+import { getModel, fmt, myTeam, teamName } from '../model.js?v=0e2d208b';
 import { save, load } from '../state/leagueState.js?v=08fe8704';
 import { ALPHA, TILT, oneQb, marketDollars, draftValues, draftVorp, baseDollars, keeperInflation, liveInflation } from '../engines/auction.js?v=464f5b72';
-import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=d7b332d7';
+import { boardGrid, rosterNeeds, bestAvailable, drainNominations } from '../engines/draft.js?v=21ce9f1d';
 import { boardOdds, SLID } from '../engines/availability.js?v=ca69738f';
-import { assist, auctionAssist, openStarts, withHand, withSold, saleProblem, byName, COSTLY } from '../engines/assistant.js?v=5818bf62';
-import { pollSleeperDraft, sleeperDraftNow } from '../adapters/sleeper.js?v=dc398778';
-import { pollEspnDraft } from '../adapters/espn.js?v=f8e07162';
-import { nextDraft } from './nextDraft.js?v=9d791b52';
+import { assist, auctionAssist, openStarts, withHand, withSold, saleProblem, byName, COSTLY } from '../engines/assistant.js?v=c0ffb403';
+import { pollSleeperDraft, sleeperDraftNow, sleeperLeagueNow } from '../adapters/sleeper.js?v=f89ec6a4';
+import { pollEspnDraft } from '../adapters/espn.js?v=ca0dd747';
+import { ESPN_WORKER_URL } from '../config.js?v=80027ecf';
+import { nextDraft } from './nextDraft.js?v=745a47ba';
 import { fitFor, priceAge, isSuperflex } from '../engines/preseason.js?v=99d3a025';
 import { boardNow } from '../engines/editions.js?v=51256a8b';
-import { LIST_BADGE } from './preseason.js?v=bec548c8';
+import { LIST_BADGE } from './preseason.js?v=1c2608c0';
 
 // How often new picks are read while a draft is on (Jan 1 2027, the owner: "update basically constantly during a draft"): every 3 s from Sleeper (two small
 // reads, 40 a minute; Sleeper asks for under 1,000) and every 5 s from ESPN (the draft's part of the league only). Before a draft starts, and after a read that
 // failed, WAIT_MS: nothing is going on, or the site needs a rest. Judgement, not measured.
 export const POLL_MS = { sleeper: 3000, espn: 5000 }, WAIT_MS = { sleeper: 10000, espn: 20000 };
+// Who owns the draft's picks now, and whether the league has started a new draft: Sleeper, every 30 s (two more small reads). Judgement.
+const LEAGUE_MS = 30000;
 // Display only: 40 best-available rows, 60 auction prices, slider steps of 0.05 (judgement: enough to scroll a round or
 // two ahead without a long page).
 
@@ -79,7 +82,7 @@ export async function render(el) {
   const lastNo = () => state.draft.picks.reduce((m, p) => Math.max(m, p.isKeeper ? 0 : p.pickNo || 0), 0);   // a keeper sits at his pick from the start
   const joined = auction ? withSold : withHand;   // how the league's own picks replace the ones marked by hand
   // opens on the next-draft plan once a keeper league's draft is done; a redraft league has no plan, so it stays on the board
-  const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, tilt: TILT.default, spread: 'top', q: '',
+  const S = { view: state.draft.status === 'complete' && state.mode === 'keeper' ? 'plan' : 'live', pos: 'All', needOnly: false, alpha: ALPHA.default, tilt: TILT.default, spread: 'top', look: '',
     board: viewSaved(), open: null, hand: handSaved(state.draft.draftId), sale: null, every: false, moreP: false, moreO: false };
 
   // the next draft's keepers, from the Keepers tab (its rules and locks); keeper leagues only
@@ -88,7 +91,7 @@ export async function render(el) {
   const body = h('div', { class: 'space-y-4' }), warn = warnings(m.notes(['league', 'values']));
   if (warn) el.append(warn);
   el.append(body);
-  let timer = null, pollFailed = false;
+  let timer = null, pollFailed = false, newDraft = false;
 
   function draw() {
     const P = S.view === 'plan' ? plan() : null;
@@ -112,6 +115,7 @@ export async function render(el) {
     if (live && pollFailed) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-poll-error': '1' }, state.platform === 'espn'
       ? "Couldn't read new picks. A private ESPN league can't be followed live (your cookies aren't kept): mark players as they go with Gone, or sync it again on My League."
       : "Couldn't read new picks just now; trying again."));
+    if (live && newDraft) kids.push(h('p', { class: 'text-sm text-amber-700 dark:text-amber-300', 'data-new-draft': '1' }, 'Your league has started a new draft on Sleeper. Sync it again on My League to follow that one.'));
     if (!live && !P) kids.push(h('p', { class: 'text-sm' }, 'Not a keeper league: the next draft starts empty.'));
     if (live && !state.draft.draftId && !state.draft.picks.length) kids.push(h('p', { class: 'text-sm' }, "This league has no draft set up yet. Once it does, sync the league again and the board shows it."));
 
@@ -125,9 +129,9 @@ export async function render(el) {
     // your needs count your picks so far, or in the plan your planned keepers
     if (!auction) kids.push(bestPanel(taken, live ? picks : keepers.map(k => ({ playerId: k.playerId, teamId: k.teamId })), orders.get(live ? state.season : P?.season ?? state.season + 1)));
     // a new pick redraws the page: what was scrolled sideways stays where it was
-    const wide = () => [...body.querySelectorAll('.overflow-x-auto')], was = wide().map(e => e.scrollLeft), typing = document.activeElement?.dataset?.sale;
+    const wide = () => [...body.querySelectorAll('.overflow-x-auto')], was = wide().map(e => e.scrollLeft), typing = ['sale', 'look'].map(k => [k, document.activeElement?.dataset?.[k]]).find(x => x[1]);
     body.replaceChildren(...kids.filter(Boolean)); if (was.some(Boolean)) wide().forEach((e, i) => { if (was[i]) e.scrollLeft = was[i]; });
-    if (typing) body.querySelector(`[data-sale="${typing}"]`)?.focus({ preventScroll: true });   // a pick that lands while a sale is being typed doesn't take the keyboard away
+    if (typing) body.querySelector(`[data-${typing[0]}="${typing[1]}"]`)?.focus({ preventScroll: true });   // a pick that lands while something is being typed doesn't take the keyboard away
   }
 
   // marking a player as gone puts him at the pick that's up; the league's own pick takes its place when it comes
@@ -158,23 +162,25 @@ export async function render(el) {
   /** The draft assistant: your next pick, what your team still needs, and at each position the best left by ADP, his chance to last to the pick after,
    *  and what waiting costs. Our calls are tags; nothing here is a call on who to take. */
   function assistant(list, O, picks, grid) {
-    const me = myCells(O); if (O.done || !me.length) return null;
+    const me = myCells(O), made = S.view === 'live' ? picks.filter(p => !p.isKeeper).sort((a, b) => a.pickNo - b.pickNo).pop() : null;
+    const last = made ? h('p', { class: NOTE, 'data-last': String(made.pickNo) }, `Last pick: ${cellLabel(made)} ${nameOf(made.playerId)} to ${teamName(state, made.teamId)}${made.hand ? ' (marked by you)' : ''}`, S.hand.length ? [' ', h('button', { type: 'button', 'data-undo': '1', class: 'rounded px-2 py-1 bg-slate-100 dark:bg-slate-800', onclick: () => { setHand(S.hand.slice(0, -1)); draw(); } }, `Undo ${short(nameOf(S.hand[S.hand.length - 1].playerId))}`)] : null) : null;
+    // your picks are all in: a player marked by mistake can still be taken back
+    if (O.done || !me.length) return last && canMark() && S.hand.length ? h('section', { class: PANEL, style: 'border-left:4px solid #D97757', 'aria-label': 'Draft assistant', 'data-next': 'none' }, h('p', {}, h('b', {}, 'You have no picks left')), last) : null;
     const c = me[0], away = O.open.filter(x => x.pickNo < c.pickNo).length, up = c.pickNo === O.now, open = openStarts(picks.filter(p => p.teamId === mine).map(p => posOf(p.playerId) || list.rows.find(r => r.id === p.playerId)?.pos), state.settings.starterSlots);
     const A = assist({ rows: list.rows, odds: O, mine: me.map(x => x.pickNo), open }), then = me[1] ? cellLabel(me[1]) : '', worst = A.tiles.filter(x => x.lost != null).reduce((a, b) => (!a || b.lost > a.lost ? b : a), null);
-    const made = S.view === 'live' ? picks.filter(p => !p.isKeeper).sort((a, b) => a.pickNo - b.pickNo).pop() : null;
     const box = p => h('span', { class: 'hm rounded-md py-0.5 text-xs font-bold tabular-nums text-center shrink-0 w-11', style: heat(p) }, pct(p)), cols = [away ? cellLabel(c) : '', then].filter(Boolean);
     const man = ({ row: r, here, back }) => h('li', { class: 'flex items-center gap-1.5 py-1', 'data-man': r.id }, h('div', { class: 'min-w-0 flex-1' }, h('div', { class: 'truncate font-semibold' }, r.name),
       h('div', { class: NOTE }, `${list.adp ? 'ADP' : 'Rank'} ${fmt(r.price, 1)}`, r.inj ? ` · ${r.inj}` : '', badge(list.lists.get(r.id)))), away ? box(here) : null, back == null ? null : box(back), goneBtn(r, O, grid));
     return h('section', { class: PANEL, style: 'border-left:4px solid #D97757', 'aria-label': 'Draft assistant', 'data-next': '1' },
       h('p', {}, h('b', {}, up && state.draft.status === 'drafting' && S.view === 'live' ? `You're on the clock at ${cellLabel(c)}` : `Your next pick: ${cellLabel(c)}`), h('span', { class: 'text-sm text-slate-500' }, away ? ` · ${away} pick${away === 1 ? '' : 's'} away` : up ? ' · up now' : '')),
-      made ? h('p', { class: NOTE, 'data-last': String(made.pickNo) }, `Last pick: ${cellLabel(made)} ${nameOf(made.playerId)} to ${teamName(state, made.teamId)}${made.hand ? ' (marked by you)' : ''}`, S.hand.length ? [' ', h('button', { type: 'button', 'data-undo': '1', class: 'rounded px-2 py-1 bg-slate-100 dark:bg-slate-800', onclick: () => { setHand(S.hand.slice(0, -1)); draw(); } }, `Undo ${short(nameOf(S.hand[S.hand.length - 1].playerId))}`)] : null) : null,
+      last,
       h('p', { class: `mt-1 text-sm ${A.late && open.length ? 'text-rose-700 dark:text-rose-300 font-semibold' : ''}`, 'data-needs': '1' }, open.length ? `Still to start: ${open.map(spotName).join(', ')}. ${me.length} pick${me.length === 1 ? '' : 's'} left${A.late ? ', so each one has to fill a spot' : ''}.` : `Your starting lineup is full. ${me.length} pick${me.length === 1 ? '' : 's'} left for the bench.`),
       A.best ? h('p', { class: 'text-sm', 'data-first': A.best.id }, `${away ? 'Likely best left' : 'Best left'} by ${list.adp ? 'ADP' : 'market value'}: `, h('b', {}, A.best.name), ` (${A.best.pos})${away ? `, ${pct(A.sure)} to be there` : ''}`) : null,
       h('div', { class: 'mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5', 'data-wait': '1' }, ...A.tiles.map(x => posTile(x,
         h('div', { class: 'flex items-center gap-1.5' }, ...posHead(x),...(x.men.length ? cols.map(k => h('span', { class: `${NOTE} w-11 text-center shrink-0` }, k)) : []), canMark() && x.men.length ? h('span', { class: 'w-12 shrink-0', 'aria-hidden': 'true' }) : null),
         x.men.length ? h('ul', {}, ...x.men.map(man)) : h('p', { class: `${NOTE} py-1` }, 'Nobody likely to be there.'),
         x.lost != null ? h('p', { class: `text-xs ${x === worst && x.lost >= COSTLY ? 'font-semibold text-rose-700 dark:text-rose-300' : 'text-slate-500 dark:text-slate-400'}`, 'data-lost': x.lost.toFixed(2) }, `Waiting to ${then}: ${lessBy(x.lost)} a week`) : null))),
-      h('p', { class: `${NOTE} mt-2` }, `${cols.length ? `The colored numbers are his chance to still be there at ${cols.join(' and ')}${then && away ? ', the second one if you pass on him at the first' : then ? ' if you pass on him now' : ''}. ` : ''}${then ? `Waiting is the points a week you'd expect to lose at that position by passing now. ` : ''}${list.lists.size ? 'Target and Avoid are our calls. Drafted straight off our list, 2012–2026, we about tied plain ADP, so use them to break a tie.' : ''}${canMark() ? ' Gone marks a player drafted if a pick is slow to show.' : ''}`));
+      h('p', { class: `${NOTE} mt-2` }, `${cols.length ? `The colored numbers are his chance to still be there at ${cols.join(' and ')}${then && away ? ', the second one if you pass on him at the first' : then ? ' if you pass on him now' : ''}. ` : ''}${then ? `Waiting is the points a week you'd expect to lose at that position by passing now. ` : ''}${list.lists.size ? `Target and Avoid are our calls. Drafted straight off our list${oneQb(state.settings) ? '' : ' in one-QB leagues'}, 2012–2026, we about tied plain ADP, so use them to break a tie.${oneQb(state.settings) ? '' : ' Superflex drafts are untested.'}` : ''}${canMark() ? ' Gone marks a player drafted if a pick is slow to show.' : ''}`));
   }
 
   const spotName = s => `${s.count} ${({ FLEX: 'flex', SF: 'superflex', RB_WR_FLEX: 'RB/WR flex', WR_TE_FLEX: 'WR/TE flex', DST: 'defense', K: 'kicker' })[s.slot] || s.slot}`;
@@ -199,6 +205,20 @@ export async function render(el) {
       h('button', { type: 'submit', 'data-sale-save': '1', class: `rounded px-3 py-1 text-sm ${ACC}` }, 'Save'), h('button', { type: 'button', 'data-sale-cancel': '1', class: 'rounded px-2 py-1 text-sm bg-slate-100 dark:bg-slate-800', onclick: close }, 'Cancel'),
       s.msg ? h('p', { class: 'w-full text-xs text-rose-700 dark:text-rose-300', role: 'alert' }, s.msg) : null);
   }
+  /** What one man would go for, for when he's nominated: the card's tiles show only three at each position. Typing changes the answers in place, not the page. */
+  function priceLookup({ left, price, max, full, mark, order }) {
+    const list = h('ul', { class: 'text-sm', 'data-look-list': '1' }), box = h('input', { type: 'search', 'data-look': '1', placeholder: 'Look up a price', 'aria-label': 'Look up what a player would go for', autocomplete: 'off', class: 'border rounded px-2 py-1 text-base bg-white dark:bg-slate-900 w-full' });
+    const row = ({ r, p }) => h('li', { class: 'flex items-center gap-1.5 py-1', 'data-look-man': r.id },
+      h('div', { class: 'min-w-0 flex-1' }, h('div', { class: 'truncate font-semibold' }, r.name), h('div', { class: NOTE }, `${r.pos}${r.nflTeam || r.team ? ` · ${r.nflTeam || r.team}` : ''}${!full && Math.round(p) > max ? ' · more than you can bid' : ''}`, badge(order?.lists.get(r.id)))),
+      h('span', { class: 'tabular-nums font-bold shrink-0' }, `$${fmt(Math.max(minBid, Math.round(p)))}`),
+      mark ? h('button', { type: 'button', 'data-look-gone': r.id, 'aria-label': `${r.name} is sold: say who got him and for how much`, class: 'shrink-0 w-12 rounded py-1 text-xs bg-slate-100 dark:bg-slate-800', onclick: () => { S.look = ''; openSale(r.id); } }, 'Gone') : null);
+    const show = () => {
+      const key = searchKey(S.look), hits = key.length < 2 ? [] : left.filter(r => searchKey(r.name).includes(key)).map(r => ({ r, p: price(r.id) || 0 })).sort((a, b) => b.p - a.p).slice(0, 5);
+      list.replaceChildren(...(key.length < 2 ? [] : hits.length ? hits.map(row) : [h('li', { class: `${NOTE} py-1` }, 'Nobody left by that name.')]));
+    };
+    box.value = S.look; box.addEventListener('input', () => { S.look = box.value; show(); }); show();
+    return h('div', { class: 'mt-2' }, box, list);
+  }
   const openSale = id => { S.sale = { id, q: '', team: '', amount: '', msg: '' }; draw(); body.querySelector(id ? '[data-sale="team"]' : '[data-sale="q"]')?.focus({ preventScroll: true }); };
   const unmark = id => { setHand(S.hand.filter(p => p.playerId !== id)); draw(); };
 
@@ -216,6 +236,7 @@ export async function render(el) {
       full ? null : h('p', { class: NOTE, 'data-over': String(A.over) }, A.over ? `${A.over} team${A.over === 1 ? '' : 's'} can bid more than you.` : 'Nobody can bid more than you.'),
       lastSale ? h('p', { class: NOTE, 'data-last-sale': lastSale.playerId }, `Last sale: ${nameOf(lastSale.playerId)} to ${teamName(state, lastSale.teamId)} for ${usd(lastSale.amount)}${lastSale.hand ? ' (marked by you)' : ''}`, mark && lastMark ? [' ', h('button', { type: 'button', 'data-undo': '1', class: small, onclick: () => unmark(lastMark.playerId) }, `Undo ${short(nameOf(lastMark.playerId))}`)] : null) : null,
       full ? null : h('p', { class: 'mt-1 text-sm', 'data-needs': '1' }, open.length ? `Still to start: ${open.map(spotName).join(', ')}.${need >= me.openSpots ? ' Every spot you have left has to fill one.' : ''}` : 'Your starting lineup is full. The rest is your bench.'),
+      priceLookup({ left, price, max: me.maxBid, full, mark, order }),
       h('div', { class: 'mt-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5' }, ...A.tiles.map(x => posTile(x, h('div', { class: 'flex items-center gap-1.5' }, ...posHead(x), x.men.length ? h('span', { class: NOTE }, 'goes for') : null, mark && x.men.length ? h('span', { class: 'w-12 shrink-0', 'aria-hidden': 'true' }) : null),
         x.men.length ? h('ul', {}, ...x.men.map(m => h('li', { class: 'py-1', 'data-man': m.row.id }, h('div', { class: 'flex items-center gap-1.5' }, h('div', { class: 'min-w-0 flex-1' }, h('div', { class: 'truncate font-semibold' }, m.row.name), h('div', { class: NOTE }, m.out ? 'more than you can bid' : m.row.nflTeam || m.row.team || 'FA', badge(order?.lists.get(m.row.id)))),
           h('span', { class: `tabular-nums font-bold shrink-0 ${m.out ? 'text-slate-500 dark:text-slate-400' : ''}`, 'data-price': String(m.price) }, usd(m.price)),
@@ -223,7 +244,7 @@ export async function render(el) {
         x.more ? h('p', { class: NOTE, 'data-more': '1' }, `${x.more} more left, the next about ${usd(x.next)}`) : null))),
       !mark ? null : S.sale && !shown.has(S.sale.id) ? h('div', { class: 'mt-2' }, S.sale.id ? h('p', { class: 'text-sm font-semibold' }, nameOf(S.sale.id)) : null, saleForm(teams, taken, others))
         : h('p', { class: 'mt-2' }, h('button', { type: 'button', 'data-other-sale': '1', class: small, onclick: () => openSale(null) }, 'Mark another sale')),
-      h('p', { class: `${NOTE} mt-2` }, `The price is about what he'd go for now, with the money and spots left in your league. Treat it as the most to pay.${order?.lists.size ? ' Target and Avoid are our calls, good for breaking a tie. They were tested in snake drafts, not auctions.' : ''}${mark ? ' Gone marks a player sold if a sale is slow to show; the league\'s own price replaces yours when it comes.' : ''}`));
+      h('p', { class: `${NOTE} mt-2` }, `The price is about what he'd go for now, with the money and spots left in your league. Treat it as the most to pay.${oneQb(state.settings) ? '' : " With two quarterbacks in play these prices haven't been tested against real auctions."}${order?.lists.size ? ' Target and Avoid are our calls, good for breaking a tie. They were tested in snake drafts, not auctions.' : ''}${mark ? ' Gone marks a player sold if a sale is slow to show; the league\'s own price replaces yours when it comes.' : ''}`));
   }
 
   /** Every player as a tile in ADP order; greyed out once he's drafted, so what's still lit is what's left. */
@@ -402,7 +423,7 @@ export async function render(el) {
   }
 
   // live polling while the draft is on (and while waiting for it to start), only while this tab is open
-  let polling = false, readAt = 0, rest = false;   // one poll at a time: a slow read (ESPN re-reads the whole league) never overlaps the next
+  let polling = false, seen = null, leagueAt = 0, readAt = 0, rest = false;   // one poll at a time: a slow read (ESPN re-reads the whole league) never overlaps the next
   const stop = () => { clearInterval(timer); document.removeEventListener('visibilitychange', back); };
   // a phone stops a page that isn't in front: coming back to it reads the picks at once
   const back = () => { if (document.visibilityState === 'visible') poll(true); };
@@ -412,20 +433,21 @@ export async function render(el) {
     if (!now && (state.draft.status !== 'drafting' || rest) && Date.now() - readAt < (WAIT_MS[state.platform] || WAIT_MS.espn)) return;
     polling = true; readAt = Date.now();
     try {
-      let added = [];
-      const look = () => `${state.draft.status}|${JSON.stringify(state.draft.slotToTeam)}`, before = look();   // (Dec 23, audit) "drafting now", and an order drawn since the sync, show with the next poll
+      const look = () => JSON.stringify([state.draft.status, state.draft.slotToTeam, state.draft.picks, state.tradedPicks, newDraft]), before = seen = seen ?? look();   // what the page last showed, so a read that fails halfway isn't lost; (Dec 23, audit) "drafting now", and an order drawn since the sync, show with the next poll; so does a pick undone or traded
       if (state.platform === 'sleeper') {
-        added = await pollSleeperDraft(state, { index });
+        const around = Date.now() - leagueAt >= LEAGUE_MS ? sleeperLeagueNow(state) : null;
+        await pollSleeperDraft(state, { index });
         const d = await sleeperDraftNow(state.draft.draftId);
         state.draft.status = d.status; if (Object.keys(d.slotToTeam).length) state.draft.slotToTeam = d.slotToTeam;
+        if (around) { const l = await around; leagueAt = Date.now(); if (l.draftId) newDraft = l.draftId !== state.draft.draftId; }
       } else if (state.platform === 'espn') {
-        added = await pollEspnDraft(state, { index });
+        await pollEspnDraft(state, { index, workerUrl: ESPN_WORKER_URL });
       }
       // the tab was left, or the league re-synced, while this read was out: its copy is stale, so don't save or draw
       if (!el.isConnected) { stop(); return; }
       const stored = load()?.state;
       if (stored && (stored.leagueId !== state.leagueId || stored.syncedAt !== state.syncedAt)) { stop(); return; }
-      const was = pollFailed, moved = added.length || look() !== before; pollFailed = rest = false;
+      const was = pollFailed, moved = (seen = look()) !== before; pollFailed = rest = false;
       if (moved || state.draft.status === 'complete') { try { save(state); } catch { /* not remembered */ } }
       if (moved || state.draft.status === 'complete' || was) draw();
       if (state.draft.status === 'complete') stop();

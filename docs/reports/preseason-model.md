@@ -250,3 +250,8 @@ Every number the page gives about how the calls did is read from `data/preseason
 - `tests/proj/test_build_stats.py`: a finished season is built again until it has its route counts.
 - `tests/site/check_draft_page.mjs` (57): the draft board in the tab's order, the fallback when the Pre-Season files can't be read, and an auction league's prices with the note about the badges.
 - Checked by hand: games missed and target share against the 2026 game logs for five players; and every player's team at kickoff against his first game, 2012-2026, since the new-team signal would leak if older files held a later team (2 of 2,571 differ, both players who really changed teams after kickoff rosters).
+
+## Two more for the spring refit (Neon's read of the guide, Jan 2, 2027)
+
+- **"Same team" means nothing before free agency.** In January nearly everybody is still on last season's team, so 68 players get its plus. Leave it out of the calls until free agency opens, or read it as unknown.
+- **Prime years for receivers turn around in rounds 6 to 10:** the weight is negative there, so a receiver can be an Avoid for being in his prime. Check the sign holds on later seasons; if not, take the range's own part out.

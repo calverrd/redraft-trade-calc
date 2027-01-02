@@ -2,7 +2,7 @@
 // Nothing here is a new call. The chance he's there is availability.js's race, targets and avoids are preseason.js's lists, and what waiting costs is waitCost.
 // It isn't a script to follow: of the eleven set plans played out over 15 seasons (data/preseason_model.json, plans), none was clearly better than taking the best man left.
 import { race, waitCost } from './availability.js?v=ca69738f';
-import { pickNoAt } from './draft.js?v=d7b332d7';
+import { pickNoAt } from './draft.js?v=21ce9f1d';
 import { QB_TE, DART_FROM_ROUND } from './preseason.js?v=99d3a025';
 
 /** All hand-set, no source: what gets a line. They move no call and no number. */

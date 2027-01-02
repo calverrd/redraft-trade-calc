@@ -3,6 +3,7 @@
 
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=08fe8704';
 import { playoffRounds } from '../engines/vorp.js?v=c2444648';
+import { followFeed } from '../engines/draft.js?v=21ce9f1d';
 
 const API = 'https://api.sleeper.app/v1';
 
@@ -79,9 +80,12 @@ export function playoffField(bracket, teams, size) {
 
 // Sleeper's servers answer with a saved copy: rosters up to 5 minutes old, a week's scores 1, and twice that or more after a quiet spell (their
 // cache-control, read Dec 22, 2026). fresh: for what a lineup is locked by, an address that changes every minute gets today's answer.
+// every read has an end (Jan 2 2027): one that never came back stopped the live draft for good. 15 s: judgement, a phone on a slow line; a usual read takes well under one
+const GIVE_UP_MS = 15000;
+// fresh: true = not older than a minute; 'live' = not from any cache (a draft going on)
 async function defaultFetchJson(path, fresh = false) {
   let r;
-  try { r = await fetch(API + path + (fresh ? `?t=${Math.floor(Date.now() / 60000)}` : '')); }
+  try { r = await fetch(API + path + (fresh ? `?t=${Math.floor(Date.now() / (fresh === 'live' ? 1000 : 60000))}` : ''), { ...(fresh === 'live' ? { cache: 'no-store' } : {}), signal: AbortSignal.timeout?.(GIVE_UP_MS) }); }
   catch { throw new Error("Couldn't reach Sleeper. Check your connection and try again."); }   // the browser's own message is just "Failed to fetch"
 
   if (!r.ok) throw new Error(`Sleeper ${path}: HTTP ${r.status}`);
@@ -202,8 +206,7 @@ export async function syncSleeper(leagueId, { fetchJson = defaultFetchJson, inde
   // the playoffs are on (or over): the real field
   const bracket = regEnd && currentWeek > regEnd ? playoffField(await fetchJson(`/league/${id}/winners_bracket`).catch(() => null), teams, num(st.playoff_teams)) : null;
 
-  const tradedPicks = (tradedRaw || []).filter(p => teamIds.has(String(p.roster_id)) && teamIds.has(String(p.owner_id)))
-    .map(p => ({ season: parseInt(p.season, 10), round: num(p.round), originalTeamId: String(p.roster_id), ownerTeamId: String(p.owner_id) }));
+  const tradedPicks = tradesOf(tradedRaw, teamIds);
 
   // draft picks; picked_by is a user id, roster_id the drafting team
   const pickMeta = new Map();
@@ -356,23 +359,27 @@ export async function sleeperKeeperHistory({ league, draft, picks, fetchJson, ro
  *  they're on the board that skipped every pick made before the last of them. */
 export async function pollSleeperDraft(state, { fetchJson = defaultFetchJson, index } = {}) {
   if (!state.draft.draftId) return [];
-  const raw = await fetchJson(`/draft/${state.draft.draftId}/picks`);
+  const raw = await fetchJson(`/draft/${state.draft.draftId}/picks`, 'live'); if (!Array.isArray(raw)) return [];
   const teamIds = new Set(state.teams.map(t => t.teamId));
-  const held = new Map(state.draft.picks.map(p => [p.pickNo, p.playerId]));
-  const seen = (raw || []).filter(p => p.player_id && num(p.pick_no) >= 1 && held.get(num(p.pick_no)) !== String(p.player_id) && teamIds.has(String(p.roster_id)));
-  const fresh = [];
-  for (const p of seen) {
+  const held = new Map(state.draft.picks.map(p => [p.pickNo, p.playerId])), made = raw.filter(p => p.player_id && num(p.pick_no) >= 1), feed = [];
+  for (const p of made.filter(p => teamIds.has(String(p.roster_id)))) {
     const pid = String(p.player_id);
     // the same as a sync: the crosswalk, else the pick's own metadata (a player newer than players.json)
     const info = state.players[pid] || index.player(pid) || playerFromPick(pid, p.metadata);
     if (!info) continue;   // a non-fantasy pick (IDP, punter): left out, as in a sync
     state.players[pid] = info;
-    const pick = { pickNo: num(p.pick_no), round: num(p.round), teamId: String(p.roster_id), playerId: pid, isKeeper: !!p.is_keeper, amount: num(p.metadata?.amount) };
-    if (held.has(pick.pickNo)) state.draft.picks = state.draft.picks.filter(x => x.pickNo !== pick.pickNo);
-    state.draft.picks.push(pick); fresh.push(pick);
+    feed.push({ pickNo: num(p.pick_no), round: num(p.round), teamId: String(p.roster_id), playerId: pid, isKeeper: !!p.is_keeper, amount: num(p.metadata?.amount) });
   }
-  if (seen.length) state.draft.lastPickSeen = Math.max(state.draft.lastPickSeen, ...seen.map(p => num(p.pick_no)));
-  return fresh;
+  return followFeed(state.draft, feed, new Set(made.filter(p => held.get(num(p.pick_no)) === String(p.player_id)).map(p => num(p.pick_no))), Math.max(0, ...made.filter(p => teamIds.has(String(p.roster_id))).map(p => num(p.pick_no))));
+}
+
+/** What can change around a live draft, read less often: who owns its picks now, and which draft is the league's (a commissioner who starts over can get a new one).
+ *  Moves state.tradedPicks on; returns {moved, draftId}. A read that fails changes nothing. */
+export async function sleeperLeagueNow(state, { fetchJson = defaultFetchJson } = {}) {
+  const [league, raw] = await Promise.all([fetchJson(`/league/${state.leagueId}`, 'live').catch(() => null), fetchJson(`/league/${state.leagueId}/traded_picks`, 'live').catch(() => null)]);
+  const next = Array.isArray(raw) ? tradesOf(raw, new Set(state.teams.map(t => t.teamId))) : state.tradedPicks, moved = JSON.stringify(next) !== JSON.stringify(state.tradedPicks || []);
+  if (moved) state.tradedPicks = next;
+  return { moved, draftId: league?.draft_id ? String(league.draft_id) : null };
 }
 
 /** A player from a draft pick's own metadata (Sleeper puts name, position and team there), or null if not a fantasy position. */
@@ -381,6 +388,8 @@ function playerFromPick(pid, md) {
   return { name: `${md.first_name || ''} ${md.last_name || ''}`.trim() || pid, pos: POS[md.position], nflTeam: md.team || '', ids: { sleeper: pid, espn: null, fantasycalc: null, gsis: null } };
 }
 
+const tradesOf = (raw, teamIds) => (raw || []).filter(p => teamIds.has(String(p.roster_id)) && teamIds.has(String(p.owner_id)))
+  .map(p => ({ season: parseInt(p.season, 10), round: num(p.round), originalTeamId: String(p.roster_id), ownerTeamId: String(p.owner_id) }));
 const draftStatus = d => (d?.status === 'complete' ? 'complete' : (d?.status === 'drafting' || d?.status === 'paused') ? 'drafting' : 'pre_draft');
 // (Dec 23, audit) before the league sets its order (draft_order is null) Sleeper still sends slot 1 = roster 1, slot 2 = roster 2 and so on: 519 of 519 real
 // drafts in that state. That's no order, so there is none here until it's set or the draft starts.
@@ -389,6 +398,6 @@ const slotsOf = d => (d?.status === 'pre_draft' && !Object.keys(d.draft_order ||
 /** A Sleeper draft as it stands now, for live polling: {status, slotToTeam}. (Dec 23, audit) The order too: a league that draws it after the last sync
  *  kept "Slot 1", "Slot 2" over its columns all draft. */
 export async function sleeperDraftNow(draftId, { fetchJson = defaultFetchJson } = {}) {
-  const d = await fetchJson(`/draft/${draftId}`);
+  const d = await fetchJson(`/draft/${draftId}`, 'live');
   return { status: draftStatus(d), slotToTeam: slotsOf(d) };
 }

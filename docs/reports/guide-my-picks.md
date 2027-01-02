@@ -79,7 +79,7 @@ The page's test had 241 checks then. Three faults put in by hand (two green squa
 - **Looking back,** the square that came true has a ring and his points stand beside it, in place of right and wrong: a Target who lands within 2 is neither.
 - The summer table still counts beating it by any amount, and says so.
 
-The guide page's test has 244 checks now. Two more faults put in by hand (the old odds in the green square, a ring for any beat at all) are caught.
+The guide page's test had 244 checks then. Two more faults put in by hand (the old odds in the green square, a ring for any beat at all) are caught.
 
 Not checked by a second model yet.
 

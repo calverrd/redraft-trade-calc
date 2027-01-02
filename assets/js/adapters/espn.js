@@ -7,8 +7,9 @@
 import { SCHEMA_VERSION } from '../state/leagueState.js?v=08fe8704';
 import { mapEspnScoring } from './scoringMap.js?v=a370b127';
 import { espnDstToSleeper, ESPN_PRO_TEAMS } from './players.js?v=4a849f44';
-import { playoffByes } from './sleeper.js?v=dc398778';
+import { playoffByes } from './sleeper.js?v=f89ec6a4';
 import { playoffRounds } from '../engines/vorp.js?v=c2444648';
+import { followFeed } from '../engines/draft.js?v=21ce9f1d';
 
 const HOST = 'https://lm-api-reads.fantasy.espn.com';
 export const VIEWS = ['mSettings', 'mTeam', 'mRoster', 'mMatchup', 'mDraftDetail'];
@@ -51,6 +52,9 @@ export function hashMemberId(guid) {
   return `espn-${h.toString(16).padStart(8, '0')}`;
 }
 
+// every read has an end (Jan 2 2027): one that never came back stopped the live draft for good. 25 s: judgement; a whole league is a big answer on a slow phone
+const GIVE_UP_MS = 25000;
+
 /** Fetch the raw league JSON. creds = { espn_s2, swid } for a private league, else omitted. */
 export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetchFn = globalThis.fetch, views = VIEWS, scoringPeriodId = null } = {}) {
   const id = String(leagueId).trim();
@@ -58,7 +62,7 @@ export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetc
   const viaWorker = async body => {
     if (!workerUrl) throw new Error('This league needs the ESPN proxy, and none is set up yet.');
     let r;
-    try { r = await fetchFn(workerUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); }
+    try { r = await fetchFn(workerUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout?.(GIVE_UP_MS) }); }
     catch { throw new Error("Couldn't reach the ESPN proxy. Check your connection and try again."); }
     if (!r.ok) throw new Error(`ESPN (via proxy): HTTP ${r.status}`);
     return r.json();
@@ -67,7 +71,7 @@ export async function fetchEspnLeague(leagueId, season, { creds, workerUrl, fetc
     return viaWorker({ leagueId: id, season, views, scoringPeriodId, espn_s2: creds.espn_s2, swid: creds.swid });
   }
   let r;
-  try { r = await fetchFn(espnUrl(id, season, views, scoringPeriodId)); }
+  try { r = await fetchFn(espnUrl(id, season, views, scoringPeriodId), { cache: 'no-store', signal: AbortSignal.timeout?.(GIVE_UP_MS) }); }
   catch (e) { return viaWorker({ leagueId: id, season, views, scoringPeriodId }); }   // a browser block (CORS): same request through the proxy, no cookies
   if (r.status === 401 || r.status === 403) throw new Error('This ESPN league is private. Add its espn_s2 and SWID cookies to sync it.');
   if (!r.ok) throw new Error(`ESPN: HTTP ${r.status}`);
@@ -319,24 +323,19 @@ async function pastDrafts(raw, leagueId, season, how) {
 }
 
 // what a live draft needs of a league: no rosters or matchups, which are most of its size
-const unnamed = new Map();   // by draft: how many picks there were when the whole league was last read for a name
+const unnamed = new Map();   // by draft: how many picks there were, and which had no name, when the whole league was last read for one
 export const DRAFT_VIEWS = ['mSettings', 'mTeam', 'mDraftDetail'];
 /** Live-draft polling (ESPN): read the draft's part of the league (one request; the whole league only when a pick's player isn't in our list and only its rosters name him) and add every pick whose number isn't on the board yet
  *  (CLAUDE.md schema rules; pollSleeperDraft says why); the draft's status and order move on too. Public leagues only: a private league's
  *  cookies are never kept (§0), so it can't be polled; the caller says so. Returns the new picks. */
 export async function pollEspnDraft(state, { index, fetchFn, workerUrl } = {}) {
   const read = async views => { const raw = await fetchEspnLeague(state.leagueId, state.season, { fetchFn, workerUrl, views }); return [raw, espnToState(raw, { index }).state]; };
-  let [raw, fresh] = await read(DRAFT_VIEWS); const made = (raw.draftDetail?.picks || []).filter(isMade).length;
- 
-  if (made > fresh.draft.picks.length && made !== unnamed.get(state.draft.draftId)) { [raw, fresh] = await read(VIEWS); unnamed.set(state.draft.draftId, made); }   // once for each new pick it can't name
-  const held = new Map(state.draft.picks.map(p => [p.pickNo, p.playerId]));
-  const added = fresh.draft.picks.filter(p => held.get(p.pickNo) !== p.playerId).sort((a, b) => a.pickNo - b.pickNo);
-  for (const p of added) {
-    if (!state.players[p.playerId] && fresh.players[p.playerId]) state.players[p.playerId] = fresh.players[p.playerId];
-    if (held.has(p.pickNo)) state.draft.picks = state.draft.picks.filter(x => x.pickNo !== p.pickNo);
-    state.draft.picks.push(p);
-  }
-  if (added.length) state.draft.lastPickSeen = Math.max(state.draft.lastPickSeen || 0, ...added.map(p => p.pickNo));
+  let [raw, fresh] = await read(DRAFT_VIEWS);
+  const made = (raw.draftDetail?.picks || []).filter(isMade), known = () => new Set(fresh.draft.picks.map(p => p.pickNo)), blank = k => `${made.length}|${made.filter(p => !k.has(num(p.overallPickNumber))).map(p => `${p.overallPickNumber}:${p.playerId}`).join()}`, first = blank(known());
+  if (made.length > fresh.draft.picks.length && first !== unnamed.get(state.draft.draftId)) { [raw, fresh] = await read(VIEWS); unnamed.set(state.draft.draftId, first); }   // once for each new pick it can't name
+  for (const p of fresh.draft.picks) if (!state.players[p.playerId] && fresh.players[p.playerId]) state.players[p.playerId] = fresh.players[p.playerId];
+  const have = known(), nos = (raw.draftDetail?.picks || []).filter(isMade).map(p => num(p.overallPickNumber));   // a pick it can't name this time still counts as made
+  const added = Array.isArray(raw.draftDetail?.picks) ? followFeed(state.draft, fresh.draft.picks, new Set([...nos, ...have]), Math.max(0, ...nos)) : [];
   state.draft.status = fresh.draft.status;
   if (Object.keys(fresh.draft.slotToTeam).length) state.draft.slotToTeam = fresh.draft.slotToTeam;
   return added;

@@ -1,16 +1,16 @@
 // Tab router. Each tab is a module in views/; a tab that isn't built yet shows which phase builds it.
-import * as league from './views/league.js?v=c73929f9';
-import * as calc from './views/calc.js?v=a77c4046';
-import * as chart from './views/chart.js?v=fbedc798';
-import * as keepers from './views/keepers.js?v=4383bbb3';
-import * as weekly from './views/weekly.js?v=723fb31b';
-import * as stats from './views/stats.js?v=c702f913';
-import * as draft from './views/draft.js?v=b380cbae';
-import * as preseason from './views/preseason.js?v=bec548c8';
+import * as league from './views/league.js?v=1247bca7';
+import * as calc from './views/calc.js?v=de9635b5';
+import * as chart from './views/chart.js?v=0ffecf6e';
+import * as keepers from './views/keepers.js?v=bb9f3247';
+import * as weekly from './views/weekly.js?v=61ce767c';
+import * as stats from './views/stats.js?v=b3a51c77';
+import * as draft from './views/draft.js?v=4aa37f65';
+import * as preseason from './views/preseason.js?v=1c2608c0';
 import { ACC } from './views/dom.js?v=f1d33c6b';
-import * as buysell from './views/buysell.js?v=64849323';
-import * as waivers from './views/waivers.js?v=a7d861e1';
-import * as cheatsheet from './views/cheatsheet.js?v=573e0fbb';
+import * as buysell from './views/buysell.js?v=69ae09a1';
+import * as waivers from './views/waivers.js?v=a6c502ff';
+import * as cheatsheet from './views/cheatsheet.js?v=39d00aa8';
 import { load } from './state/leagueState.js?v=08fe8704';
 
 const TABS = {

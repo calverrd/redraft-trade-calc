@@ -27,6 +27,21 @@ export function applyNewPicks(draft, fresh, { status } = {}) {
   return { draft: { ...draft, picks, status: status || draft.status, lastPickSeen: Math.max(draft.lastPickSeen || 0, ...added.map(p => p.pickNo)) }, added };
 }
 
+/** Make the draft's picks the ones its league shows now (Jan 2 2027: a pick undone, or the whole draft started over, used to stay on the board). In place.
+ *  feed: the picks the league shows that the site can use; there: the numbers that still hold the pick we have (a pick the site can't name counts); last: the
+ *  highest number made. A pick that's new or says something else (player, team, price, keeper) goes in at once. One that's gone comes off when it's missing from two reads in
+ *  a row, or at once when its player now sits at another number: one late copy of an answer mustn't clear the board. Returns the picks that went in. */
+const missing = new Map();   // draft id -> what the last read lacked
+export function followFeed(draft, feed, there, last) {
+  const at = new Map(draft.picks.map(p => [p.pickNo, p])), same = (a, b) => !!a && a.playerId === b.playerId && a.teamId === b.teamId && (a.amount || 0) === (b.amount || 0) && !!a.isKeeper === !!b.isKeeper;
+  const added = feed.filter(p => !same(at.get(p.pickNo), p)).sort((a, b) => a.pickNo - b.pickNo), nos = new Set(added.map(p => p.pickNo)), ids = new Set(added.map(p => p.playerId));
+  const key = p => `${p.pickNo}|${p.playerId}`, gone = draft.picks.filter(p => !there.has(p.pickNo) && !nos.has(p.pickNo)), was = missing.get(draft.draftId) || new Set(), off = new Set(gone.filter(p => was.has(key(p)) || ids.has(p.playerId)).map(p => p.pickNo));
+  missing.set(draft.draftId, new Set(gone.map(key)));
+  if (added.length || off.size) draft.picks = [...draft.picks.filter(p => !nos.has(p.pickNo) && !off.has(p.pickNo)), ...added];
+  draft.lastPickSeen = Math.max(0, last || 0, ...draft.picks.map(p => p.pickNo));
+  return added;
+}
+
 /** The board: rows of rounds, one cell per draft slot, each cell {round, slot, teamId, pickNo, pick?, keeper?}.
  *  Keepers are the draft's keeper picks (isKeeper) and, for a draft not yet made, the planned keepers given
  *  ({teamId, playerId, round}: the Keepers tab's selection), placed in a pick of the round they cost that their team owns.

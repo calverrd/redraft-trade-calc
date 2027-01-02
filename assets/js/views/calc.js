@@ -2,14 +2,14 @@
 // (snake) or auction dollars (auction), discounted for the year's wait. Verdict after the value adjustment; with a
 // synced league, what the trade does to each team's projected starting lineup for the rest of the season.
 import { h, ACC, warnings, searchKey } from './dom.js?v=f1d33c6b';
-import { getModel, fmt, teamName, myTeam } from '../model.js?v=d2f7d550';
-import { FINDER, bestSwap, inPlaceOf, mustDrop, openDollars, openPicks, pickDeals, bestDeals } from '../engines/finder.js?v=b7dd724c';
+import { getModel, fmt, teamName, myTeam } from '../model.js?v=0e2d208b';
+import { FINDER, bestSwap, inPlaceOf, mustDrop, openDollars, openPicks, pickDeals, bestDeals } from '../engines/finder.js?v=312a8577';
 import { oneQb } from '../engines/auction.js?v=464f5b72';
 import { countedWeeks } from '../engines/lineup.js?v=2f55d2d9';
-import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft, keeperChange, fullDraft, pickBuys, dollarBuys, overallOf, priceFaults } from '../engines/keeper.js?v=4689979b';
+import { cleanRules, buildKeeperCtx, solve, planSeason, planningOwnDraft, keeperChange, fullDraft, pickBuys, dollarBuys, overallOf, priceFaults } from '../engines/keeper.js?v=a836e2fa';
 import { deadlinePassed, tradeWindow, tradeOdds, pctTxt } from '../engines/leagueMath.js?v=576c78b8';
-import { savedKeeperRules, savedKeeperLocks, leagueNow, saveElsewhere } from './keepers.js?v=4383bbb3';
-import { marketFormat, evaluateTrade, nothingCounts, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, gapRecord, seasonLeft, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=1d44afe0';
+import { savedKeeperRules, savedKeeperLocks, leagueNow, saveElsewhere } from './keepers.js?v=bb9f3247';
+import { marketFormat, evaluateTrade, nothingCounts, itemValue, keeperSurplus, keeperBadge, nextYearPicks, nextYearValues, valuePerDollar, lineupImpact, gapRecord, seasonLeft, FUTURE_DISCOUNT, futureDiscount, KEEPER_RULE_DEFAULT, ADJ, FAIR_BANDS } from '../engines/trade.js?v=a8493530';
 
 const ord = n => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : (n % 10 < 4 ? n % 10 : 0)] || 'th'}`;
 const aOrd = n => `${[8, 11, 18].includes(n) ? 'an' : 'a'} ${ord(n)}`;   // "an 8th", "a 9th"

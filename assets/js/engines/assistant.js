@@ -75,7 +75,7 @@ export function assist({ rows, odds, mine, open, positions = ['QB', 'RB', 'WR', 
  *  can legally bid; rivals: every other team's. Returns {over: teams that can bid more than you, tiles: [{pos, state, count, men: [{row, price, out}], more,
  *  next}]}: out = he'd go for more than you can bid; more = players with a price left after the ones shown, next = what the first of them goes for. */
 export function auctionAssist({ rows, price, open, max, rivals = [], positions = ['QB', 'RB', 'WR', 'TE'] }) {
-  const left = rows.map(row => ({ row, price: Math.round(price(row.id) || 0) })).filter(x => x.price > 0).sort((a, b) => b.price - a.price);
+  const left = rows.map(row => ({ row, exact: price(row.id) || 0 })).sort((a, b) => b.exact - a.exact).map(({ row, exact }) => ({ row, price: Math.round(exact) })).filter(x => x.price > 0);
   return { over: rivals.filter(b => b > max).length, tiles: positions.map(pos => {
     const all = left.filter(x => x.row.pos === pos), own = open.filter(s => s.eligible.length === 1 && s.eligible[0] === pos).reduce((a, s) => a + s.count, 0), flex = open.some(s => s.eligible.length > 1 && s.eligible.includes(pos));
     return { pos, state: own ? 'need' : flex ? 'flex' : 'set', count: own, men: all.slice(0, SHOWN).map(x => ({ ...x, out: x.price > max })), more: Math.max(0, all.length - SHOWN), next: all[SHOWN]?.price ?? null };

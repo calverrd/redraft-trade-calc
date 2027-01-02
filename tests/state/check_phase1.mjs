@@ -137,10 +137,11 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   // (Dec 23, audit) keepers are placed at the round they cost before the draft starts: picks before the last of them still have to arrive
   {
     const s3 = clone(state); s3.draft.picks = s3.draft.picks.filter(p => p.pickNo === 9); s3.draft.picks[0].isKeeper = true; s3.draft.lastPickSeen = 9; s3.draft.status = 'drafting';
-    const got = await pollSleeperDraft(s3, { fetchJson: F.stubFetchJson(F.sleeperBodies()), index });
+    const kb = F.sleeperBodies(), kp = kb[`/draft/${F.SLEEPER_DRAFT}/picks`]; kp.forEach((x, i) => { if (x.pick_no === 9) kp[i] = { ...x, is_keeper: true }; });
+    const got = await pollSleeperDraft(s3, { fetchJson: F.stubFetchJson(kb), index });
     ok(got.map(p => p.pickNo).sort((a, b) => a - b).join() === '1,2,3,4,5,6,7,8,10,11' && s3.draft.picks.length === 11, 'poll: with a keeper already at pick 9, picks 1-8 are read too', got.map(p => p.pickNo).join());
     // a commissioner undoes a pick and it's made again with somebody else: the board follows
-    const b = F.sleeperBodies(), pk = b[`/draft/${F.SLEEPER_DRAFT}/picks`]; pk[3] = { ...pk[3], player_id: '1300' };
+    const b = JSON.parse(JSON.stringify(kb)), pk = b[`/draft/${F.SLEEPER_DRAFT}/picks`]; pk[3] = { ...pk[3], player_id: '1300' };
     const fix = await pollSleeperDraft(s3, { fetchJson: F.stubFetchJson(b), index });
     ok(fix.length === 1 && s3.draft.picks.length === 11 && s3.draft.picks.find(p => p.pickNo === 4).playerId === '1300', 'poll: a pick made over is corrected, not added twice');
     const nowB = F.sleeperBodies(); nowB[`/draft/${F.SLEEPER_DRAFT}`] = { ...nowB[`/draft/${F.SLEEPER_DRAFT}`], status: 'paused', slot_to_roster_id: { 1: 4, 2: 7, 3: null } };
@@ -316,6 +317,9 @@ const NOW = new Date('2026-12-18T12:00:00Z');
     const n1 = await go(), u1 = urls.length, n2 = await go();
     ok(!/mRoster|mMatchup/.test(urls[0]) && /mDraftDetail/.test(urls[0]) && n1.length === 8 && u1 === 2 && /mRoster/.test(urls[1]), 'espn poll: no rosters in the usual read, one full read for a pick it can\'t name', JSON.stringify([n1.length, u1]));
     ok(!n2.length && urls.length === 3, 'espn poll: and not again for the same pick', String(urls.length));
+    // (Jan 2 2027) a pick undone comes off at the second read without it; the one it can't name stays counted, and made over with somebody else unknown it's looked up again
+    const two = r2.draftDetail.picks.splice(7, 1)[0]; await go(); ok(s2.draft.picks.length === 8, 'espn poll: one answer without a pick keeps it', String(s2.draft.picks.length)); await go(); ok(s2.draft.picks.length === 7 && !s2.draft.picks.some(p => p.pickNo === two.overallPickNumber), 'espn poll: the second takes it off', String(s2.draft.picks.length));
+    r2.draftDetail.picks.splice(7, 0, two); await go(); const u3 = urls.length; r2.draftDetail.picks.find(p => p.playerId === 987654321).playerId = 987654322; await go(); ok(urls.length === u3 + 2, 'espn poll: the same count with another unknown player: the whole league is read once more', String(urls.length - u3));
   }
 }
 
@@ -342,7 +346,8 @@ const NOW = new Date('2026-12-18T12:00:00Z');
   // public league: direct GET, no cookies anywhere
   const pub = [];
   await syncEspn(F.ESPN_LEAGUE, 2026, { index, fetchFn: async (url, opts) => { pub.push({ url, opts }); return { ok: true, status: 200, json: async () => F.espnRaw() }; } });
-  ok(pub.length === 15 && pub.slice(1, 14).every((c, i) => c.url.endsWith(`view=mMatchupScore&view=mScoreboard&scoringPeriodId=${i + 1}`) && !c.opts) && pub[0].url.startsWith('https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/9000001?view=mSettings') && !pub[0].opts, 'public ESPN: direct GET with the five views, then one GET per past week, no options');
+  const plain = o => o && Object.keys(o).every(k => k === 'cache' || k === 'signal') && o.signal instanceof AbortSignal;   // a time limit and no cache, no cookies or headers
+  ok(pub.length === 15 && pub.slice(1, 14).every((c, i) => c.url.endsWith(`view=mMatchupScore&view=mScoreboard&scoringPeriodId=${i + 1}`) && plain(c.opts)) && pub[0].url.startsWith('https://lm-api-reads.fantasy.espn.com/apis/v3/games/ffl/seasons/2026/segments/0/leagues/9000001?view=mSettings') && plain(pub[0].opts), 'public ESPN: direct GET with the five views, then one GET per past week, nothing sent along');
   let e401 = '';
   try { await syncEspn(F.ESPN_LEAGUE, 2026, { index, fetchFn: async () => ({ ok: false, status: 401 }) }); } catch (e) { e401 = e.message; }
   ok(/private/.test(e401), 'public ESPN: a 401 says the league is private');

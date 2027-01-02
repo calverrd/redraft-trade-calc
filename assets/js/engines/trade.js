@@ -7,7 +7,7 @@
 import { buildProjections, computeVorp, totalRosterSpots, fantasyWeeks } from './vorp.js?v=c2444648';
 import { rosLineupPoints } from './lineup.js?v=2f55d2d9';
 import { nextSeasonValues } from './nextSeason.js?v=3a0b2eab';
-import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, pricesOf, keeperMinimum, legalRound, VALUE_BLEND, planSeason, planningOwnDraft, pickWorth, goesFor } from './keeper.js?v=4689979b';
+import { DEFAULT_RULES as KEEPER_LEAGUE_RULES, baseClock, pricesOf, keeperMinimum, legalRound, VALUE_BLEND, planSeason, planningOwnDraft, pickWorth, goesFor } from './keeper.js?v=a836e2fa';
 
 // Blend weight on the market value (the rest goes to scaled VORP). Chosen as an even split, then backtested Dec 21, 2026
 // (2021-2025, FantasyPros' rest-of-season rank standing in for the market; docs/reports/accuracy.md): how well the blend

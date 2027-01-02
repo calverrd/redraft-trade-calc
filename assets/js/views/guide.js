@@ -5,8 +5,8 @@
 // have done: data/preseason_model.json. What each part of the draft has bought: data/preseason/positions.json, copied out of two filed lab runs.
 import { h } from './dom.js?v=f1d33c6b';
 import { tiers, QB_TE, TARGET_ROUNDS, fitFor, expectedPpw, PICKED_AGAIN as PA, lateList } from '../engines/preseason.js?v=99d3a025';
-import { myPicks, sheet, SHEET } from '../engines/plan.js?v=994bf726';
-import { boardGrid } from '../engines/draft.js?v=d7b332d7';
+import { myPicks, sheet, SHEET } from '../engines/plan.js?v=5e368aa4';
+import { boardGrid } from '../engines/draft.js?v=21ce9f1d';
 import { editionFor, editionLog, closeCalls, words, nextDay } from '../engines/editions.js?v=51256a8b';
 
 const TABS = [['target', 'Targets'], ['avoid', 'Avoids'], ['dart', 'Late round'], ['pos', 'Positions'], ['picks', 'My picks'], ['news', 'What changed'], ['sheet', 'Print']];

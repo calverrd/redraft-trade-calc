@@ -111,12 +111,15 @@ for (const width of [1280, 390]) {
 
   // a slow read: the next poll comes due while it's still out, and is skipped (one poll at a time)
   slowMs = 1500; maxInFlight = 0;
-  await page.clock.runFor(10500); await page.waitForTimeout(100);
-  await page.clock.runFor(10500); await page.waitForTimeout(100);
-  await page.clock.runFor(10500); await page.waitForTimeout(2500);
+  await page.clock.runFor(4500); await page.waitForTimeout(100);
+  await page.clock.runFor(4500); await page.waitForTimeout(100);
+  await page.clock.runFor(4500); await page.waitForTimeout(2500);
   ok(maxInFlight === 1, `${width}: a slow poll isn't overlapped by the next one`, String(maxInFlight));
   slowMs = 0;
   ok(await filled() === 6, `${width}: still six picks after the slow polls (none twice)`, String(await filled()));
+  // (Jan 2 2027) a read that never comes back is given up after 15 seconds, and the next one works: it used to stop the live draft for good
+  { slowMs = 600000; await page.clock.runFor(3100); await page.waitForTimeout(150); const hung = pickReads; await page.clock.runFor(9000); await page.waitForTimeout(150); const still = pickReads; slowMs = 0;
+    for (let i = 0; i < 8; i++) { await page.clock.runFor(3100); await page.waitForTimeout(120); } ok(still === hung && pickReads > hung && await filled() === 6, `${width}: a read that hangs is given up, and the next one works`, `${hung} ${still} ${pickReads}`); inFlight = 0; }
 
   // Sleeper down for one poll: a note shows, and goes once a poll works again
   failNext = true;
@@ -126,6 +129,14 @@ for (const width of [1280, 390]) {
   await page.clock.runFor(10500);
   await page.waitForSelector('[data-poll-error]', { state: 'detached', timeout: 5000 }).catch(() => {});
   ok(await page.locator('[data-poll-error]').count() === 0, `${width}: the note goes once a poll works`);
+
+  // (Jan 2 2027) a pick undone comes off at the second read without it; a pick traded during the draft, and a league that started a new one, show within half a minute
+  { shown = 5; await page.clock.runFor(3100); await page.waitForTimeout(250); const one = await filled(); await page.clock.runFor(3100); await page.waitForFunction(() => document.querySelectorAll('[data-pick] [data-player]').length === 5, null, { timeout: 4000 }).catch(() => {});
+    ok(one === 6 && await filled() === 5, `${width}: a pick undone in the league comes off the board`, `${one} then ${await filled()}`); shown = 6;
+    const tk = `/league/${L}/traded_picks`, lk = `/league/${L}`, keep = [body[tk], body[lk]]; body[tk] = [...keep[0], { season: '2026', round: 3, roster_id: 2, owner_id: 6, previous_owner_id: 2 }]; body[lk] = { ...keep[1], draft_id: 'a-new-draft' };
+    for (let i = 0; i < 12; i++) { await page.clock.runFor(3100); await page.waitForTimeout(80); } await page.waitForSelector('[data-new-draft]', { timeout: 4000 }).catch(() => {});
+    ok(await page.locator('[data-traded]').count() === 2 && await page.locator('[data-new-draft]').count() === 1, `${width}: a trade during the draft, and a new draft, show`, `${await page.locator('[data-traded]').count()} ${await page.locator('[data-new-draft]').count()}`);
+    [body[tk], body[lk]] = keep; for (let i = 0; i < 12; i++) { await page.clock.runFor(3100); await page.waitForTimeout(80); } ok(await page.locator('[data-new-draft]').count() === 0 && await page.locator('[data-traded]').count() === 1 && await filled() === 6, `${width}: and go again`, String(await filled())); }
 
   // the draft ends: the rest arrive, the status flips, polling stops
   shown = allPicks.length; status = 'complete';
@@ -195,11 +206,16 @@ for (const width of [1280, 390]) {
     ok(a1.men.map(x => x[0]).join() === 'QB,RB,WR,TE' && a1.men.every(([p, m]) => m.length && m.length <= 3 && m.every((id, i) => posn.get(id) === p && !goneNow.has(id) && (!i || price.get(m[i - 1]) <= price.get(id)))), `${width}: assistant: the best left at each position, by ADP`, JSON.stringify(a1.men.map(([p, m]) => [p, m.map(id => [id, price.get(id), goneNow.has(id)])])));
     ok(/^Still to start: .*\d+ picks? left\.$/.test(a1.needs) && a1.lost.length === 4 && a1.first, `${width}: assistant: what's still to start, and what waiting costs`, JSON.stringify([a1.needs, a1.lost]));
     ok(!/take him|take next|we'd take/i.test(await page.textContent('[data-next]')) && /about tied plain ADP/.test(await page.textContent('[data-next]')), `${width}: assistant: says our calls about tied ADP, and never "take him"`);
+    ok(/in one-QB leagues, 2012–2026.*Superflex drafts are untested\./.test(await page.textContent('[data-next]')), `${width}: assistant: a superflex league is told its drafts are untested`);
     await page.click(`[data-man="${a1.first}"] [data-gone]`); const a2 = await see();
     ok(!a2.men.flat(2).includes(a1.first) && a2.first !== a1.first && /marked by you/.test(a2.last) && await page.locator('[data-pick="6"] [data-player]').count() === 1, `${width}: Gone: he leaves the list and stands at the pick that was up`, a2.last);
     ok(await page.evaluate(() => JSON.parse(localStorage.getItem('rtc_league_state')).draft.picks.length) === 5, `${width}: Gone: the synced league isn't changed`);
     await page.reload(); await page.waitForSelector('[data-undo]'); ok((await see()).first === a2.first, `${width}: Gone: remembered after a reload`);
     await page.click('[data-undo]'); ok((await see()).first === a1.first && await page.locator('[data-undo]').count() === 0, `${width}: Undo brings him back`);
+    // (Jan 2 2027) marked past your last pick by mistake: the card says so and Undo is still there
+    const end = await page.evaluate(() => { let k = 0; while (k < 400 && !document.querySelector('[data-next="none"]')) { const b = document.querySelector('[data-next="1"] [data-gone]'); if (!b) break; b.click(); k++; } return [k, document.querySelector('[data-next]')?.dataset.next, !!document.querySelector('[data-undo]')]; });
+    ok(end[0] > 5 && end[1] === 'none' && end[2], `${width}: Gone past my last pick: no picks left, and Undo stays`, JSON.stringify(end)); await page.click('[data-undo]'); ok(await page.locator('[data-next="1"]').count() === 1, `${width}: and Undo brings the card back`);
+    await page.evaluate(() => localStorage.removeItem('rtc_draft_hand_v1')); await page.reload(); await page.waitForSelector('[data-next]'); ok((await see()).first === a1.first, `${width}: and a clean start again`);
     await page.click(`[data-man="${a1.first}"] [data-gone]`); shown = 6; await page.clock.runFor(10500); await page.waitForSelector('[data-undo]', { state: 'detached', timeout: 5000 }).catch(() => {}); const a3 = await see();
     ok(a3.men.flat(2).includes(a1.first) && !/marked by you/.test(a3.last) && await page.evaluate(() => localStorage.getItem('rtc_draft_hand_v1')) === null, `${width}: the league says somebody else went there: its pick stands, the mark is dropped`, JSON.stringify([a1.first, a3.first, a3.last, a3.men]));
     if (width < 500) for (const w of [390, 360]) { await page.setViewportSize({ width: w, height: 900 }); ok(await page.evaluate(() => [...document.querySelectorAll('[data-next] *')].every(x => x.getBoundingClientRect().right <= innerWidth + 1)) , `${w}: assistant: nothing past the edge of the screen`); }
@@ -379,6 +395,11 @@ for (const width of [1280, 390]) {
     // the league catches up, with its own team and price
     await page.click(`[data-gone="${m1}"]`); await team.selectOption(mineId); await typed('11'); await save(); sold.push({ pick_no: 34, round: 3, roster_id: Number(rival), player_id: m1, is_keeper: null, metadata: { amount: '12', first_name: 'Sold', last_name: 'Receiver', position: 'WR', team: 'CHI' } }); n = 34; await page.clock.runFor(3500); await page.waitForFunction(id => !document.querySelector(`[data-unmark="${id}"]`), m1);
     const s3 = await look(); ok(s3.me.join() === now.me.join() && s3.log.includes('$12') && !s3.log.includes('$11') && (await kept()).picks.length === 1 && (await kept()).picks[0].playerId !== m1, `${W}: the league's own sale takes the place of mine`, `${s3.me}`);
+    // (Jan 2 2027) what a nominated player would go for: the card shows three at each position, the box finds anybody
+    const [third, tPos, tPrice] = await page.evaluate(() => { const on = new Set([...document.querySelectorAll('[data-man] .truncate')].map(x => x.textContent)), r = [...document.querySelectorAll('[data-prices] tbody tr')].find(r => !on.has(r.children[0].firstChild.textContent.trim())); return [r.children[0].firstChild.textContent.trim(), r.children[0].querySelector('span').textContent.trim(), r.children[2].textContent]; });
+    await page.fill('[data-look]', third.slice(0, 5).toLowerCase()); const hit = page.locator('[data-look-man]', { hasText: third }); ok((await hit.textContent()).includes(tPrice) && (await hit.textContent()).includes(tPos), `${W}: a price looked up is the price table's`, `${third} ${tPrice}: ${await hit.textContent()}`);
+    await page.focus('[data-look]'); n = 33; await page.clock.runFor(3500); await page.waitForTimeout(150); await page.clock.runFor(3500); await page.waitForTimeout(150); n = 34; await page.clock.runFor(3500); await page.waitForTimeout(200); ok(await page.evaluate(() => document.activeElement?.dataset.look) === '1' && await page.inputValue('[data-look]') === third.slice(0, 5).toLowerCase() && await hit.count() === 1, `${W}: sales that land leave what I'm looking up`);
+    await hit.locator('[data-look-gone]').click(); ok(await page.locator('[data-sale-form]').count() === 1 && await page.inputValue('[data-look]') === '' && await cursor() === 'team', `${W}: Gone beside it opens the form for him`); await page.click('[data-sale-cancel]'); await page.fill('[data-look]', 'zzzz'); ok(/Nobody left by that name/.test(await page.textContent('[data-look-list]')), `${W}: nobody by that name: says so`); await page.fill('[data-look]', '');
     // a player the league names by an id we don't know (ESPN's newest rookies): he's the board's man of that name and position, so my mark goes and he counts once
     const sale = (pick_no, player_id, amount, first_name, position) => sold.push({ pick_no, round: 3, roster_id: Number(rival), player_id, is_keeper: null, metadata: { amount: String(amount), first_name, last_name: 'Jr.', position, team: 'CHI' } }), lands = async text => { n = sold.length; await page.clock.runFor(3500); await page.waitForFunction(t => document.querySelector('[data-log]').textContent.includes(t), text); };
     sale(35, 'espn:77', 4, far, farPos); await lands('$4'); const s4 = await look(); ok(await kept() === null && s4.log.split(far).length === 2 && !s4.table.some(([k]) => k.startsWith(`${far} `)), `${W}: an id we don't know, matched by name and position: sold once, my mark gone`, far);
